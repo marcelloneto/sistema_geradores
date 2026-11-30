@@ -1,5 +1,7 @@
 from django.urls import path
 from .views import (
+    MaterialApiListView,
+    MaterialApiLoteView,
     MaterialBulkDeleteView,
     MaterialCreateView,
     MaterialDeleteView,
@@ -13,6 +15,8 @@ app_name = "materiais"
 
 urlpatterns = [
     path("", MaterialListView.as_view(), name="lista_materiais"),
+    path("api/lista/", MaterialApiListView.as_view(), name="api_lista"),
+    path("api/lote/", MaterialApiLoteView.as_view(), name="api_lote"),
     path("novo/", MaterialCreateView.as_view(), name="material_novo"),
     path("novo/painel/", MaterialNovoPainelView.as_view(), name="material_novo_painel"),
     path("<int:pk>/painel/", MaterialPainelView.as_view(), name="material_painel"),

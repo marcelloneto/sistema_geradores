@@ -3,43 +3,73 @@
 {% block content %}
 
 <div class="d-flex justify-content-between align-items-center mb-3">
-    <h2>Dados Gerais do Ativo</h2>
-    
+    <h2 class="mb-0">Dados Gerais do Ativo</h2>
+
     <div>
         <button type="button" class="btn btn-primary btn-editar">
             <i class="bi bi-pencil"></i> Editar Dados
         </button>
+        <button type="button" class="btn btn-secondary btn-cancelar me-2">
+            <i class="bi bi-x-circle"></i> Cancelar
+        </button>
+        <button type="submit" form="basicos" name="salvar" class="btn btn-success btn-salvar">
+            <i class="bi bi-save"></i> Salvar Alterações
+        </button>
     </div>
 </div>
 
-<div class="row">
-    <div class="col-md-4">
-        <div class="card w-100 shadow-sm border-0">
-            <div class="card-body">
-                <h5 class="card-title border-bottom pb-2 mb-3">Identificação</h5>
-                <p><strong>Nº de Série:</strong> <span class="font-monospace text-primary">{{ maquina.numero_serie }}</span></p>
-                <p><strong>Cliente Atual:</strong> {{ maquina.cliente.nome|default:"Não vinculado" }}</p>
-                <p><strong>Data de Cadastro:</strong> {{ maquina.data_cadastro|date:"d/m/Y"|default:"-" }}</p>
-                
-                <div class="alert alert-light border mt-4 mb-0 text-muted small">
-                    <i class="bi bi-info-circle me-1"></i> As características construtivas preenchidas ao lado ficarão salvas no prontuário permanente desta máquina.
+{% if form_maquina.errors %}
+    <div class="alert alert-danger">
+        <strong>Verifique os campos destacados antes de salvar:</strong>
+        {% if form_maquina.non_field_errors %}
+            <div class="mt-1">{{ form_maquina.non_field_errors }}</div>
+        {% endif %}
+    </div>
+{% endif %}
+
+<form id="basicos" method="post" class="form-editavel" data-has-errors="{% if form_maquina.errors %}true{% else %}false{% endif %}">
+    {% csrf_token %}
+    <div class="row">
+        <div class="col-md-4 mb-3">
+            <div class="card w-100 shadow-sm border-0">
+                <div class="card-body">
+                    <h5 class="card-title border-bottom pb-2 mb-3">Identificação</h5>
+
+                    {% for field in campos_identificacao %}
+                        <div class="mb-3" data-ident-field="{{ field.name }}">
+                            <label class="form-label fw-semibold" for="{{ field.id_for_label }}" data-label-for="{{ field.name }}">{{ field.label }}</label>
+                            {{ field }}
+                            {% if field.errors %}
+                                <div class="text-danger small mt-1">{{ field.errors|striptags }}</div>
+                            {% endif %}
+                        </div>
+                    {% endfor %}
+
+                    <div class="small text-muted border-top pt-3 mt-3">
+                        <div class="mb-1"><strong>Data de Cadastro:</strong> {{ maquina.data_registro|date:"d/m/Y H:i"|default:"-" }}</div>
+                        <div><strong>Última Atualização:</strong> {{ maquina.data_atualizacao|date:"d/m/Y H:i"|default:"-" }}</div>
+                    </div>
+
+                    <div class="alert alert-light border mt-3 mb-0 text-muted small">
+                        <i class="bi bi-info-circle me-1"></i> Todas as informações de identificação e características construtivas serão salvas no prontuário permanente desta máquina.
+                    </div>
                 </div>
             </div>
         </div>
-    </div>
-    
-    <div class="col-md-8">
-        <form id="basicos" method="post" class="form-editavel">
-            {% csrf_token %}
+
+        <div class="col-md-8">
             <div class="row">
-            {% for field in form_maquina %}
-                <div class="col-md-3 mb-3">
-                    <label class="form-label fw-semibold">{{ field.label }}</label>
-                    {{ field }}
-                </div>
-            {% endfor %}
+                {% for field in campos_caracteristicas %}
+                    <div class="col-md-3 mb-3">
+                        <label class="form-label fw-semibold" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                        {{ field }}
+                        {% if field.errors %}
+                            <div class="text-danger small mt-1">{{ field.errors|striptags }}</div>
+                        {% endif %}
+                    </div>
+                {% endfor %}
             </div>
-            
+
             <div class="d-flex justify-content-end mt-3 border-top pt-3">
                 <button type="button" class="btn btn-secondary m-2 btn-cancelar">
                     <i class="bi bi-x-circle"></i> Cancelar
@@ -48,8 +78,82 @@
                     <i class="bi bi-save"></i> Salvar Alterações
                 </button>
             </div>
-        </form>
+        </div>
     </div>
-</div>
+</form>
 
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+    const form = document.getElementById("basicos");
+    const selectTipoPlanta = document.getElementById("id_tipo_planta");
+    const selectUsina = document.getElementById("id_usina");
+    const selectUnidade = document.getElementById("id_unidade_geradora");
+    const inputUnidadeFabril = document.getElementById("id_unidade_fabril");
+    const inputTag = document.getElementById("id_tag_equipamento");
+
+    const wrapUsina = document.querySelector('[data-ident-field="usina"]');
+    const wrapUnidadeGeradora = document.querySelector('[data-ident-field="unidade_geradora"]');
+    const wrapUnidadeFabril = document.querySelector('[data-ident-field="unidade_fabril"]');
+    const labelUnidadeFabril = document.querySelector('[data-label-for="unidade_fabril"]');
+
+    function atualizarVisibilidadeTipoPlanta() {
+        const tp = selectTipoPlanta ? selectTipoPlanta.value : "usina";
+        const ehUsina = tp === "usina";
+        if (wrapUsina) wrapUsina.style.display = ehUsina ? "" : "none";
+        if (wrapUnidadeGeradora) wrapUnidadeGeradora.style.display = ehUsina ? "" : "none";
+        if (wrapUnidadeFabril) wrapUnidadeFabril.style.display = ehUsina ? "none" : "";
+
+        if (labelUnidadeFabril) {
+            labelUnidadeFabril.textContent = tp === "outros"
+                ? "Local / Instalação"
+                : "Unidade / Planta Fabril";
+        }
+        if (inputUnidadeFabril) {
+            inputUnidadeFabril.placeholder = tp === "outros"
+                ? "Ex.: Plataforma P-70 / Subestação SE-Sul"
+                : "Ex.: Unidade Mucuri - BA / Planta Piracicaba";
+        }
+        if (inputTag) {
+            inputTag.placeholder = ehUsina
+                ? "Ex.: UG-01 (opcional)"
+                : "Ex.: GMG-01, TG-02, Gerador Emergência";
+        }
+    }
+
+    if (selectTipoPlanta) {
+        selectTipoPlanta.addEventListener("change", atualizarVisibilidadeTipoPlanta);
+        atualizarVisibilidadeTipoPlanta();
+    }
+
+    if (!selectUsina || !selectUnidade) return;
+
+    const unidadesIniciaisHtml = selectUnidade.innerHTML;
+    const unidadeInicialVal = selectUnidade.value;
+
+    selectUsina.addEventListener("change", function () {
+        const usinaId = this.value;
+        selectUnidade.innerHTML = '<option value="">---------</option>';
+        if (!usinaId) return;
+
+        fetch(`/maquinas/usinas/${usinaId}/unidades/?maquina_id={{ maquina.id }}`)
+            .then(resp => resp.json())
+            .then(data => {
+                data.unidades.forEach(u => {
+                    const opt = document.createElement("option");
+                    opt.value = u.id;
+                    opt.textContent = u.nome;
+                    selectUnidade.appendChild(opt);
+                });
+            });
+    });
+
+    if (form) {
+        form.addEventListener("prontuario:cancelar", function () {
+            selectUnidade.innerHTML = unidadesIniciaisHtml;
+            selectUnidade.value = unidadeInicialVal;
+            setTimeout(atualizarVisibilidadeTipoPlanta, 0);
+        });
+    }
+});
+</script>
 {% endblock %}

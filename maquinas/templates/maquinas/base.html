@@ -68,21 +68,23 @@
     <!-- Barra de abas superiores (Módulos da Máquina) -->
     <div class="row m-0 border-bottom p-3 bg-white top-tabs">
         <div class="col">
-            <a href="{% url 'maquinas:home' maquina.id %}" class="btn btn-primary shadow-sm">
+            {% with rota=request.resolver_match.url_name %}
+            <a href="{% url 'maquinas:home' maquina.id %}" class="btn {% if rota == 'lista_os' %}btn-outline-primary{% else %}btn-primary shadow-sm{% endif %}">
                 <i class="bi bi-cpu"></i> Dados da Máquina
             </a>
-            
-            <!-- Botões desabilitados temporariamente conforme solicitado -->
-            <button class="btn btn-outline-secondary opacity-50" disabled>
+
+            <button type="button" class="btn btn-outline-primary" id="btnAbrirListagemMateriais" data-bs-toggle="modal" data-bs-target="#modalListagemMateriais">
                 <i class="bi bi-list-columns"></i> Listagem de Materiais
             </button>
-            <button class="btn btn-outline-secondary opacity-50" disabled>
+
+            <a href="{% url 'maquinas:ir_calculos' maquina.id %}" class="btn btn-outline-primary">
                 <i class="bi bi-calculator"></i> Cálculos
-            </button>
-            
-            <a href="{% url 'maquinas:lista_os' maquina.id %}" class="btn btn-outline-primary">
+            </a>
+
+            <a href="{% url 'maquinas:lista_os' maquina.id %}" class="btn {% if rota == 'lista_os' %}btn-primary shadow-sm{% else %}btn-outline-primary{% endif %}">
                 <i class="bi bi-folder2-open"></i> Lista de OS
             </a>
+            {% endwith %}
         </div>
     </div>
 
@@ -92,28 +94,29 @@
             <div class="list-group">
                 
                 {% if maquina and maquina.id %}
-                    <!-- Nota: Você pode adicionar class="active" na tag A dependendo da rota atual via Django -->
-                    <a href="{% url 'maquinas:home' maquina.id %}" class="list-group-item list-group-item-action">
+                    {% with rota=request.resolver_match.url_name %}
+                    <a href="{% url 'maquinas:home' maquina.id %}" class="list-group-item list-group-item-action {% if rota == 'home' %}active{% endif %}">
                         <i class="bi bi-file-earmark-text"></i> Dados Gerais
                     </a>
-                    <a href="{% url 'maquinas:estator' maquina.id %}" class="list-group-item list-group-item-action">
+                    <a href="{% url 'maquinas:estator' maquina.id %}" class="list-group-item list-group-item-action {% if rota == 'estator' %}active{% endif %}">
                         <i class="bi bi-circle"></i> Estator
                     </a>
-                    <a href="{% url 'maquinas:perifericos' maquina.id %}" class="list-group-item list-group-item-action">
+                    <a href="{% url 'maquinas:perifericos' maquina.id %}" class="list-group-item list-group-item-action {% if rota == 'perifericos' %}active{% endif %}">
                         <i class="bi bi-box"></i> Periféricos
                     </a>
-                    <a href="{% url 'maquinas:geometricos' maquina.id %}" class="list-group-item list-group-item-action">
+                    <a href="{% url 'maquinas:geometricos' maquina.id %}" class="list-group-item list-group-item-action {% if rota == 'geometricos' %}active{% endif %}">
                         <i class="bi bi-bounding-box-circles"></i> Geométricos
                     </a>
-                    <a href="{% url 'maquinas:construtivos' maquina.id %}" class="list-group-item list-group-item-action">
+                    <a href="{% url 'maquinas:construtivos' maquina.id %}" class="list-group-item list-group-item-action {% if rota == 'construtivos' %}active{% endif %}">
                         <i class="bi bi-tools"></i> Construtivos
                     </a>
-                    <a href="{% url 'maquinas:ensaios' maquina.id %}" class="list-group-item list-group-item-action">
+                    <a href="{% url 'maquinas:ensaios' maquina.id %}" class="list-group-item list-group-item-action {% if rota == 'ensaios' %}active{% endif %}">
                         <i class="bi bi-lightning-charge"></i> Ensaios
                     </a>
-                    <a href="{% url 'maquinas:bobinagem_roebel' maquina.id %}" class="list-group-item list-group-item-action">
+                    <a href="{% url 'maquinas:bobinagem_roebel' maquina.id %}" class="list-group-item list-group-item-action {% if rota == 'bobinagem_roebel' %}active{% endif %}">
                         <i class="bi bi-layers"></i> Bobinagem
                     </a>
+                    {% endwith %}
                 {% else %}
                     <div class="p-3 text-muted small">Máquina não carregada adequadamente.</div>
                 {% endif %}
@@ -130,13 +133,183 @@
         
         <!-- Conteúdo Principal -->
         <div class="col-md-10 p-4">
+            {% if messages %}
+                {% for message in messages %}
+                    <div class="alert alert-{% if message.tags == 'error' %}danger{% else %}{{ message.tags|default:'info' }}{% endif %} alert-dismissible fade show" role="alert">
+                        {{ message }}
+                        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Fechar"></button>
+                    </div>
+                {% endfor %}
+            {% endif %}
             {% block content %}
             {% endblock %}
         </div>
     </div>
 </div>
 
+<!-- Modal: Listagem de Materiais Calculados -->
+{% if maquina and maquina.id %}
+<div class="modal fade" id="modalListagemMateriais" tabindex="-1" aria-labelledby="modalListagemMateriaisLabel" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content border-0 shadow">
+            <div class="modal-header bg-light border-bottom">
+                <div>
+                    <h5 class="modal-title fw-bold mb-1" id="modalListagemMateriaisLabel">
+                        <i class="bi bi-list-columns text-primary me-2"></i>
+                        Listagem de Materiais Calculados — <span class="font-monospace">{{ maquina.numero_serie }}</span>
+                    </h5>
+                    <div id="lmMetaBadges" class="d-flex flex-wrap gap-2 small"></div>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+            </div>
+            <div class="modal-body" id="lmModalBody">
+                <div class="text-center py-5 text-muted">
+                    <div class="spinner-border text-primary mb-2" role="status"></div>
+                    <div>Calculando quantidades de materiais...</div>
+                </div>
+            </div>
+            <div class="modal-footer bg-light d-flex justify-content-between align-items-center">
+                <span id="lmFooterResumo" class="small text-muted"></span>
+                <div class="d-flex gap-2">
+                    <a href="{% url 'maquinas:ir_calculos' maquina.id %}" class="btn btn-outline-primary btn-sm">
+                        <i class="bi bi-calculator me-1"></i> Abrir em Cálculos
+                    </a>
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Fechar</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+
+<!-- Script: Modal Listagem de Materiais Calculados -->
+{% if maquina and maquina.id %}
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+    const modalEl = document.getElementById("modalListagemMateriais");
+    const bodyEl = document.getElementById("lmModalBody");
+    const metaEl = document.getElementById("lmMetaBadges");
+    const footerEl = document.getElementById("lmFooterResumo");
+    if (!modalEl || !bodyEl) return;
+
+    const apiUrl = "{% url 'maquinas:api_listagem_materiais' maquina.id %}";
+    const fmtNum = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+    function esc(str) {
+        return String(str ?? "")
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;");
+    }
+
+    function corCategoria(cat) {
+        if (cat === "Condutores") return "bg-warning-subtle text-warning-emphasis border-warning-subtle";
+        if (cat === "Isolamento & Fitas") return "bg-primary-subtle text-primary-emphasis border-primary-subtle";
+        return "bg-success-subtle text-success-emphasis border-success-subtle";
+    }
+
+    async function carregarListagem() {
+        metaEl.innerHTML = "";
+        footerEl.textContent = "";
+        bodyEl.innerHTML = `
+            <div class="text-center py-5 text-muted">
+                <div class="spinner-border text-primary mb-2" role="status"></div>
+                <div>Calculando quantidades de materiais...</div>
+            </div>`;
+
+        try {
+            const resp = await fetch(apiUrl, { credentials: "same-origin" });
+            if (!resp.ok) throw new Error("HTTP " + resp.status);
+            const data = await resp.json();
+
+            if (data.status !== "ok") {
+                bodyEl.innerHTML = `
+                    <div class="alert alert-warning mb-0">
+                        <i class="bi bi-exclamation-triangle me-2"></i>
+                        ${esc(data.mensagem || "Não foi possível calcular os materiais desta máquina.")}
+                    </div>`;
+                return;
+            }
+
+            metaEl.innerHTML = `
+                <span class="badge bg-secondary-subtle text-secondary-emphasis border">${esc(data.tipo)}</span>
+                <span class="badge bg-primary-subtle text-primary-emphasis border font-monospace">${esc(data.quantidade_barras)} ${esc(data.rotulo_unidade)}</span>
+                <span class="badge bg-warning-subtle text-warning-emphasis border font-monospace">Coef. Seg.: ${fmtNum.format(data.coeficiente_seguranca)}×</span>`;
+
+            const itens = data.itens || [];
+            if (itens.length === 0) {
+                bodyEl.innerHTML = `
+                    <div class="text-center py-5 text-muted">
+                        <i class="bi bi-inbox fs-2 d-block mb-2"></i>
+                        <div class="fw-semibold">Nenhum material com quantidade acima de zero.</div>
+                        <div class="small mt-1">Verifique se os materiais estão selecionados na aba <strong>Bobinagem</strong> e se os dados geométricos/construtivos foram preenchidos.</div>
+                    </div>`;
+                footerEl.textContent = "0 materiais com quantidade > 0";
+                return;
+            }
+
+            let linhasHtml = "";
+            itens.forEach((item) => {
+                linhasHtml += `
+                    <tr>
+                        <td>
+                            <span class="badge border ${corCategoria(item.categoria)} mb-1">${esc(item.categoria)}</span>
+                            <div class="fw-semibold small text-dark">${esc(item.aplicacao)}</div>
+                        </td>
+                        <td class="font-monospace small text-muted">${esc(item.codigo || "—")}</td>
+                        <td class="fw-medium">${esc(item.material_nome)}</td>
+                        <td class="text-end font-monospace">${fmtNum.format(item.qtd_calculada)} ${esc(item.unidade)}</td>
+                        <td class="text-end font-monospace fw-bold text-primary">${fmtNum.format(item.qtd_recomendada)} ${esc(item.unidade)}</td>
+                        <td class="text-end small text-muted">${esc(item.complemento || "—")}</td>
+                    </tr>`;
+
+                (item.componentes || []).forEach((comp) => {
+                    linhasHtml += `
+                        <tr class="table-light">
+                            <td class="ps-4 small text-muted"><i class="bi bi-arrow-return-right me-1"></i>${esc(comp.papel || "Componente")}</td>
+                            <td class="font-monospace small text-muted">${esc(comp.codigo || "—")}</td>
+                            <td class="small text-secondary">${esc(comp.nome)}</td>
+                            <td class="text-end font-monospace small text-secondary">${fmtNum.format(comp.qtd_calculada)} ${esc(comp.unidade)}</td>
+                            <td class="text-end font-monospace small fw-semibold text-primary">${fmtNum.format(comp.qtd_recomendada)} ${esc(comp.unidade)}</td>
+                            <td class="text-end small text-muted">${comp.proporcao ? "Prop.: " + fmtNum.format(comp.proporcao) : "—"}</td>
+                        </tr>`;
+                });
+            });
+
+            bodyEl.innerHTML = `
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead class="table-light">
+                            <tr class="small text-uppercase text-secondary">
+                                <th>Aplicação</th>
+                                <th>Código</th>
+                                <th>Material Selecionado</th>
+                                <th class="text-end">Qtd. Calculada</th>
+                                <th class="text-end">Qtd. Recomendada</th>
+                                <th class="text-end">Rolos / Emb. / Obs.</th>
+                            </tr>
+                        </thead>
+                        <tbody>${linhasHtml}</tbody>
+                    </table>
+                </div>`;
+
+            footerEl.textContent = `${itens.length} material(is) com quantidade acima de zero`;
+        } catch (err) {
+            bodyEl.innerHTML = `
+                <div class="alert alert-danger mb-0">
+                    <i class="bi bi-x-circle me-2"></i>
+                    Erro ao carregar a listagem de materiais. Tente novamente.
+                </div>`;
+        }
+    }
+
+    modalEl.addEventListener("show.bs.modal", carregarListagem);
+});
+</script>
+{% endif %}
 
 <!-- Script Global de Travar/Destravar Formulários -->
 <script>
@@ -171,7 +344,11 @@
             botoesEditar.forEach(btn => btn.style.display = 'none');
         }
 
-        travarFormulario();
+        if (formEditavel.dataset.hasErrors === 'true') {
+            destravarFormulario();
+        } else {
+            travarFormulario();
+        }
 
         botoesEditar.forEach(btn => {
             btn.addEventListener('click', function(e) {
@@ -183,8 +360,9 @@
         botoesCancelar.forEach(btn => {
             btn.addEventListener('click', function(e) {
                 e.preventDefault();
-                formEditavel.reset(); 
-                travarFormulario();   
+                formEditavel.reset();
+                formEditavel.dispatchEvent(new CustomEvent('prontuario:cancelar'));
+                travarFormulario();
             });
         });
     });

@@ -134,13 +134,16 @@ class DadosMaterialService:
                 else Decimal("0")
             )
             dados.update({
+                "categoria": material.categoria,
                 "aplicacao": material.aplicacao,
+                "finalidades": material.finalidades or [],
                 "substrato": material.substrato,
                 "espessura_mm": material.espessura_mm,
                 "largura_mm": material.largura_mm,
                 "comprimento_rolo_m": material.comprimento_rolo_m,
                 "comprimento_rolo_mm": comprimento_mm,
                 "parametros": {
+                    "Categoria": {"valor": material.get_categoria_display(), "unidade": None},
                     "Espessura": {"valor": material.espessura_mm, "unidade": "mm"},
                     "Largura": {"valor": material.largura_mm, "unidade": "mm"},
                     "Comprimento do rolo": {"valor": material.comprimento_rolo_m, "unidade": "m"},
@@ -154,13 +157,16 @@ class DadosMaterialService:
                 else Decimal("0")
             )
             dados.update({
+                "categoria": material.categoria,
                 "finalidade": material.finalidade,
+                "finalidades": material.finalidades or [],
                 "espessura_mm": material.espessura_mm,
                 "largura_mm": material.largura_mm,
                 "comprimento_rolo_m": material.comprimento_rolo_m,
                 "comprimento_rolo_mm": comprimento_mm,
                 "parametros": {
-                    "Finalidade": {"valor": material.get_finalidade_display(), "unidade": None},
+                    "Categoria": {"valor": material.get_categoria_display(), "unidade": None},
+                    "Finalidade": {"valor": material.finalidades_texto or material.get_finalidade_display(), "unidade": None},
                     "Espessura": {"valor": material.espessura_mm, "unidade": "mm"},
                     "Largura": {"valor": material.largura_mm, "unidade": "mm"},
                     "Comprimento do rolo": {"valor": material.comprimento_rolo_m, "unidade": "m"},
@@ -170,12 +176,13 @@ class DadosMaterialService:
         elif isinstance(material, ResinaVerniz):
             dados.update({
                 "categoria_quimica": material.categoria_quimica,
-                "finalidade": material.finalidade,
+                "finalidades": material.finalidades or [],
                 "rendimento_kg_m": material.rendimento_kg_m,
                 "rendimento_kg_m2": material.rendimento_kg_m2,
                 "densidade_kg_m3": material.densidade_kg_m3,
                 "parametros": {
-                    "Finalidade": {"valor": material.get_finalidade_display(), "unidade": None},
+                    "Categoria": {"valor": material.get_categoria_quimica_display(), "unidade": None},
+                    "Finalidade": {"valor": material.finalidades_texto or "—", "unidade": None},
                     "Rendimento": {"valor": material.rendimento_kg_m, "unidade": "kg/m"},
                 },
             })
@@ -193,14 +200,14 @@ class DadosMaterialService:
         semi = 0
         iso = 0
         for opcao in opcoes_disponiveis.values():
-            finalidade = opcao.get("finalidade")
-            if finalidade == ResinaVerniz.Finalidade.CONDUTIVO:
+            fins = set(opcao.get("finalidades") or [])
+            if ResinaVerniz.Finalidade.CONDUTIVO in fins:
                 opcoes_condutivo[str(cond)] = opcao
                 cond += 1
-            elif finalidade == ResinaVerniz.Finalidade.SEMICONDUTIVO:
+            if ResinaVerniz.Finalidade.SEMICONDUTIVO in fins:
                 opcoes_semicondutivo[str(semi)] = opcao
                 semi += 1
-            elif finalidade == ResinaVerniz.Finalidade.ISOLANTE:
+            if ResinaVerniz.Finalidade.IMPREGNACAO in fins or ResinaVerniz.Finalidade.CONSOLIDACAO in fins:
                 opcoes_isolante[str(iso)] = opcao
                 iso += 1
 

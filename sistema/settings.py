@@ -20,22 +20,33 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
 
+
+def _env_bool(name: str, default: bool = False) -> bool:
+    valor = os.getenv(name)
+    if valor is None:
+        return default
+    return valor.strip().lower() in ("true", "1", "yes", "on")
+
+
+def _env_list(name: str, default: list[str] | None = None) -> list[str]:
+    valor = os.getenv(name)
+    if valor is None or not valor.strip():
+        return list(default) if default is not None else []
+    return [item.strip() for item in valor.split(",") if item.strip()]
+
+
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/6.0/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-
+SECRET_KEY = os.getenv("SECRET_KEY")
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+DEBUG = _env_bool("DEBUG", default=False)
 
-ALLOWED_HOSTS = [
-    "*",
-]
+ALLOWED_HOSTS = _env_list("ALLOWED_HOSTS", default=["localhost", "127.0.0.1"])
 
-CSRF_TRUSTED_ORIGINS = [
-    "https://sistemageradores-hbv0q136.b4a.run",
-]
+CSRF_TRUSTED_ORIGINS = _env_list("CSRF_TRUSTED_ORIGINS", default=[])
 
 # Application definition
 
@@ -95,14 +106,10 @@ WSGI_APPLICATION = 'sistema.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/6.0/ref/settings/#databases
 
-SECRET_KEY = os.getenv("SECRET_KEY")
-BASE_DIR = Path(__file__).resolve().parent.parent
-
- 
-if os.getenv('USE_POSTGRES', 'False') == 'True':
+if _env_bool("USE_POSTGRES", default=False):
     DATABASES = {
         'default': {
-            'ENGINE': os.getenv('DB_ENGINE'),
+            'ENGINE': os.getenv('DB_ENGINE', 'django.db.backends.postgresql'),
             'NAME': os.getenv('DB_NAME'),
             'USER': os.getenv('DB_USER'),
             'PASSWORD': os.getenv('DB_PASSWORD'),
@@ -155,8 +162,14 @@ DECIMAL_SEPARATOR = ','
 # https://docs.djangoproject.com/en/6.0/howto/static-files/
 
 STATIC_URL = 'static/'
+STATICFILES_DIRS = [
+    BASE_DIR / 'static',
+]
 
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
-CSRF_COOKIE_SECURE = True
-SESSION_COOKIE_SECURE = True
+CSRF_COOKIE_SECURE = _env_bool("CSRF_COOKIE_SECURE", default=not DEBUG)
+SESSION_COOKIE_SECURE = _env_bool("SESSION_COOKIE_SECURE", default=not DEBUG)
+
+# Diretório base para organização física de documentos (app organizador)
+CAMINHO_BASE_PROJETOS = os.getenv("CAMINHO_BASE_PROJETOS", str(BASE_DIR / "projetos"))

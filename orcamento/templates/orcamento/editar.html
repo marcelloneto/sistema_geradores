@@ -19,7 +19,7 @@
         }
         * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
         body { background: var(--bg); color: var(--text); padding: 28px; }
-        .container { max-width: 1120px; margin: 0 auto; }
+        .container { max-width: 1360px; margin: 0 auto; }
 
         .top-bar {
             display: flex; justify-content: space-between; align-items: center;
@@ -155,6 +155,14 @@
         <button type="button" class="edit-tab roebel-only" data-target="panel-topo">3. Barra de Topo</button>
         <button type="button" class="edit-tab roebel-only" data-target="panel-ranhura">4. Ranhura e Isolação</button>
         <button type="button" class="edit-tab roebel-only" data-target="panel-materiais">5. Materiais</button>
+        <button type="button" class="edit-tab roebel-only" data-target="panel-valores">
+            6. Valores do Orçamento
+            {% if valores_orcamento.tem_sem_preco %}
+                <span style="background: #dc2626; color: #fff; font-size: 0.72rem; padding: 1px 6px; border-radius: 999px; margin-left: 4px;">
+                    {{ valores_orcamento.qtd_sem_preco }}
+                </span>
+            {% endif %}
+        </button>
     </div>
 
     <form method="post" id="editForm" class="card">
@@ -214,6 +222,54 @@
                         <option value="imbricado" {% if orcamento.tipo_bobinado == "imbricado" %}selected{% endif %}>Imbricado</option>
                         <option value="ondulado" {% if orcamento.tipo_bobinado == "ondulado" %}selected{% endif %}>Ondulado</option>
                     </select>
+                </div>
+            </div>
+
+            <div class="mat-group-card" style="margin-bottom: 18px;">
+                <div class="section-title" style="margin-bottom: 10px;">
+                    Tipo de Planta &amp; Identificação da Máquina (Opcional)
+                </div>
+                <div class="form-grid" style="margin-bottom: 12px;">
+                    <div class="field">
+                        <label for="tipo_planta">Tipo de Planta</label>
+                        <select name="tipo_planta" id="tipo_planta">
+                            {% for val, label in tipos_planta %}
+                                <option value="{{ val }}" {% if orcamento.tipo_planta == val %}selected{% endif %}>{{ label }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div class="field" id="wrap_edit_usina" {% if orcamento.tipo_planta != "usina" %}style="display: none;"{% endif %}>
+                        <label for="usina">Usina (opcional)</label>
+                        <select name="usina" id="usina">
+                            <option value="">Não informada...</option>
+                            {% for u in usinas %}
+                                <option value="{{ u.id }}" {% if orcamento.usina_id == u.id %}selected{% endif %}>{{ u.nome }}{% if u.estado %} ({{ u.estado }}){% endif %}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div class="field" id="wrap_edit_unidade_fabril" {% if orcamento.tipo_planta == "usina" %}style="display: none;"{% endif %}>
+                        <label for="unidade_fabril" id="lbl_edit_unidade_fabril">
+                            {% if orcamento.tipo_planta == "outros" %}Local / Instalação (opcional){% else %}Unidade / Planta Fabril (opcional){% endif %}
+                        </label>
+                        <input type="text" name="unidade_fabril" id="unidade_fabril" value="{{ orcamento.unidade_fabril }}" placeholder="Ex.: Unidade Mucuri - BA">
+                    </div>
+
+                    <div class="field">
+                        <label for="tag_equipamento">TAG / Equipamento (opcional)</label>
+                        <input type="text" name="tag_equipamento" id="tag_equipamento" value="{{ orcamento.tag_equipamento }}" placeholder="Ex.: UG-01 ou GMG-01">
+                    </div>
+
+                    <div class="field">
+                        <label for="tipo_acionamento">Tipo de Acionamento (opcional)</label>
+                        <select name="tipo_acionamento" id="tipo_acionamento">
+                            <option value="">Não informado...</option>
+                            {% for val, label in tipos_acionamento %}
+                                <option value="{{ val }}" {% if orcamento.tipo_acionamento == val %}selected{% endif %}>{{ label }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
                 </div>
             </div>
 
@@ -518,14 +574,14 @@
             <div class="panel-header">
                 <div>
                     <h2>Materiais de Bobinagem (Barra Roebel)</h2>
-                    <p class="subtitle">Substitua os materiais selecionados ou ajuste os coeficientes de cálculo.</p>
+                    <p class="subtitle">Substitua os materiais selecionados por categoria técnica ou ajuste os parâmetros de cálculo.</p>
                 </div>
             </div>
 
             <!-- Isolamento -->
             <div class="mat-group-card">
                 <div class="section-title">Isolamento</div>
-                <div class="form-grid-3">
+                <div class="form-grid">
                     <div class="field">
                         <label for="mat_isolacao_panqueca">Isolação panqueca</label>
                         <select name="mat_isolacao_panqueca" id="mat_isolacao_panqueca">
@@ -538,7 +594,7 @@
                         </select>
                     </div>
                     <div class="field">
-                        <label for="mat_isolacao_condutores">Isolação condutores</label>
+                        <label for="mat_isolacao_condutores">Isolação condutores (transposição)</label>
                         <select name="mat_isolacao_condutores" id="mat_isolacao_condutores">
                             <option value="">Selecione...</option>
                             {% for m in mat_isolacao %}
@@ -559,13 +615,24 @@
                             {% endfor %}
                         </select>
                     </div>
+                    <div class="field">
+                        <label for="mat_isolacao_antiaderente">Isolação / Manta antiaderente</label>
+                        <select name="mat_isolacao_antiaderente" id="mat_isolacao_antiaderente">
+                            <option value="">Selecione...</option>
+                            {% for m in mat_iso_antiaderente %}
+                                <option value="{{ m.id }}" {% if materiais.isolacao_antiaderente_id == m.id %}selected{% endif %}>
+                                    {% if m.codigo_material %}{{ m.codigo_material }} - {% endif %}{{ m.nome }} ({{ m.fornecedor.nome|default:"S/ Forn." }})
+                                </option>
+                            {% endfor %}
+                        </select>
+                    </div>
                 </div>
             </div>
 
-            <!-- Consolidação e Enchimento -->
+            <!-- Consolidação, Resinas e Massas -->
             <div class="mat-group-card">
-                <div class="section-title">Consolidação e Enchimento</div>
-                <div class="form-grid">
+                <div class="section-title">Consolidação, Resinas e Massas</div>
+                <div class="form-grid-3">
                     <div class="field">
                         <label for="mat_consolidacao_condutores">Consolidação condutores</label>
                         <select name="mat_consolidacao_condutores" id="mat_consolidacao_condutores">
@@ -578,11 +645,44 @@
                         </select>
                     </div>
                     <div class="field">
-                        <label for="mat_massa_enchimento">Massa de enchimento</label>
+                        <label for="mat_resina_impregnacao">Resina de impregnação</label>
+                        <select name="mat_resina_impregnacao" id="mat_resina_impregnacao">
+                            <option value="">Selecione...</option>
+                            {% for m in mat_resina %}
+                                <option value="{{ m.id }}" {% if materiais.resina_impregnacao_id == m.id %}selected{% endif %}>
+                                    {% if m.codigo_material %}{{ m.codigo_material }} - {% endif %}{{ m.nome }} ({{ m.fornecedor.nome|default:"S/ Forn." }})
+                                </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label for="mat_resina_acabamento">Resina / Tinta de acabamento</label>
+                        <select name="mat_resina_acabamento" id="mat_resina_acabamento">
+                            <option value="">Selecione...</option>
+                            {% for m in mat_tinta_acabamento %}
+                                <option value="{{ m.id }}" {% if materiais.resina_acabamento_id == m.id %}selected{% endif %}>
+                                    {% if m.codigo_material %}{{ m.codigo_material }} - {% endif %}{{ m.nome }} ({{ m.fornecedor.nome|default:"S/ Forn." }})
+                                </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label for="mat_massa_enchimento">Massa de enchimento (isolante)</label>
                         <select name="mat_massa_enchimento" id="mat_massa_enchimento">
                             <option value="">Selecione...</option>
-                            {% for m in mat_massa %}
+                            {% for m in mat_massa_isolante %}
                                 <option value="{{ m.id }}" {% if materiais.massa_enchimento_id == m.id %}selected{% endif %}>
+                                    {% if m.codigo_material %}{{ m.codigo_material }} - {% endif %}{{ m.nome }} ({{ m.fornecedor.nome|default:"S/ Forn." }})
+                                </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label for="mat_massa_condutiva">Massa condutiva</label>
+                        <select name="mat_massa_condutiva" id="mat_massa_condutiva">
+                            <option value="">Selecione...</option>
+                            {% for m in mat_massa_condutiva %}
+                                <option value="{{ m.id }}" {% if materiais.massa_condutiva_id == m.id %}selected{% endif %}>
                                     {% if m.codigo_material %}{{ m.codigo_material }} - {% endif %}{{ m.nome }} ({{ m.fornecedor.nome|default:"S/ Forn." }})
                                 </option>
                             {% endfor %}
@@ -687,9 +787,9 @@
                 </div>
             </div>
 
-            <!-- Acabamento e Amarração -->
+            <!-- Acabamento, Proteção e Amarração -->
             <div class="mat-group-card">
-                <div class="section-title">Acabamento e Amarração</div>
+                <div class="section-title">Acabamento, Proteção e Amarração</div>
                 <div class="form-grid-3">
                     <div class="field">
                         <label for="mat_fita_sacrificio">Fita de sacrifício</label>
@@ -703,7 +803,7 @@
                         </select>
                     </div>
                     <div class="field">
-                        <label for="mat_cadarco_fibra_vidro">Cadarço fibra de vidro</label>
+                        <label for="mat_cadarco_fibra_vidro">Cadarço / Fita fibra de vidro</label>
                         <select name="mat_cadarco_fibra_vidro" id="mat_cadarco_fibra_vidro">
                             <option value="">Selecione...</option>
                             {% for m in mat_cadarco %}
@@ -719,6 +819,17 @@
                             <option value="">Selecione...</option>
                             {% for m in mat_fita %}
                                 <option value="{{ m.id }}" {% if materiais.fita_acabamento_id == m.id %}selected{% endif %}>
+                                    {% if m.codigo_material %}{{ m.codigo_material }} - {% endif %}{{ m.nome }} ({{ m.fornecedor.nome|default:"S/ Forn." }})
+                                </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label for="mat_termorretratil">Tubo termorretrátil</label>
+                        <select name="mat_termorretratil" id="mat_termorretratil">
+                            <option value="">Selecione...</option>
+                            {% for m in mat_termoretratil %}
+                                <option value="{{ m.id }}" {% if materiais.termorretratil_id == m.id %}selected{% endif %}>
                                     {% if m.codigo_material %}{{ m.codigo_material }} - {% endif %}{{ m.nome }} ({{ m.fornecedor.nome|default:"S/ Forn." }})
                                 </option>
                             {% endfor %}
@@ -749,10 +860,21 @@
                 </div>
             </div>
 
-            <!-- Componentes Mecânicos / Elétricos -->
+            <!-- Componentes Mecânicos / Elétricos e Solda -->
             <div class="mat-group-card">
-                <div class="section-title">Componentes Mecânicos e Elétricos</div>
+                <div class="section-title">Solda, Conexões e Componentes Mecânicos</div>
                 <div class="form-grid-3">
+                    <div class="field">
+                        <label for="mat_material_solda">Vareta de solda / brasagem</label>
+                        <select name="mat_material_solda" id="mat_material_solda">
+                            <option value="">Selecione...</option>
+                            {% for m in mat_solda %}
+                                <option value="{{ m.id }}" {% if materiais.material_solda_id == m.id %}selected{% endif %}>
+                                    {% if m.codigo_material %}{{ m.codigo_material }} - {% endif %}{{ m.nome }} ({{ m.fornecedor.nome|default:"S/ Forn." }})
+                                </option>
+                            {% endfor %}
+                        </select>
+                    </div>
                     <div class="field">
                         <label for="mat_calcos_radiais">Calços radiais</label>
                         <select name="mat_calcos_radiais" id="mat_calcos_radiais">
@@ -824,8 +946,40 @@
 
             <!-- Parâmetros de Cálculo -->
             <div class="mat-group-card" style="margin-bottom: 0;">
-                <div class="section-title">Parâmetros de Cálculo</div>
-                <div class="form-grid">
+                <div class="section-title">Parâmetros de Aplicação e Cálculo</div>
+                <div class="form-grid-3">
+                    <div class="field">
+                        <label for="sobreposicao_iso_principal">Sobreposição Isol. Principal</label>
+                        <div class="input-group">
+                            <input type="number" step="0.01" name="sobreposicao_iso_principal" id="sobreposicao_iso_principal"
+                                   value="{{ materiais.sobreposicao_iso_principal|default_if_none:'50' }}">
+                            <span class="unit-tag">%</span>
+                        </div>
+                    </div>
+                    <div class="field">
+                        <label for="sobreposicao_semicondutiva">Sobreposição Fita Semicondutiva</label>
+                        <div class="input-group">
+                            <input type="number" step="0.01" name="sobreposicao_semicondutiva" id="sobreposicao_semicondutiva"
+                                   value="{{ materiais.sobreposicao_semicondutiva|default_if_none:'50' }}">
+                            <span class="unit-tag">%</span>
+                        </div>
+                    </div>
+                    <div class="field">
+                        <label for="comprimento_semicondutiva_cabeceira_mm">Saída Ranhura Semicondutiva</label>
+                        <div class="input-group">
+                            <input type="number" step="0.01" name="comprimento_semicondutiva_cabeceira_mm" id="comprimento_semicondutiva_cabeceira_mm"
+                                   value="{{ materiais.comprimento_semicondutiva_cabeceira_mm|default_if_none:'200' }}">
+                            <span class="unit-tag">mm</span>
+                        </div>
+                    </div>
+                    <div class="field">
+                        <label for="sobreposicao_fibra_vidro">Sobreposição Fibra de Vidro</label>
+                        <div class="input-group">
+                            <input type="number" step="0.01" name="sobreposicao_fibra_vidro" id="sobreposicao_fibra_vidro"
+                                   value="{{ materiais.sobreposicao_fibra_vidro|default_if_none:'30' }}">
+                            <span class="unit-tag">%</span>
+                        </div>
+                    </div>
                     <div class="field">
                         <label for="sobressalente_bobinas">Sobressalente de bobinas</label>
                         <input type="number" step="0.01" name="sobressalente_bobinas" id="sobressalente_bobinas"
@@ -838,6 +992,17 @@
                     </div>
                 </div>
             </div>
+        </div>
+
+        <!-- ================= ABA 6: VALORES DO ORÇAMENTO ================= -->
+        <div class="tab-panel" id="panel-valores">
+            <div class="panel-header">
+                <div>
+                    <h2>Valores do Orçamento</h2>
+                    <p class="subtitle">Resumo financeiro calculado com base nos materiais e medidas salvos neste orçamento.</p>
+                </div>
+            </div>
+            {% include "orcamento/partials/aba_valores_orcamento.html" %}
         </div>
 
         <div class="footer-bar">
@@ -872,6 +1037,26 @@
     }
     tipoBobinaSel.addEventListener("change", syncTipoBobinaUI);
     syncTipoBobinaUI();
+
+    // 2b. Alternância Tipo de Planta (Usina vs Planta Fabril / Outra Instalação)
+    const tipoPlantaSel = document.getElementById("tipo_planta");
+    const wrapEditUsina = document.getElementById("wrap_edit_usina");
+    const wrapEditFabril = document.getElementById("wrap_edit_unidade_fabril");
+    const lblEditFabril = document.getElementById("lbl_edit_unidade_fabril");
+
+    if (tipoPlantaSel) {
+        tipoPlantaSel.addEventListener("change", () => {
+            const tp = tipoPlantaSel.value;
+            const ehUsina = tp === "usina";
+            if (wrapEditUsina) wrapEditUsina.style.display = ehUsina ? "" : "none";
+            if (wrapEditFabril) wrapEditFabril.style.display = ehUsina ? "none" : "";
+            if (!ehUsina && lblEditFabril) {
+                lblEditFabril.textContent = tp === "outros"
+                    ? "Local / Instalação (opcional)"
+                    : "Unidade / Planta Fabril (opcional)";
+            }
+        });
+    }
 
     // 3. Alternância Folga vs Espessura da Isolação na Ranhura
     document.querySelectorAll('input[name="tipo_parametro_ranhura"]').forEach(radio => {

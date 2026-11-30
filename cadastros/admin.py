@@ -191,9 +191,10 @@ class UnidadeGeradoraAdmin(admin.ModelAdmin):
 
 @admin.register(OrdemServico)
 class OrdemServicoAdmin(admin.ModelAdmin):
-    list_display = ("numero", "cliente", "maquina", "tipo_servico", "localizacao", "data_registro")
-    list_filter = ("cliente", "maquina", "tipo_servico")
-    search_fields = ("numero", "cliente__nome", "maquina__numero_serie")
+    list_display = ("numero", "nome", "cliente", "maquina", "tipo_servico", "localizacao", "data_registro")
+    list_filter = ("cliente", "usinas", "maquina", "tipo_servico")
+    search_fields = ("numero", "nome", "cliente__nome", "maquina__numero_serie", "usinas__nome", "maquinas__numero_serie")
+    filter_horizontal = ("usinas", "maquinas")
 
 
 @admin.register(Maquina)

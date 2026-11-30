@@ -1,0 +1,142 @@
+<div class="multi-finalidades-container p-2 rounded-3 bg-light border" data-widget-name="{{ widget.name }}">
+    <input type="hidden"
+           name="{{ widget.name }}"
+           id="{{ widget.attrs.id }}"
+           class="multi-finalidades-hidden"
+           value="{{ widget.selecionados_json }}">
+
+    <div class="input-group input-group-sm">
+        <select class="form-select multi-finalidades-select"
+                aria-label="Selecionar finalidade"
+                onchange="window.__mfOnSelectChange && window.__mfOnSelectChange(this)">
+            <option value="">Selecione uma finalidade...</option>
+            {% for op in widget.opcoes %}
+                <option value="{{ op.valor }}">{{ op.rotulo }}</option>
+            {% endfor %}
+        </select>
+        <button type="button"
+                class="btn btn-primary multi-finalidades-add-btn px-3"
+                onclick="window.__mfOnAddClick && window.__mfOnAddClick(this)">
+            <i class="bi bi-plus-lg me-1"></i> Confirmar
+        </button>
+    </div>
+
+    <div class="multi-finalidades-tags d-flex flex-wrap gap-1 mt-2"></div>
+
+    <div class="text-muted mt-1 multi-finalidades-hint" style="font-size: 0.78rem;">
+        Escolha uma finalidade e clique em <strong>Confirmar</strong> para adicionar e liberar a próxima.
+    </div>
+</div>
+
+<script>
+(function () {
+    function lerSelecionados(hiddenInput) {
+        if (!hiddenInput) return [];
+        try {
+            const parsed = JSON.parse(hiddenInput.value || "[]");
+            return Array.isArray(parsed) ? parsed : [];
+        } catch (e) {
+            return [];
+        }
+    }
+
+    function atualizarContainer(container) {
+        if (!container) return;
+        const hiddenInput = container.querySelector(".multi-finalidades-hidden");
+        const select = container.querySelector(".multi-finalidades-select");
+        const addBtn = container.querySelector(".multi-finalidades-add-btn");
+        const tagsBox = container.querySelector(".multi-finalidades-tags");
+        const hint = container.querySelector(".multi-finalidades-hint");
+        if (!hiddenInput || !select || !addBtn || !tagsBox) return;
+
+        const rotulosMap = new Map();
+        Array.from(select.options).forEach((opt) => {
+            if (opt.value) rotulosMap.set(opt.value, opt.textContent.trim());
+        });
+
+        const selecionados = lerSelecionados(hiddenInput);
+        hiddenInput.value = JSON.stringify(selecionados);
+
+        let disponiveis = 0;
+        Array.from(select.options).forEach((opt) => {
+            if (!opt.value) return;
+            const jaEscolhido = selecionados.includes(opt.value);
+            opt.hidden = jaEscolhido;
+            opt.disabled = jaEscolhido;
+            if (!jaEscolhido) disponiveis++;
+        });
+
+        select.value = "";
+        select.disabled = disponiveis === 0;
+        addBtn.disabled = true;
+
+        if (select.options.length > 0) {
+            if (disponiveis === 0) {
+                select.options[0].textContent = "Todas as finalidades foram selecionadas";
+            } else {
+                select.options[0].textContent =
+                    selecionados.length > 0
+                        ? "Adicionar outra finalidade..."
+                        : "Selecione uma finalidade...";
+            }
+        }
+
+        tagsBox.innerHTML = "";
+        selecionados.forEach((valor) => {
+            const rotulo = rotulosMap.get(valor) || valor;
+            const badge = document.createElement("span");
+            badge.className =
+                "badge bg-primary-subtle text-primary-emphasis border border-primary-subtle d-inline-flex align-items-center gap-2 py-1 px-2";
+
+            const textoSpan = document.createElement("span");
+            textoSpan.textContent = rotulo;
+
+            const btnRemover = document.createElement("button");
+            btnRemover.type = "button";
+            btnRemover.className = "btn-close";
+            btnRemover.style.fontSize = "0.6rem";
+            btnRemover.setAttribute("aria-label", "Remover");
+            btnRemover.onclick = function () {
+                const atuais = lerSelecionados(hiddenInput).filter((v) => v !== valor);
+                hiddenInput.value = JSON.stringify(atuais);
+                atualizarContainer(container);
+            };
+
+            badge.appendChild(textoSpan);
+            badge.appendChild(btnRemover);
+            tagsBox.appendChild(badge);
+        });
+
+        if (hint) {
+            hint.style.display = disponiveis === 0 ? "none" : "block";
+        }
+    }
+
+    window.__mfOnSelectChange = function (selectEl) {
+        const container = selectEl.closest(".multi-finalidades-container");
+        const addBtn = container && container.querySelector(".multi-finalidades-add-btn");
+        if (addBtn) addBtn.disabled = !selectEl.value;
+    };
+
+    window.__mfOnAddClick = function (btnEl) {
+        const container = btnEl.closest(".multi-finalidades-container");
+        if (!container) return;
+        const select = container.querySelector(".multi-finalidades-select");
+        const hiddenInput = container.querySelector(".multi-finalidades-hidden");
+        if (!select || !hiddenInput || !select.value) return;
+
+        const selecionados = lerSelecionados(hiddenInput);
+        if (!selecionados.includes(select.value)) {
+            selecionados.push(select.value);
+            hiddenInput.value = JSON.stringify(selecionados);
+        }
+        atualizarContainer(container);
+    };
+
+    window.initMultiFinalidades = function (root) {
+        (root || document).querySelectorAll(".multi-finalidades-container").forEach(atualizarContainer);
+    };
+
+    window.initMultiFinalidades(document);
+})();
+</script>

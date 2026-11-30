@@ -25,3 +25,6 @@ media/
 
 # Migrações compiladas (opcional)
 **/__pycache__/
+
+# Frontend (Node / Vite)
+node_modules/

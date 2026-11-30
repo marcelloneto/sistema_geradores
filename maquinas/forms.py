@@ -1,4 +1,5 @@
 from django import forms
+from django.db.models import Q
 from cadastros.models import (
     Cliente,
     DadosConstrutivosBobina,
@@ -9,6 +10,8 @@ from cadastros.models import (
     MateriaisBobinagemRoebel,
     OrdemServico,
     ResIsolamento,
+    UnidadeGeradora,
+    Usinas,
 )
 
 
@@ -18,7 +21,11 @@ class DadosEstatorForm(forms.ModelForm):
         "tipo_bobinado",
         "cor_estator",
         "numero_bobinas",
+        "numero_barras_fundo",
+        "numero_barras_topo",
         "numero_condutores_por_espira",
+        "condutores_barra_fundo",
+        "condutores_barra_topo",
         "numero_espiras_por_bobina",
         "numero_series",
         "tipo_condutor",
@@ -53,9 +60,10 @@ class DadosEstatorForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
 
         for field in self.fields.values():
-            field.widget.attrs.update({
-                "class": "form-control"
-            })
+            if isinstance(field.widget, forms.Select):
+                field.widget.attrs.update({"class": "form-select"})
+            else:
+                field.widget.attrs.update({"class": "form-control"})
 
             if isinstance(field, forms.DecimalField):
                 field.widget.attrs.update({
@@ -152,9 +160,10 @@ class DadosGeometricosForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
 
         for field in self.fields.values():
-            field.widget.attrs.update({
-                "class": "form-control"
-            })
+            if isinstance(field.widget, forms.Select):
+                field.widget.attrs.update({"class": "form-select"})
+            else:
+                field.widget.attrs.update({"class": "form-control"})
 
             if isinstance(field, forms.DecimalField):
                 field.widget.attrs.update({
@@ -262,9 +271,10 @@ class DadosPerifericosForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
 
         for field in self.fields.values():
-            field.widget.attrs.update({
-                "class": "form-control"
-            })
+            if isinstance(field.widget, forms.Select):
+                field.widget.attrs.update({"class": "form-select"})
+            else:
+                field.widget.attrs.update({"class": "form-control"})
 
             if isinstance(field, forms.DecimalField):
                 field.widget.attrs.update({
@@ -302,32 +312,90 @@ class DadosPerifericosForm(forms.ModelForm):
 
 
 class DadosMaquinaForm(forms.ModelForm):
+    IDENTIFICACAO = [
+        "numero_serie",
+        "cliente",
+        "tipo_planta",
+        "usina",
+        "unidade_geradora",
+        "unidade_fabril",
+        "tag_equipamento",
+        "tipo_acionamento",
+    ]
+
+    CARACTERISTICAS = [
+        "tipo",
+        "potencia_kva",
+        "tensao_v",
+        "corrente_a",
+        "rotacao_rpm",
+        "numero_polos",
+        "fator_potencia",
+        "excitatriz",
+        "tensao_excitatriz_v",
+        "corrente_excitatriz_a",
+        "frequencia_hz",
+    ]
+
     class Meta:
         model = Maquina
-        exclude = [
-            "id",
-            "cliente",
-            "numero_serie",
-        ]
+        exclude = ["id"]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
         for field in self.fields.values():
-            field.widget.attrs.update({
-                "class": "form-control"
-            })
+            if isinstance(field.widget, forms.Select):
+                field.widget.attrs.update({"class": "form-select"})
+            else:
+                field.widget.attrs.update({"class": "form-control"})
 
             if isinstance(field, forms.DecimalField):
-                field.widget.attrs.update({
-                    "step": "0.01"
-                })
-
+                field.widget.attrs.update({"step": "0.01"})
             elif isinstance(field, forms.IntegerField):
-                field.widget.attrs.update({
-                    "step": "1",
-                    "min": "0"
-                })
+                field.widget.attrs.update({"step": "1", "min": "0"})
+
+        if "cliente" in self.fields:
+            self.fields["cliente"].queryset = Cliente.objects.order_by("nome")
+            self.fields["cliente"].empty_label = "Não vinculado"
+
+        if "usina" in self.fields:
+            self.fields["usina"].queryset = Usinas.objects.order_by("nome")
+
+        # Descobre a usina selecionada (POST ou instância salva)
+        usina_id = None
+        if self.data:
+            usina_id = self.data.get("usina") or None
+        elif self.instance and self.instance.usina_id:
+            usina_id = self.instance.usina_id
+
+        if "unidade_geradora" in self.fields:
+            qs = UnidadeGeradora.objects.select_related("usina").order_by("nome")
+            if usina_id:
+                qs = qs.filter(usina_id=usina_id)
+                if self.instance and self.instance.pk:
+                    qs = qs.filter(Q(maquina__isnull=True) | Q(maquina=self.instance))
+                else:
+                    qs = qs.filter(maquina__isnull=True)
+            else:
+                qs = qs.none()
+            self.fields["unidade_geradora"].queryset = qs
+
+    def clean(self):
+        cleaned_data = super().clean()
+        tipo_planta = cleaned_data.get("tipo_planta") or Maquina.TipoPlanta.USINA
+        if tipo_planta != Maquina.TipoPlanta.USINA:
+            cleaned_data["usina"] = None
+            cleaned_data["unidade_geradora"] = None
+        else:
+            cleaned_data["unidade_fabril"] = ""
+        return cleaned_data
+
+    def obter_identificacao(self):
+        return [self[campo] for campo in self.IDENTIFICACAO if campo in self.fields]
+
+    def obter_caracteristicas(self):
+        return [self[campo] for campo in self.CARACTERISTICAS if campo in self.fields]
 
 
 class DadosBobinaForm(forms.ModelForm):
@@ -345,9 +413,11 @@ class DadosBobinaForm(forms.ModelForm):
         "amarracao_a1",
         "amarracao_b1",
         "amarracao_c1",
+        "amarracao_d1",
         "amarracao_a2",
         "amarracao_b2",
         "amarracao_c2",
+        "amarracao_d2",
     ]
 
     CONFIGURACAO = [
@@ -386,9 +456,11 @@ class DadosBobinaForm(forms.ModelForm):
         "amarracao_a1": "a1",
         "amarracao_b1": "b1",
         "amarracao_c1": "c1",
+        "amarracao_d1": "d1",
         "amarracao_a2": "a2",
         "amarracao_b2": "b2",
         "amarracao_c2": "c2",
+        "amarracao_d2": "d2",
 
         # configuracao
         "configuracao_a1": "a1",
@@ -411,6 +483,15 @@ class DadosBobinaForm(forms.ModelForm):
         "montada_f_sem_isolacao": "f (sem isolação)",
     }
 
+    CROQUI_ROEBEL_FUNDO = ["fundo_a", "fundo_b", "fundo_c", "fundo_d", "fundo_l"]
+    CROQUI_ROEBEL_TOPO = ["topo_a", "topo_b", "topo_c", "topo_d", "topo_l"]
+
+    def obter_croqui_roebel_fundo(self):
+        return self.obter_grupo(self.CROQUI_ROEBEL_FUNDO)
+
+    def obter_croqui_roebel_topo(self):
+        return self.obter_grupo(self.CROQUI_ROEBEL_TOPO)
+
     class Meta:
         model = DadosConstrutivosBobina
         exclude = ["maquina"]
@@ -419,9 +500,10 @@ class DadosBobinaForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
 
         for field in self.fields.values():
-            field.widget.attrs.update({
-                "class": "form-control"
-            })
+            if isinstance(field.widget, forms.Select):
+                field.widget.attrs.update({"class": "form-select"})
+            else:
+                field.widget.attrs.update({"class": "form-control"})
 
             if isinstance(field, forms.DecimalField):
                 field.widget.attrs.update({
@@ -486,9 +568,10 @@ class DadosEnsaiosForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
 
         for field in self.fields.values():
-            field.widget.attrs.update({
-                "class": "form-control"
-            })
+            if isinstance(field.widget, forms.Select):
+                field.widget.attrs.update({"class": "form-select"})
+            else:
+                field.widget.attrs.update({"class": "form-control"})
 
             if isinstance(field, forms.DecimalField):
                 field.widget.attrs.update({
@@ -517,14 +600,19 @@ class DadosEnsaiosForm(forms.ModelForm):
 class MateriaisBobinagemRoebelForm(forms.ModelForm):
     CONDUTOR_ISOLAMENTO = [
         "condutor",
+        "condutor_topo",
         "isolacao_panqueca",
         "isolacao_condutores",
         "isolacao_principal",
+        "isolacao_antiaderente",
     ]
 
     RESINAS = [
         "consolidacao_condutores",
+        "resina_impregnacao",
+        "resina_acabamento",
         "massa_enchimento",
+        "massa_condutiva",
     ]
 
     CONDUTIVO = [
@@ -541,11 +629,13 @@ class MateriaisBobinagemRoebelForm(forms.ModelForm):
         "fita_sacrificio",
         "cadarco_fibra_vidro",
         "fita_acabamento",
+        "termorretratil",
         "pavio_central",
         "aros_amarracao",
     ]
 
     COMPONENTES = [
+        "material_solda",
         "calcos_radiais",
         "calcos_tangenciais",
         "conexoes",
@@ -555,6 +645,10 @@ class MateriaisBobinagemRoebelForm(forms.ModelForm):
     ]
 
     PARAMETROS = [
+        "sobreposicao_iso_principal",
+        "sobreposicao_semicondutiva",
+        "comprimento_semicondutiva_cabeceira_mm",
+        "sobreposicao_fibra_vidro",
         "sobressalente_bobinas",
         "coeficiente_seguranca_bobinas",
     ]
@@ -569,7 +663,9 @@ class MateriaisBobinagemRoebelForm(forms.ModelForm):
         for nome, field in self.fields.items():
             if isinstance(field, forms.ModelChoiceField):
                 field.widget.attrs.update({"class": "form-select"})
-                field.queryset = field.queryset.filter(ativo=True).order_by(
+                atual_id = getattr(self.instance, f"{nome}_id", None) if self.instance and self.instance.pk else None
+                filtro = Q(ativo=True) | Q(pk=atual_id) if atual_id else Q(ativo=True)
+                field.queryset = field.queryset.filter(filtro).order_by(
                     "prioridade", "codigo_material", "nome"
                 )
             else:
@@ -609,12 +705,37 @@ class MateriaisBobinagemRoebelForm(forms.ModelForm):
 class NovaMaquinaForm(forms.ModelForm):
     class Meta:
         model = Maquina
-        fields = ["numero_serie", "cliente", "potencia_kva", "numero_polos", "rotacao_rpm"]
+        fields = [
+            "numero_serie",
+            "cliente",
+            "tipo_planta",
+            "usina",
+            "unidade_fabril",
+            "tag_equipamento",
+            "tipo_acionamento",
+            "potencia_kva",
+            "numero_polos",
+            "rotacao_rpm",
+        ]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         for field in self.fields.values():
-            field.widget.attrs.update({"class": "form-control"})
+            if isinstance(field.widget, forms.Select):
+                field.widget.attrs.update({"class": "form-select"})
+            else:
+                field.widget.attrs.update({"class": "form-control"})
+        if "tipo_planta" in self.fields:
+            self.fields["tipo_planta"].required = False
 
-        if "cliente" in self.fields:
-            self.fields["cliente"].widget.attrs.update({"class": "form-select"})
+    def clean_tipo_planta(self):
+        return self.cleaned_data.get("tipo_planta") or Maquina.TipoPlanta.USINA
+
+    def clean(self):
+        cleaned_data = super().clean()
+        tipo_planta = cleaned_data.get("tipo_planta") or Maquina.TipoPlanta.USINA
+        if tipo_planta != Maquina.TipoPlanta.USINA:
+            cleaned_data["usina"] = None
+        else:
+            cleaned_data["unidade_fabril"] = ""
+        return cleaned_data

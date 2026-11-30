@@ -1,80 +1,99 @@
-from django.views.generic import ListView, DetailView, CreateView, UpdateView, DeleteView
+from django.views import View
+from django.views.generic import DetailView, CreateView, UpdateView, DeleteView
 from django.contrib.auth.models import User
 from django.contrib import messages
-from django.shortcuts import redirect
 from django.http import JsonResponse
+from django.middleware.csrf import get_token
+from django.shortcuts import render
+from django.urls import reverse, reverse_lazy
+from django.utils import timezone
+from django.utils.decorators import method_decorator
+from django.views.decorators.csrf import ensure_csrf_cookie
+
 from cadastros.models import Maquina, OrdemServico
 from .models import RegistroEnsaio, DadosTensaoAplicada, DadosSurgeTest, DadosBumpTest, TipoEnsaio
-from django.db.models import Q
-from datetime import datetime
-from django.urls import reverse_lazy
 from .forms import RegistroEnsaioForm, DadosTensaoAplicadaForm, DadosSurgeTestForm, DadosBumpTestForm, DadosLoopTestForm
 
-class EnsaioListView(ListView):
-    model = RegistroEnsaio
-    template_name = 'ensaios/lista.html'
-    context_object_name = 'ensaios'
-    paginate_by = 20  # Adiciona paginação (20 itens por página)
 
-    def get_queryset(self):
-        queryset = super().get_queryset()
-        
-        # Captura os parâmetros da URL (Filtros)
-        maquina_id = self.request.GET.get('maquina')
-        os_numero = self.request.GET.get('os')
-        tipo_id = self.request.GET.get('tipo')
-        responsavel_id = self.request.GET.get('responsavel')
-        data_inicio = self.request.GET.get('data_inicio')
-        data_fim = self.request.GET.get('data_fim')
+@method_decorator(ensure_csrf_cookie, name="dispatch")
+class EnsaioListView(View):
+    def get(self, request):
+        ensaios_qs = (
+            RegistroEnsaio.objects.select_related(
+                "maquina",
+                "ordem_servico",
+                "tipo_ensaio",
+                "responsavel",
+            )
+            .order_by("-data_realizacao")
+        )
 
-        # Aplica os filtros dinamicamente
-        if maquina_id:
-            queryset = queryset.filter(maquina_id=maquina_id)
-        
-        if os_numero:
-            queryset = queryset.filter(ordem_servico__numero__icontains=os_numero)
-            
-        if tipo_id:
-            queryset = queryset.filter(tipo_ensaio_id=tipo_id)
-            
-        if responsavel_id:
-            queryset = queryset.filter(responsavel_id=responsavel_id)
+        ensaios_data = []
+        for e in ensaios_qs:
+            dt_local = timezone.localtime(e.data_realizacao) if e.data_realizacao else None
+            resp_nome = ""
+            if e.responsavel:
+                resp_nome = e.responsavel.get_full_name() or e.responsavel.username
 
-        if data_inicio:
-            # Converte a string do input type="date" para datetime
-            queryset = queryset.filter(data_realizacao__gte=f"{data_inicio} 00:00:00")
-            
-        if data_fim:
-            queryset = queryset.filter(data_realizacao__lte=f"{data_fim} 23:59:59")
+            ensaios_data.append(
+                {
+                    "id": e.id,
+                    "data_iso": dt_local.date().isoformat() if dt_local else "",
+                    "data_sort": dt_local.isoformat() if dt_local else "",
+                    "data_br": dt_local.strftime("%d/%m/%Y %H:%M") if dt_local else "",
+                    "os_numero": e.ordem_servico.numero if e.ordem_servico else "",
+                    "maquina_id": e.maquina_id,
+                    "maquina_serie": e.maquina.numero_serie if e.maquina else "",
+                    "maquina_url": reverse("maquinas:home", args=[e.maquina_id]) if e.maquina_id else None,
+                    "tipo_id": e.tipo_ensaio_id,
+                    "tipo_nome": e.tipo_ensaio.nome if e.tipo_ensaio else "",
+                    "norma_referencia": e.tipo_ensaio.norma_referencia if e.tipo_ensaio else "",
+                    "responsavel_id": e.responsavel_id,
+                    "responsavel_nome": resp_nome,
+                    "resultado": e.resultado_geral,
+                    "resultado_display": e.get_resultado_geral_display(),
+                    "observacoes": e.observacoes or "",
+                    "laudo_url": e.laudo_anexo.url if e.laudo_anexo else None,
+                    "detalhe_url": reverse("ensaios:detalhe", args=[e.id]),
+                    "editar_url": reverse("ensaios:editar", args=[e.id]),
+                    "excluir_url": reverse("ensaios:excluir", args=[e.id]),
+                }
+            )
 
-        return queryset
+        mensagens_flash = [
+            {"tags": m.tags or "info", "text": str(m)}
+            for m in messages.get_messages(request)
+        ]
 
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        # Passa os dados para popular os dropdowns de filtro no HTML
-        context['maquinas'] = Maquina.objects.all()
-        context['tipos_ensaio'] = TipoEnsaio.objects.all()
-        context['responsaveis'] = User.objects.all() # Ou o seu modelo de Funcionário, se houver
-        return context
+        initial_data = {
+            "ensaios": ensaios_data,
+            "resultados_choices": [
+                {"value": cod, "label": label}
+                for cod, label in RegistroEnsaio.RESULTADO_CHOICES
+            ],
+            "filtros_iniciais": {
+                "os": request.GET.get("os", "").strip(),
+                "maquina": request.GET.get("maquina", "").strip(),
+                "tipo": request.GET.get("tipo", "").strip(),
+                "responsavel": request.GET.get("responsavel", "").strip(),
+                "data_inicio": request.GET.get("data_inicio", "").strip(),
+                "data_fim": request.GET.get("data_fim", "").strip(),
+            },
+            "urls": {
+                "portal_home": reverse("portal:home"),
+                "novo_ensaio": reverse("ensaios:novo"),
+            },
+            "mensagens": mensagens_flash,
+            "csrf_token": get_token(request),
+        }
+
+        return render(request, "ensaios/lista.html", {"initial_data": initial_data})
 
 
 class EnsaioDetailView(DetailView):
     model = RegistroEnsaio
     template_name = 'ensaios/detalhe.html'
     context_object_name = 'ensaio'
-    
-    # O DetailView envia automaticamente o objeto 'ensaio' para o HTML
-
-class EnsaioCreateView(CreateView):
-    model = RegistroEnsaio
-    template_name = 'ensaios/form.html'
-    form_class = RegistroEnsaioForm  # <-- Use a classe do formulário aqui
-    success_url = reverse_lazy('ensaios:lista')
-    
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        context['titulo'] = "Novo Registro de Ensaio"
-        return context
 
 class EnsaioFormMixin:
     def get_context_data(self, **kwargs):

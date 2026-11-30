@@ -20,7 +20,14 @@
 
 <hr>
 
-<form id="materiais-roebel" method="post" class="form-editavel">
+{% if form.errors %}
+    <div class="alert alert-danger">
+        <strong>Erro ao salvar materiais de bobinagem:</strong>
+        {{ form.errors }}
+    </div>
+{% endif %}
+
+<form id="materiais-roebel" method="post" class="form-editavel" data-has-errors="{% if form.errors %}true{% else %}false{% endif %}">
     {% csrf_token %}
 
     <h3>Condutor e Isolamento</h3>

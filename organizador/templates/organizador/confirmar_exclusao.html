@@ -2,26 +2,42 @@
 <html lang="pt-br">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Confirmar Exclusão</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     <style>
-        body { font-family: Arial, sans-serif; margin: 40px; }
-        .card { max-width: 500px; background: #fff3f3; padding: 20px; border: 1px solid #f5c6cb; border-radius: 5px; }
-        .btn { padding: 8px 15px; text-decoration: none; border-radius: 4px; font-weight: bold; border: none; cursor: pointer; display: inline-block; }
-        .btn-danger { background: #dc3545; color: white; }
-        .btn-secondary { background: #6c757d; color: white; }
+        body {
+            background: #f1f5f9;
+            font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 1.5rem;
+        }
     </style>
 </head>
 <body>
-    <div class="card">
-        <h2>Confirmar Exclusão de {{ tipo }}</h2>
-        <p>Tem certeza de que deseja excluir <strong>{{ objeto }}</strong>?</p>
-        <p><em>Aviso: Todos os elementos subordinados a este registro serão apagados permanentemente.</em></p>
-        
-        <form method="post">
-            {% csrf_token %}
-            <button type="submit" class="btn btn-danger">Sim, Excluir</button>
-            <a href="javascript:history.back()" class="btn btn-secondary">Cancelar</a>
-        </form>
+    <div class="card border-0 shadow-lg rounded-4 overflow-hidden" style="max-width: 520px; width: 100%;">
+        <div class="bg-danger text-white px-4 py-3 d-flex align-items-center gap-2">
+            <i class="bi bi-exclamation-triangle-fill fs-5"></i>
+            <h5 class="mb-0 fw-bold">Confirmar Exclusão de {{ tipo }}</h5>
+        </div>
+        <div class="card-body p-4">
+            <p class="mb-2">Tem certeza de que deseja excluir <strong>{{ objeto }}</strong>?</p>
+            <div class="alert alert-warning small mb-4">
+                <i class="bi bi-info-circle me-1"></i>
+                Todos os elementos subordinados a este registro serão removidos do banco (um backup físico da pasta é gerado antes da exclusão no Explorer).
+            </div>
+            <form method="post" class="d-flex justify-content-end gap-2">
+                {% csrf_token %}
+                <a href="javascript:history.back()" class="btn btn-outline-secondary rounded-3 px-4 fw-semibold">Cancelar</a>
+                <button type="submit" class="btn btn-danger rounded-3 px-4 fw-bold">
+                    <i class="bi bi-trash me-1"></i> Sim, Excluir
+                </button>
+            </form>
+        </div>
     </div>
 </body>
 </html>

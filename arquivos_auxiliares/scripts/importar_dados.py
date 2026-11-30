@@ -1,7 +1,13 @@
 import os
+import sys
 import json
 from datetime import datetime
+from pathlib import Path
 import django
+
+BASE_DIR = Path(__file__).resolve().parents[2]
+if str(BASE_DIR) not in sys.path:
+    sys.path.insert(0, str(BASE_DIR))
 
 # Configura o ambiente do Django
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'sistema.settings')  # Substitua pelo nome do seu projeto se necessário
@@ -9,7 +15,9 @@ django.setup()
 
 from organizador.models import OrdemServico, Conjunto, Subconjunto, Item, DocumentoItem
 
-def importar_json_para_django(caminho_json="dados_migracao.json"):
+CAMINHO_JSON_PADRAO = BASE_DIR / "arquivos_auxiliares" / "dados" / "dados_migracao.json"
+
+def importar_json_para_django(caminho_json=CAMINHO_JSON_PADRAO):
     if not os.path.exists(caminho_json):
         print(f"Arquivo JSON não encontrado: {caminho_json}")
         return

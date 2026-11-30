@@ -1,7 +1,9 @@
 from decimal import Decimal
 from django.db import transaction
 from django.shortcuts import render, redirect, get_object_or_404
-from cadastros.models import Cliente
+from cadastros.models import Cliente, TipoAcionamento, TipoPlanta, Usinas
+from calculos.calculos.compilador import CompiladorCalculosOrcamento
+from .custos import calcular_valores_orcamento
 from .models import Orcamento, DadosGeometricosRoebel, MateriaisOrcamentoRoebel
 from .views import CAMPOS_MATERIAIS_ROEBEL, _to_decimal, _to_int, get_materiais_agrupados
 
@@ -18,6 +20,20 @@ def editar_orcamento(request, pk):
     if request.method == "POST":
         with transaction.atomic():
             orcamento.cliente_id = request.POST.get("cliente")
+            tipo_planta = request.POST.get("tipo_planta") or Orcamento.TipoPlanta.USINA
+            orcamento.tipo_planta = tipo_planta
+            orcamento.usina_id = (
+                _to_int(request.POST.get("usina"))
+                if tipo_planta == Orcamento.TipoPlanta.USINA
+                else None
+            )
+            orcamento.unidade_fabril = (
+                ""
+                if tipo_planta == Orcamento.TipoPlanta.USINA
+                else (request.POST.get("unidade_fabril") or "").strip()
+            )
+            orcamento.tag_equipamento = (request.POST.get("tag_equipamento") or "").strip()
+            orcamento.tipo_acionamento = (request.POST.get("tipo_acionamento") or "").strip()
             orcamento.quantidade_barras = _to_int(request.POST.get("quantidade_barras")) or 1
             orcamento.tipo_bobina = request.POST.get("tipo_bobina")
             tipo_bobinado = request.POST.get("tipo_bobinado", "")
@@ -82,11 +98,19 @@ def editar_orcamento(request, pk):
 
         return redirect("orcamento:lista")
 
+    resultados_calculo = CompiladorCalculosOrcamento(orcamento).executar()
+    valores_orcamento = calcular_valores_orcamento(orcamento, resultados_calculo)
+
     context = {
         "orcamento": orcamento,
         "roebel": roebel,
         "materiais": materiais,
+        "calculos": resultados_calculo,
+        "valores_orcamento": valores_orcamento,
         "clientes": Cliente.objects.all().order_by("nome"),
+        "usinas": Usinas.objects.all().order_by("nome"),
+        "tipos_planta": TipoPlanta.choices,
+        "tipos_acionamento": TipoAcionamento.choices,
         "status_choices": Orcamento.Status.choices,
         **get_materiais_agrupados(),
     }

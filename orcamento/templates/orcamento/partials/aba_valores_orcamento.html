@@ -1,0 +1,199 @@
+{% if not calculos %}
+    <div style="padding: 32px; text-align: center; background: #f8fafc; border: 1px dashed var(--border); border-radius: 12px; color: var(--muted);">
+        Valores não disponíveis para este orçamento.
+    </div>
+{% elif calculos.status != "ok" %}
+    <div style="padding: 24px; text-align: center; background: #f8fafc; border: 1px dashed var(--border); border-radius: 12px; color: var(--muted);">
+        <p style="font-weight: 600; color: var(--text);">{{ calculos.mensagem }}</p>
+    </div>
+{% else %}
+    <!-- Cards de Resumo Financeiro -->
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 12px; margin-bottom: 18px;">
+        <div style="background: #f8fafc; border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px;">
+            <div style="font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); font-weight: 700;">
+                Total (Qtd. Calculada)
+            </div>
+            <div style="font-size: 1.15rem; font-weight: 800; color: var(--text); margin-top: 4px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;">
+                {{ valores_orcamento.total_calculado_fmt }}
+            </div>
+        </div>
+
+        <div style="background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 10px; padding: 12px 14px;">
+            <div style="font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; color: #1e40af; font-weight: 700;">
+                Total Recomendado (c/ Seg.)
+            </div>
+            <div style="font-size: 1.2rem; font-weight: 800; color: #1d4ed8; margin-top: 4px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;">
+                {{ valores_orcamento.total_recomendado_fmt }}
+            </div>
+        </div>
+
+        <div style="background: #f8fafc; border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px;">
+            <div style="font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); font-weight: 700;">
+                Custo Médio por Barra
+            </div>
+            <div style="font-size: 1.05rem; font-weight: 700; color: var(--text); margin-top: 4px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;">
+                {{ valores_orcamento.custo_por_barra_fmt }}
+            </div>
+            <div style="font-size: 0.73rem; color: var(--muted); margin-top: 2px;">
+                Base: {{ valores_orcamento.quantidade_barras }} barras
+            </div>
+        </div>
+
+        <div style="{% if valores_orcamento.tem_sem_preco %}background: #fef2f2; border: 1px solid #fecaca;{% else %}background: #f0fdf4; border: 1px solid #bbf7d0;{% endif %} border-radius: 10px; padding: 12px 14px;">
+            <div style="font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; font-weight: 700; {% if valores_orcamento.tem_sem_preco %}color: #991b1b;{% else %}color: #166534;{% endif %}">
+                Itens c/ Preço Cadastrado
+            </div>
+            <div style="font-size: 1.15rem; font-weight: 800; margin-top: 4px; {% if valores_orcamento.tem_sem_preco %}color: #dc2626;{% else %}color: #15803d;{% endif %}">
+                {{ valores_orcamento.qtd_precificados }} / {{ valores_orcamento.total_itens }}
+            </div>
+            {% if valores_orcamento.tem_sem_preco %}
+                <div style="font-size: 0.73rem; color: #991b1b; margin-top: 2px;">
+                    {{ valores_orcamento.qtd_sem_preco }} sem preço (ignorados no total)
+                </div>
+            {% endif %}
+        </div>
+    </div>
+
+    {% if valores_orcamento.tem_sem_preco %}
+        <div style="background: #fef2f2; border: 1px solid #fecaca; border-left: 4px solid #dc2626; border-radius: 10px; padding: 11px 14px; margin-bottom: 18px; color: #991b1b; font-size: 0.83rem;">
+            <strong>Atenção:</strong> Existem <strong>{{ valores_orcamento.qtd_sem_preco }}</strong> material(is) sem preço unitário registrado no catálogo (destacados em vermelho). Eles exibem <strong>—</strong> e <strong>não são contabilizados</strong> no somatório total.
+        </div>
+    {% endif %}
+
+    <!-- Tabela 1: Materiais Quantificados pelo Cálculo -->
+    <div class="detail-section" style="margin-bottom: 22px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px;">
+            <div class="detail-section-title" style="margin: 0; border: none; padding: 0;">
+                Memória de Custos — Materiais Quantificados ({{ valores_orcamento.quantidade_barras }} Barras)
+            </div>
+            <span style="font-size: 0.78rem; background: #eff6ff; color: #1d4ed8; font-weight: 700; padding: 3px 10px; border-radius: 999px;">
+                Coef. Segurança: {{ materiais.coeficiente_seguranca_bobinas|floatformat:2 }}×
+            </span>
+        </div>
+
+        <div style="overflow-x: auto; border: 1px solid var(--border); border-radius: 10px;">
+            <table style="width: 100%; border-collapse: collapse; font-size: 0.82rem;">
+                <thead>
+                    <tr style="background: #f8fafc; border-bottom: 1px solid var(--border); text-align: left;">
+                        <th style="padding: 10px 12px;">Aplicação</th>
+                        <th style="padding: 10px 12px;">Material (Sankhya)</th>
+                        <th style="padding: 10px 12px; text-align: right;">Qtd. Calc.</th>
+                        <th style="padding: 10px 12px; text-align: right;">Qtd. c/ Seg.</th>
+                        <th style="padding: 10px 12px; text-align: right;">Preço Unit.</th>
+                        <th style="padding: 10px 12px; text-align: right;">Subtotal (Calc.)</th>
+                        <th style="padding: 10px 12px; text-align: right; background: #eff6ff; color: #1e40af;">Subtotal (c/ Seg.)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in valores_orcamento.itens_quantificados %}
+                        <tr style="border-bottom: 1px solid {% if item.sem_preco %}#fecaca{% else %}#f1f5f9{% endif %}; {% if item.sem_preco %}background: #fef2f2; color: #991b1b;{% endif %}">
+                            <td style="padding: 10px 12px; {% if item.sem_preco %}border-left: 4px solid #dc2626;{% endif %}">
+                                <strong>{{ item.etapa }}</strong>
+                                {% if item.detalhe %}
+                                    <div style="font-size: 0.74rem; {% if item.sem_preco %}color: #b91c1c;{% else %}color: var(--muted);{% endif %}">
+                                        {{ item.detalhe }}
+                                    </div>
+                                {% endif %}
+                            </td>
+                            <td style="padding: 10px 12px;">
+                                <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                                    <span style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.74rem; padding: 1px 6px; border-radius: 4px; {% if item.sem_preco %}background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5;{% else %}background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1;{% endif %}">
+                                        {{ item.codigo }}
+                                    </span>
+                                    <span style="font-weight: 600;">{{ item.nome }}</span>
+                                    {% if item.sem_preco %}
+                                        <span style="background: #dc2626; color: #fff; font-size: 0.68rem; font-weight: 700; padding: 1px 6px; border-radius: 999px; text-transform: uppercase;">
+                                            Sem preço
+                                        </span>
+                                    {% endif %}
+                                </div>
+                                <div style="font-size: 0.73rem; {% if item.sem_preco %}color: #b91c1c;{% else %}color: var(--muted);{% endif %} margin-top: 2px;">
+                                    Fornecedor: {{ item.fornecedor }}{% if item.ncm %} • NCM: {{ item.ncm }}{% endif %}
+                                </div>
+                            </td>
+                            <td style="padding: 10px 12px; text-align: right; white-space: nowrap;">{{ item.qtd_calc_fmt }}</td>
+                            <td style="padding: 10px 12px; text-align: right; white-space: nowrap; font-weight: 600;">{{ item.qtd_rec_fmt }}</td>
+                            <td style="padding: 10px 12px; text-align: right; white-space: nowrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; {% if item.sem_preco %}font-weight: 700; color: #dc2626;{% endif %}">
+                                {{ item.preco_unitario_fmt }}
+                            </td>
+                            <td style="padding: 10px 12px; text-align: right; white-space: nowrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; {% if item.sem_preco %}font-weight: 700; color: #dc2626;{% endif %}">
+                                {{ item.subtotal_calc_fmt }}
+                            </td>
+                            <td style="padding: 10px 12px; text-align: right; white-space: nowrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 700; {% if item.sem_preco %}background: #fee2e2; color: #dc2626;{% else %}background: #f8faff; color: #1d4ed8;{% endif %}">
+                                {{ item.subtotal_rec_fmt }}
+                            </td>
+                        </tr>
+                    {% empty %}
+                        <tr>
+                            <td colspan="7" style="padding: 20px; text-align: center; color: var(--muted);">
+                                Nenhum item quantificado disponível.
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+                <tfoot>
+                    <tr style="background: #0f172a; color: #fff; font-weight: 700;">
+                        <td colspan="5" style="padding: 12px 14px; text-align: right; text-transform: uppercase; font-size: 0.78rem; letter-spacing: 0.04em;">
+                            Somatório Total (itens com preço registrado)
+                        </td>
+                        <td style="padding: 12px 14px; text-align: right; white-space: nowrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #cbd5e1;">
+                            {{ valores_orcamento.total_calculado_fmt }}
+                        </td>
+                        <td style="padding: 12px 14px; text-align: right; white-space: nowrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.95rem; color: #93c5fd;">
+                            {{ valores_orcamento.total_recomendado_fmt }}
+                        </td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+    </div>
+
+    <!-- Tabela 2: Materiais Complementares Vinculados (Sem Quantitativo Automático) -->
+    {% if valores_orcamento.itens_complementares %}
+        <div class="detail-section">
+            <div class="detail-section-title">
+                Demais Materiais Vinculados ao Orçamento (Sem Quantitativo Automático)
+            </div>
+            <div style="overflow-x: auto; border: 1px solid var(--border); border-radius: 10px;">
+                <table style="width: 100%; border-collapse: collapse; font-size: 0.82rem;">
+                    <thead>
+                        <tr style="background: #f8fafc; border-bottom: 1px solid var(--border); text-align: left;">
+                            <th style="padding: 9px 12px;">Aplicação</th>
+                            <th style="padding: 9px 12px;">Material (Sankhya)</th>
+                            <th style="padding: 9px 12px;">Fornecedor</th>
+                            <th style="padding: 9px 12px; text-align: right;">Preço Unit.</th>
+                            <th style="padding: 9px 12px; text-align: right;">Subtotal</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for item in valores_orcamento.itens_complementares %}
+                            <tr style="border-bottom: 1px solid {% if item.sem_preco %}#fecaca{% else %}#f1f5f9{% endif %}; {% if item.sem_preco %}background: #fef2f2; color: #991b1b;{% endif %}">
+                                <td style="padding: 9px 12px; {% if item.sem_preco %}border-left: 4px solid #dc2626;{% endif %}">
+                                    <strong>{{ item.etapa }}</strong>
+                                </td>
+                                <td style="padding: 9px 12px;">
+                                    <span style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.74rem; padding: 1px 6px; border-radius: 4px; margin-right: 4px; {% if item.sem_preco %}background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5;{% else %}background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1;{% endif %}">
+                                        {{ item.codigo }}
+                                    </span>
+                                    <span style="font-weight: 600;">{{ item.nome }}</span>
+                                    {% if item.sem_preco %}
+                                        <span style="background: #dc2626; color: #fff; font-size: 0.68rem; font-weight: 700; padding: 1px 6px; border-radius: 999px; margin-left: 4px; text-transform: uppercase;">
+                                            Sem preço
+                                        </span>
+                                    {% endif %}
+                                </td>
+                                <td style="padding: 9px 12px;">{{ item.fornecedor }}</td>
+                                <td style="padding: 9px 12px; text-align: right; white-space: nowrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; {% if item.sem_preco %}font-weight: 700; color: #dc2626;{% endif %}">
+                                    {{ item.preco_unitario_fmt }}
+                                </td>
+                                <td style="padding: 9px 12px; text-align: right; white-space: nowrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; {% if item.sem_preco %}font-weight: 700; color: #dc2626;{% else %}color: var(--muted);{% endif %}">
+                                    —
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    {% endif %}
+{% endif %}

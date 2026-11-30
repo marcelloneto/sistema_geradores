@@ -2,94 +2,763 @@
 {% load static %}
 {% block content %}
 
+<style>
+    .scope-search {
+        font-size: 0.84rem;
+        border-radius: 0.55rem;
+    }
+    .selected-outside-box {
+        min-height: 40px;
+        border: 1px dashed #cbd5e1;
+        border-radius: 0.65rem;
+        background: #f8fafc;
+        padding: 0.45rem 0.6rem;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.4rem;
+        transition: all 0.15s ease;
+    }
+    .selected-outside-box.has-items {
+        border: 1px solid #93c5fd;
+        background: linear-gradient(180deg, #eff6ff 0%, #dbeafe 100%);
+        box-shadow: 0 1px 3px rgba(37, 99, 235, 0.08);
+    }
+    .selected-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.38rem;
+        padding: 0.26rem 0.6rem;
+        border-radius: 999px;
+        background: #2563eb;
+        color: #ffffff;
+        font-size: 0.78rem;
+        font-weight: 600;
+        line-height: 1.2;
+        box-shadow: 0 1px 2px rgba(29, 78, 216, 0.25);
+    }
+    .selected-chip .chip-remove {
+        border: none;
+        background: rgba(255, 255, 255, 0.22);
+        color: #ffffff;
+        border-radius: 999px;
+        width: 17px;
+        height: 17px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.8rem;
+        line-height: 1;
+        padding: 0;
+        cursor: pointer;
+        transition: background 0.12s ease;
+    }
+    .selected-chip .chip-remove:hover {
+        background: rgba(255, 255, 255, 0.4);
+    }
+    .scope-scroll {
+        max-height: 210px;
+        overflow-y: auto;
+        border: 1px solid #e2e8f0;
+        border-radius: 0.65rem;
+        background: #f8fafc;
+        padding: 0.45rem;
+    }
+    .scope-check-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
+        gap: 0.45rem;
+    }
+    .scope-pill {
+        display: flex;
+        align-items: flex-start;
+        gap: 0.45rem;
+        padding: 0.45rem 0.6rem;
+        border: 1px solid #e2e8f0;
+        border-radius: 0.5rem;
+        background: #ffffff;
+        cursor: pointer;
+        font-size: 0.81rem;
+        margin: 0;
+        transition: all 0.15s ease;
+    }
+    .scope-pill:hover {
+        border-color: #93c5fd;
+        background: #eff6ff;
+    }
+    .scope-pill:has(input:checked) {
+        border-color: #2563eb;
+        background: #eff6ff;
+        color: #1d4ed8;
+        font-weight: 600;
+    }
+    .scope-pill input[type="checkbox"] {
+        margin-top: 0.15rem;
+        accent-color: #2563eb;
+        flex-shrink: 0;
+    }
+    .summary-field-box {
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 0.7rem;
+        padding: 0.75rem 0.95rem;
+        height: 100%;
+    }
+    .summary-field-label {
+        font-size: 0.72rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: #64748b;
+        display: block;
+        margin-bottom: 0.2rem;
+    }
+    .summary-field-value {
+        font-size: 0.96rem;
+        font-weight: 700;
+        color: #0f172a;
+        display: block;
+    }
+</style>
+
+{% if messages %}
+    {% for message in messages %}
+        <div class="alert alert-{% if message.tags == 'error' %}danger{% else %}{{ message.tags|default:'success' }}{% endif %} alert-dismissible fade show" role="alert">
+            {{ message }}
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Fechar"></button>
+        </div>
+    {% endfor %}
+{% endif %}
+
 {% if ordem_selecionada %}
-    <div class="d-flex justify-content-between align-items-center mb-3">
-        <h2>
-            <span class="text-primary font-monospace">{{ ordem_selecionada.numero }}</span> 
-            <span class="fs-4 text-muted">| {{ ordem_selecionada.cliente.nome }}</span>
-        </h2>
-        
-        <div>
-            <!-- Botão de conexão direta com o App de Máquinas! -->
-            {% if ordem_selecionada %}
-                <div class="d-flex justify-content-between align-items-center mb-3">
-                    
-                    
-                    <div>
-
-                        {% if ordem_selecionada.maquina %}
-                            <a href="{% url 'maquinas:home' ordem_selecionada.maquina.id %}" target="_blank" class="btn btn-outline-info me-2">
-                                <i class="bi bi-gear-wide-connected"></i> Prontuário da Máquina
-                            </a>
+    <div class="row justify-content-center">
+        <div class="col-xl-11">
+            <!-- Cabeçalho da OS -->
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                <div>
+                    <h3 class="mb-0 fw-bold">
+                        <span class="text-primary font-monospace">{{ ordem_selecionada.numero }}</span>
+                        {% if ordem_selecionada.nome %}
+                            <span class="text-dark"> — {{ ordem_selecionada.nome }}</span>
                         {% endif %}
+                    </h3>
+                    <div class="text-muted small mt-1">
+                        <i class="bi bi-building me-1"></i><strong>{{ ordem_selecionada.cliente.nome }}</strong>
+                        {% if ordem_selecionada.localizacao %}
+                            <span class="mx-1">•</span><i class="bi bi-geo-alt me-1"></i>{{ ordem_selecionada.localizacao }}
+                        {% endif %}
+                    </div>
+                </div>
 
-                        <button type="button" class="btn btn-primary btn-editar">
-                            <i class="bi bi-pencil"></i> Editar OS
+                <div class="d-flex flex-wrap gap-2">
+                    {% for maq in ordem_selecionada.maquinas_escopo %}
+                        <a href="{% url 'maquinas:home' maq.id %}" target="_blank" class="btn btn-outline-info btn-sm fw-semibold">
+                            <i class="bi bi-gear-wide-connected"></i> Prontuário ({{ maq.numero_serie }})
+                        </a>
+                    {% endfor %}
+
+                    <button type="button" id="btnAbrirEdicaoOs" class="btn btn-primary btn-sm fw-semibold px-3 {% if form.errors %}d-none{% endif %}">
+                        <i class="bi bi-pencil-square me-1"></i> Editar OS
+                    </button>
+                </div>
+            </div>
+
+            <!-- MODO LEITURA / VISUALIZAÇÃO (Padrão) -->
+            <div id="painelVisualizacaoOs" class="{% if form.errors %}d-none{% endif %}">
+                <div class="erp-card">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center border-bottom pb-3 mb-4">
+                        <h5 class="mb-0 fw-bold text-dark">
+                            <i class="bi bi-clipboard2-data text-primary me-2"></i>Resumo e Escopo da Ordem de Serviço
+                        </h5>
+                        <span class="text-muted small">
+                            Cadastrada em {{ ordem_selecionada.data_registro|date:"d/m/Y H:i" }}
+                        </span>
+                    </div>
+
+                    <div class="row g-3 mb-4">
+                        <div class="col-sm-6 col-lg-3">
+                            <div class="summary-field-box">
+                                <span class="summary-field-label">Número da OS</span>
+                                <span class="summary-field-value font-monospace text-primary">{{ ordem_selecionada.numero }}</span>
+                            </div>
+                        </div>
+                        <div class="col-sm-6 col-lg-4">
+                            <div class="summary-field-box">
+                                <span class="summary-field-label">Nome da OS</span>
+                                <span class="summary-field-value">{{ ordem_selecionada.nome|default:"—" }}</span>
+                            </div>
+                        </div>
+                        <div class="col-sm-6 col-lg-3">
+                            <div class="summary-field-box">
+                                <span class="summary-field-label">Cliente Proprietário</span>
+                                <span class="summary-field-value">{{ ordem_selecionada.cliente.nome }}</span>
+                            </div>
+                        </div>
+                        <div class="col-sm-6 col-lg-2">
+                            <div class="summary-field-box">
+                                <span class="summary-field-label">Potência Total</span>
+                                <span class="summary-field-value font-monospace">
+                                    {% if ordem_selecionada.potencia_total_kva %}
+                                        {{ ordem_selecionada.potencia_total_kva|floatformat:2 }} kVA
+                                    {% else %}
+                                        —
+                                    {% endif %}
+                                </span>
+                            </div>
+                        </div>
+                        <div class="col-sm-6 col-lg-4">
+                            <div class="summary-field-box">
+                                <span class="summary-field-label">Tipo de Planta</span>
+                                <span class="summary-field-value">{{ ordem_selecionada.get_tipo_planta_display|default:"Usina de Geração" }}</span>
+                            </div>
+                        </div>
+                        <div class="col-sm-6 col-lg-4">
+                            <div class="summary-field-box">
+                                <span class="summary-field-label">TAG / Equipamento</span>
+                                <span class="summary-field-value font-monospace">{{ ordem_selecionada.tag_equipamento|default:"—" }}</span>
+                            </div>
+                        </div>
+                        <div class="col-sm-6 col-lg-4">
+                            <div class="summary-field-box">
+                                <span class="summary-field-label">Tipo de Acionamento</span>
+                                <span class="summary-field-value">{{ ordem_selecionada.get_tipo_acionamento_display|default:"—" }}</span>
+                            </div>
+                        </div>
+                        {% if ordem_selecionada.localizacao %}
+                            <div class="col-12">
+                                <div class="summary-field-box">
+                                    <span class="summary-field-label">Localização / Observações</span>
+                                    <span class="summary-field-value fw-normal">{{ ordem_selecionada.localizacao }}</span>
+                                </div>
+                            </div>
+                        {% endif %}
+                    </div>
+
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <div class="summary-field-box">
+                                {% if ordem_selecionada.tipo_planta == 'usina' %}
+                                    <span class="summary-field-label mb-2">
+                                        <i class="bi bi-water text-primary me-1"></i>Usina(s) sob Escopo
+                                    </span>
+                                    <div class="d-flex flex-wrap gap-1.5" style="gap: 0.45rem;">
+                                        {% for u in ordem_selecionada.usinas_escopo %}
+                                            <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle px-2.5 py-2 fs-6 fw-semibold" style="font-size: 0.82rem !important;">
+                                                <i class="bi bi-water me-1"></i>{{ u.nome }}{% if u.estado %} ({{ u.estado }}){% endif %}
+                                            </span>
+                                        {% empty %}
+                                            <span class="text-muted small">Nenhuma usina vinculada</span>
+                                        {% endfor %}
+                                    </div>
+                                {% else %}
+                                    <span class="summary-field-label mb-2">
+                                        <i class="bi bi-buildings text-warning me-1"></i>{% if ordem_selecionada.tipo_planta == 'planta_fabril' %}Unidade / Planta Fabril{% else %}Local / Instalação{% endif %}
+                                    </span>
+                                    <div class="d-flex flex-wrap gap-1.5" style="gap: 0.45rem;">
+                                        {% if ordem_selecionada.unidade_fabril %}
+                                            <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle px-2.5 py-2 fs-6 fw-semibold" style="font-size: 0.82rem !important;">
+                                                <i class="bi bi-buildings me-1"></i>{{ ordem_selecionada.unidade_fabril }}
+                                            </span>
+                                        {% else %}
+                                            <span class="text-muted small">Não informada</span>
+                                        {% endif %}
+                                    </div>
+                                {% endif %}
+                            </div>
+                        </div>
+
+                        <div class="col-md-6">
+                            <div class="summary-field-box">
+                                <span class="summary-field-label mb-2">
+                                    <i class="bi bi-cpu text-primary me-1"></i>Máquina(s) sob Escopo
+                                </span>
+                                <div class="d-flex flex-wrap" style="gap: 0.45rem;">
+                                    {% for maq in ordem_selecionada.maquinas_escopo %}
+                                        <a href="{% url 'maquinas:home' maq.id %}" target="_blank" class="badge bg-white text-dark border px-2.5 py-2 text-decoration-none shadow-xs" style="font-size: 0.82rem;">
+                                            <i class="bi bi-cpu me-1 text-primary"></i><span class="font-monospace fw-bold">{{ maq.numero_serie }}</span>
+                                            {% if maq.usina %} • {{ maq.usina.nome }}{% endif %}
+                                            {% if maq.potencia_kva %} • {{ maq.potencia_kva|floatformat:0 }} kVA{% endif %}
+                                        </a>
+                                    {% empty %}
+                                        <span class="text-muted small">Nenhuma máquina vinculada</span>
+                                    {% endfor %}
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="col-md-6">
+                            <div class="summary-field-box">
+                                <span class="summary-field-label mb-2">
+                                    <i class="bi bi-wrench-adjustable text-primary me-1"></i>Tipo(s) de Serviço
+                                </span>
+                                <div class="d-flex flex-wrap" style="gap: 0.4rem;">
+                                    {% for srv in ordem_selecionada.tipos_servico_labels %}
+                                        <span class="badge bg-primary-subtle text-primary-emphasis border border-primary-subtle px-2.5 py-1.5" style="font-size: 0.8rem;">
+                                            {{ srv }}
+                                        </span>
+                                    {% empty %}
+                                        <span class="text-muted small">Não definido</span>
+                                    {% endfor %}
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="col-md-6">
+                            <div class="summary-field-box">
+                                <span class="summary-field-label mb-2">
+                                    <i class="bi bi-gear-wide-connected text-primary me-1"></i>Componentes da Máquina sob Escopo
+                                </span>
+                                <div class="d-flex flex-wrap" style="gap: 0.4rem;">
+                                    {% for comp in ordem_selecionada.componentes_labels %}
+                                        <span class="badge bg-secondary-subtle text-secondary-emphasis border px-2.5 py-1.5" style="font-size: 0.78rem;">
+                                            {{ comp }}
+                                        </span>
+                                    {% empty %}
+                                        <span class="text-muted small">Nenhum componente selecionado</span>
+                                    {% endfor %}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="d-flex justify-content-between align-items-center mt-4 pt-3 border-top">
+                        <a href="{% url 'listagem:home' %}" class="btn btn-outline-secondary btn-sm">
+                            <i class="bi bi-arrow-left"></i> Voltar para Lista de OS
+                        </a>
+                        <button type="button" class="btn btn-primary btn-sm fw-semibold btn-abrir-edicao-extra">
+                            <i class="bi bi-pencil-square me-1"></i> Editar Dados e Escopo
                         </button>
                     </div>
                 </div>
-            {% endif %}
+            </div>
 
-        </div>
-    </div>
-    
-    <div class="row g-4">
-        <!-- Resumo da Ordem de Serviço -->
-        <div class="col-md-4">
-            <div class="erp-card">
-                <h5 class="border-bottom pb-2 mb-3">Resumo da Manutenção</h5>
+            <!-- MODO EDIÇÃO (Exibido SOMENTE ao clicar em Editar OS ou quando houver erro de validação) -->
+            <div id="painelEdicaoOs" class="{% if not form.errors %}d-none{% endif %}">
+                <div class="erp-card border-primary border-opacity-25">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center border-bottom pb-3 mb-3">
+                        <div>
+                            <h5 class="mb-0 fw-bold text-primary">
+                                <i class="bi bi-pencil-square me-2"></i>Editar Dados Cadastrais e Escopo da OS
+                            </h5>
+                            <div class="text-muted small">Ajuste o nome, cliente, usinas, máquinas, tipos de serviço ou componentes sob escopo.</div>
+                        </div>
+                        <button type="button" class="btn btn-outline-secondary btn-sm btn-cancelar-edicao">
+                            <i class="bi bi-x-lg me-1"></i> Cancelar Edição
+                        </button>
+                    </div>
 
-                <p><strong>Número da OS:</strong> {{ ordem_selecionada.numero }}</p>
-                <p><strong>Cliente:</strong> {{ ordem_selecionada.cliente.nome }}</p>
-                <p>
-                    <strong>Máquina:</strong> 
-                    {% if ordem_selecionada.maquina %}
-                        <span class="badge bg-light text-dark border">{{ ordem_selecionada.maquina.numero_serie }}</span>
-                    {% else %}
-                        <span class="text-danger">Não vinculada</span>
+                    {% if form.errors %}
+                        <div class="alert alert-danger small">
+                            <strong>Corrija os campos destacados abaixo:</strong>
+                            {{ form.errors }}
+                        </div>
                     {% endif %}
-                </p>
-                <p><strong>Localização Atual:</strong> {{ ordem_selecionada.localizacao|default:"Não informada" }}</p>
-                <p><strong>Tipo de Serviço:</strong> {{ ordem_selecionada.tipo_servico|default:"Não informado" }}</p>
 
-                <div class="mt-4 pt-3 border-top">
-                    <a href="{% url 'operacao:home' %}" class="btn btn-sm btn-outline-secondary w-100">
-                        <i class="bi bi-x-circle"></i> Fechar Seleção
-                    </a>
+                    <form id="formEdicaoOs" method="post" novalidate>
+                        {% csrf_token %}
+                        <div class="row g-3 mb-4">
+                            <div class="col-md-3">
+                                <label class="form-label fw-semibold" for="{{ form.numero.id_for_label }}">Número da OS *</label>
+                                {{ form.numero }}
+                            </div>
+                            <div class="col-md-5">
+                                <label class="form-label fw-semibold" for="{{ form.nome.id_for_label }}">Nome da OS *</label>
+                                {{ form.nome }}
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label fw-semibold" for="{{ form.cliente.id_for_label }}">Cliente *</label>
+                                {{ form.cliente }}
+                            </div>
+
+                            <div class="col-12">
+                                <div class="p-3 rounded-3 border bg-light-subtle">
+                                    <div class="fw-bold text-primary small text-uppercase mb-2 pb-1 border-bottom">
+                                        <i class="bi bi-building-gear me-1"></i> Tipo de Planta &amp; Dados Cadastrais Obrigatórios
+                                    </div>
+                                    <div class="row g-3">
+                                        <div class="col-md-4" id="colTipoPlanta">
+                                            <label class="form-label fw-semibold" for="{{ form.tipo_planta.id_for_label }}">Tipo de Planta *</label>
+                                            {{ form.tipo_planta }}
+                                        </div>
+                                        <div class="col-md-4 d-none" id="colUnidadeFabril">
+                                            <label class="form-label fw-semibold" id="lblUnidadeFabril" for="{{ form.unidade_fabril.id_for_label }}">Unidade / Planta Fabril *</label>
+                                            {{ form.unidade_fabril }}
+                                        </div>
+                                        <div class="col-md-4" id="colTagEquipamento">
+                                            <label class="form-label fw-semibold" for="{{ form.tag_equipamento.id_for_label }}">TAG / Equipamento *</label>
+                                            {{ form.tag_equipamento }}
+                                        </div>
+                                        <div class="col-md-4" id="colTipoAcionamento">
+                                            <label class="form-label fw-semibold" for="{{ form.tipo_acionamento.id_for_label }}">Tipo de Acionamento *</label>
+                                            {{ form.tipo_acionamento }}
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="col-12">
+                                <label class="form-label fw-semibold" for="{{ form.localizacao.id_for_label }}">{{ form.localizacao.label }}</label>
+                                {{ form.localizacao }}
+                            </div>
+                        </div>
+
+                        <div class="row g-3 mb-4">
+                            <div class="col-md-6" id="colEscopoUsinas">
+                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                    <label class="form-label fw-semibold mb-0">
+                                        <i class="bi bi-water text-primary me-1"></i> Usina(s) sob Escopo *
+                                    </label>
+                                    <span id="badgeQtdUsinas" class="badge bg-primary-subtle text-primary-emphasis border">0 selecionada(s)</span>
+                                </div>
+
+                                <!-- Destaque fora do scrollbar -->
+                                <div id="chipsUsinasSelecionadas" class="selected-outside-box mb-2">
+                                    <span class="text-muted small"><i class="bi bi-pin-angle me-1"></i>Nenhuma usina selecionada</span>
+                                </div>
+
+                                <input type="text" id="buscaUsina" class="form-control form-control-sm scope-search mb-2" placeholder="Filtrar usinas por nome ou UF...">
+                                <div class="scope-scroll" id="listaUsinasBox">
+                                    <div class="d-flex flex-column gap-1">
+                                        {% for cb in form.usinas %}
+                                            <label class="scope-pill usina-item" data-usina-id="{{ cb.data.value }}" data-label="{{ cb.choice_label }}" data-search="{{ cb.choice_label|lower }}">
+                                                {{ cb.tag }}
+                                                <span>{{ cb.choice_label }}</span>
+                                            </label>
+                                        {% endfor %}
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="col-md-6" id="colEscopoMaquinas">
+                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                    <label class="form-label fw-semibold mb-0">
+                                        <i class="bi bi-cpu text-primary me-1"></i> Máquina(s) sob Escopo (opcional)
+                                    </label>
+                                    <span id="badgeQtdMaquinas" class="badge bg-primary-subtle text-primary-emphasis border">0 selecionada(s)</span>
+                                </div>
+
+                                <!-- Destaque fora do scrollbar -->
+                                <div id="chipsMaquinasSelecionadas" class="selected-outside-box mb-2">
+                                    <span class="text-muted small"><i class="bi bi-pin-angle me-1"></i>Nenhuma máquina selecionada</span>
+                                </div>
+
+                                <div class="d-flex gap-2 mb-2">
+                                    <input type="text" id="buscaMaquina" class="form-control form-control-sm scope-search" placeholder="Filtrar máquinas por nº de série ou usina...">
+                                    <div class="form-check form-switch d-flex align-items-center mb-0 text-nowrap">
+                                        <input class="form-check-input me-1" type="checkbox" id="chkFiltrarPorEscopo">
+                                        <label class="form-check-label small text-muted" for="chkFiltrarPorEscopo">Só cliente/usina</label>
+                                    </div>
+                                </div>
+                                <div class="scope-scroll" id="listaMaquinasBox">
+                                    <div class="d-flex flex-column gap-1">
+                                        {% for cb in form.maquinas %}
+                                            <label class="scope-pill maquina-item" data-maquina-id="{{ cb.data.value }}" data-label="{{ cb.choice_label }}" data-search="{{ cb.choice_label|lower }}">
+                                                {{ cb.tag }}
+                                                <span class="maquina-label-text font-monospace">{{ cb.choice_label }}</span>
+                                            </label>
+                                        {% endfor %}
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="mb-4 pt-3 border-top">
+                            <label class="form-label fw-semibold">
+                                <i class="bi bi-wrench-adjustable text-primary me-1"></i> Tipo(s) de Serviço *
+                            </label>
+                            <div class="scope-check-grid">
+                                {% for cb in form.tipos_servico %}
+                                    <label class="scope-pill">{{ cb.tag }} <span>{{ cb.choice_label }}</span></label>
+                                {% endfor %}
+                            </div>
+                        </div>
+
+                        <div class="mb-3 pt-3 border-top">
+                            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                                <label class="form-label fw-semibold mb-0">
+                                    <i class="bi bi-gear-wide-connected text-primary me-1"></i> Componentes da Máquina
+                                </label>
+                                <div class="d-flex gap-2">
+                                    <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2" onclick="alternarComponentesEdicao(true)">Marcar Todos</button>
+                                    <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" onclick="alternarComponentesEdicao(false)">Limpar</button>
+                                </div>
+                            </div>
+                            <div class="scope-check-grid" id="componentesGridEdicao">
+                                {% for cb in form.componentes %}
+                                    <label class="scope-pill">{{ cb.tag }} <span>{{ cb.choice_label }}</span></label>
+                                {% endfor %}
+                            </div>
+                        </div>
+
+                        <div class="d-flex justify-content-end mt-4 border-top pt-3">
+                            <button type="button" class="btn btn-secondary me-2 btn-cancelar-edicao">Cancelar</button>
+                            <button type="submit" class="btn btn-success fw-semibold px-4">
+                                <i class="bi bi-check-lg me-1"></i> Salvar Alterações
+                            </button>
+                        </div>
+                    </form>
                 </div>
             </div>
         </div>
-        
-        <!-- Formulário para Ajuste/Edição Comercial -->
-        <div class="col-md-8">
-            <div class="erp-card">
-                <h5 class="border-bottom pb-2 mb-3">Dados Cadastrais da OS</h5>
-                <form method="post" class="form-editavel">
-                    {% csrf_token %}
-                    <div class="row g-3">
-                        {% for field in form %}
-                            <div class="col-md-6">
-                                <label class="form-label fw-semibold">{{ field.label }}</label>
-                                {{ field }}
-                            </div>
-                        {% endfor %}
-                    </div>
-                    
-                    <div class="d-flex justify-content-end mt-4 border-top pt-3">
-                        <button type="button" class="btn btn-secondary me-2 btn-cancelar">Cancelar</button>
-                        <button type="submit" class="btn btn-success btn-salvar">Salvar Alterações</button>
-                    </div>
-                </form>
-            </div>
-        </div>
     </div>
-    
+
+    {{ maquinas_catalogo|json_script:"maquinas-catalogo-json" }}
+
+    <script>
+    document.addEventListener("DOMContentLoaded", function () {
+        const painelView = document.getElementById("painelVisualizacaoOs");
+        const painelEdit = document.getElementById("painelEdicaoOs");
+        const btnAbrir = document.getElementById("btnAbrirEdicaoOs");
+        const formEdicao = document.getElementById("formEdicaoOs");
+
+        const maqScript = document.getElementById("maquinas-catalogo-json");
+        const maquinasLista = maqScript ? JSON.parse(maqScript.textContent || "[]") : [];
+        const maquinasMapa = {};
+        maquinasLista.forEach(m => { maquinasMapa[String(m.id)] = m; });
+
+        const selectCliente = document.getElementById("id_cliente");
+        const selectTipoPlanta = document.getElementById("id_tipo_planta");
+        const colTipoPlanta = document.getElementById("colTipoPlanta");
+        const colUnidadeFabril = document.getElementById("colUnidadeFabril");
+        const colTagEquipamento = document.getElementById("colTagEquipamento");
+        const colTipoAcionamento = document.getElementById("colTipoAcionamento");
+        const lblUnidadeFabril = document.getElementById("lblUnidadeFabril");
+        const inputUnidadeFabril = document.getElementById("id_unidade_fabril");
+        const inputTagEquipamento = document.getElementById("id_tag_equipamento");
+        const selectTipoAcionamento = document.getElementById("id_tipo_acionamento");
+        const colEscopoUsinas = document.getElementById("colEscopoUsinas");
+        const colEscopoMaquinas = document.getElementById("colEscopoMaquinas");
+        const buscaUsina = document.getElementById("buscaUsina");
+        const buscaMaquina = document.getElementById("buscaMaquina");
+        const chkFiltrar = document.getElementById("chkFiltrarPorEscopo");
+        const badgeUsinas = document.getElementById("badgeQtdUsinas");
+        const badgeMaquinas = document.getElementById("badgeQtdMaquinas");
+        const boxChipsUsinas = document.getElementById("chipsUsinasSelecionadas");
+        const boxChipsMaquinas = document.getElementById("chipsMaquinasSelecionadas");
+
+        function atualizarModoTipoPlanta() {
+            const tp = selectTipoPlanta ? selectTipoPlanta.value : "usina";
+            const ehUsina = tp === "usina";
+            if (ehUsina) {
+                if (colUnidadeFabril) colUnidadeFabril.classList.add("d-none");
+                if (colTipoPlanta) colTipoPlanta.className = "col-md-4";
+                if (colTagEquipamento) colTagEquipamento.className = "col-md-4";
+                if (colTipoAcionamento) colTipoAcionamento.className = "col-md-4";
+                if (colEscopoUsinas) colEscopoUsinas.classList.remove("d-none");
+                if (colEscopoMaquinas) colEscopoMaquinas.className = "col-md-6";
+            } else {
+                if (colUnidadeFabril) colUnidadeFabril.classList.remove("d-none");
+                if (colTipoPlanta) colTipoPlanta.className = "col-md-3";
+                if (colUnidadeFabril) colUnidadeFabril.className = "col-md-3";
+                if (colTagEquipamento) colTagEquipamento.className = "col-md-3";
+                if (colTipoAcionamento) colTipoAcionamento.className = "col-md-3";
+                if (colEscopoUsinas) colEscopoUsinas.classList.add("d-none");
+                if (colEscopoMaquinas) colEscopoMaquinas.className = "col-12";
+                document.querySelectorAll('#listaUsinasBox input[type="checkbox"]:checked').forEach(cb => {
+                    cb.checked = false;
+                });
+                if (lblUnidadeFabril) {
+                    lblUnidadeFabril.textContent = tp === "planta_fabril"
+                        ? "Unidade / Planta Fabril *"
+                        : "Local / Instalação *";
+                }
+            }
+            atualizarDestaquesEContadores();
+            filtrarMaquinas();
+        }
+
+        document.querySelectorAll(".maquina-item").forEach(el => {
+            const id = el.dataset.maquinaId;
+            const info = maquinasMapa[id];
+            if (info) {
+                const extras = [];
+                if (info.usina_nome) extras.push(info.usina_nome);
+                if (info.unidade_geradora) extras.push(info.unidade_geradora);
+                if (info.potencia_kva) extras.push(`${info.potencia_kva} kVA`);
+                const labelSpan = el.querySelector(".maquina-label-text");
+                if (labelSpan && extras.length) {
+                    labelSpan.innerHTML = `<span class="font-monospace fw-bold">${info.numero_serie}</span> <span class="text-muted small">• ${extras.join(" • ")}</span>`;
+                }
+                el.dataset.label = info.usina_nome ? `${info.numero_serie} (${info.usina_nome})` : info.numero_serie;
+                el.dataset.search = `${info.numero_serie} ${info.usina_nome} ${info.cliente_nome}`.toLowerCase();
+            }
+        });
+
+        function renderizarChipsForaDoScroll(container, selectorItens, iconeClasse, textoVazio, onAfterUncheck) {
+            if (!container) return;
+            const selecionados = [];
+            document.querySelectorAll(selectorItens).forEach(lbl => {
+                const cb = lbl.querySelector('input[type="checkbox"]');
+                if (cb && cb.checked) {
+                    selecionados.push({ cb, texto: lbl.dataset.label || lbl.textContent.trim() });
+                }
+            });
+
+            container.innerHTML = "";
+            if (selecionados.length === 0) {
+                container.classList.remove("has-items");
+                container.innerHTML = `<span class="text-muted small"><i class="bi bi-pin-angle me-1"></i>${textoVazio}</span>`;
+                return;
+            }
+
+            container.classList.add("has-items");
+            selecionados.forEach(item => {
+                const chip = document.createElement("span");
+                chip.className = "selected-chip";
+
+                const icone = document.createElement("i");
+                icone.className = `bi ${iconeClasse}`;
+                chip.appendChild(icone);
+
+                const spanTxt = document.createElement("span");
+                spanTxt.textContent = item.texto;
+                chip.appendChild(spanTxt);
+
+                const btnRem = document.createElement("button");
+                btnRem.type = "button";
+                btnRem.className = "chip-remove";
+                btnRem.title = "Remover seleção";
+                btnRem.textContent = "×";
+                btnRem.addEventListener("click", function () {
+                    item.cb.checked = false;
+                    onAfterUncheck();
+                });
+                chip.appendChild(btnRem);
+
+                container.appendChild(chip);
+            });
+        }
+
+        function atualizarDestaquesEContadores() {
+            const qtdU = document.querySelectorAll('#listaUsinasBox input[type="checkbox"]:checked').length;
+            const qtdM = document.querySelectorAll('#listaMaquinasBox input[type="checkbox"]:checked').length;
+            if (badgeUsinas) badgeUsinas.textContent = `${qtdU} selecionada(s)`;
+            if (badgeMaquinas) badgeMaquinas.textContent = `${qtdM} selecionada(s)`;
+
+            renderizarChipsForaDoScroll(
+                boxChipsUsinas,
+                ".usina-item",
+                "bi-water",
+                "Nenhuma usina selecionada",
+                () => { atualizarDestaquesEContadores(); filtrarMaquinas(); }
+            );
+            renderizarChipsForaDoScroll(
+                boxChipsMaquinas,
+                ".maquina-item",
+                "bi-cpu-fill",
+                "Nenhuma máquina selecionada",
+                () => { atualizarDestaquesEContadores(); filtrarMaquinas(); }
+            );
+        }
+
+        function filtrarUsinas() {
+            const termo = (buscaUsina && buscaUsina.value || "").trim().toLowerCase();
+            document.querySelectorAll(".usina-item").forEach(el => {
+                const match = !termo || (el.dataset.search || "").includes(termo);
+                el.style.display = match ? "" : "none";
+            });
+        }
+
+        function filtrarMaquinas() {
+            const termo = (buscaMaquina && buscaMaquina.value || "").trim().toLowerCase();
+            const clienteId = selectCliente ? selectCliente.value : "";
+            const usinasMarcadas = new Set(
+                Array.from(document.querySelectorAll('#listaUsinasBox input[type="checkbox"]:checked')).map(cb => cb.value)
+            );
+            const restringir = chkFiltrar && chkFiltrar.checked;
+
+            document.querySelectorAll(".maquina-item").forEach(el => {
+                const id = el.dataset.maquinaId;
+                const info = maquinasMapa[id];
+                const cb = el.querySelector('input[type="checkbox"]');
+                let visivel = !termo || (el.dataset.search || "").includes(termo);
+
+                if (visivel && restringir && info && !(cb && cb.checked)) {
+                    if (usinasMarcadas.size > 0) {
+                        visivel = info.usina_id && usinasMarcadas.has(String(info.usina_id));
+                    } else if (clienteId) {
+                        visivel = String(info.cliente_id || "") === String(clienteId);
+                    }
+                }
+                el.style.display = visivel ? "" : "none";
+            });
+        }
+
+        function abrirModoEdicao() {
+            if (painelView) painelView.classList.add("d-none");
+            if (painelEdit) painelEdit.classList.remove("d-none");
+            if (btnAbrir) btnAbrir.classList.add("d-none");
+            atualizarDestaquesEContadores();
+        }
+
+        function fecharModoEdicao() {
+            if (formEdicao) formEdicao.reset();
+            if (buscaUsina) buscaUsina.value = "";
+            if (buscaMaquina) buscaMaquina.value = "";
+            filtrarUsinas();
+            atualizarModoTipoPlanta();
+            if (painelEdit) painelEdit.classList.add("d-none");
+            if (painelView) painelView.classList.remove("d-none");
+            if (btnAbrir) btnAbrir.classList.remove("d-none");
+        }
+
+        if (btnAbrir) btnAbrir.addEventListener("click", abrirModoEdicao);
+        document.querySelectorAll(".btn-abrir-edicao-extra").forEach(b => b.addEventListener("click", abrirModoEdicao));
+        document.querySelectorAll(".btn-cancelar-edicao").forEach(b => b.addEventListener("click", fecharModoEdicao));
+
+        document.querySelectorAll('#listaMaquinasBox input[type="checkbox"]').forEach(cb => {
+            cb.addEventListener("change", function () {
+                if (this.checked) {
+                    const info = maquinasMapa[this.value];
+                    const tp = selectTipoPlanta ? selectTipoPlanta.value : "usina";
+                    if (info) {
+                        if (tp === "usina" && info.usina_id) {
+                            const usinaCb = document.querySelector(`#listaUsinasBox input[type="checkbox"][value="${info.usina_id}"]`);
+                            if (usinaCb) usinaCb.checked = true;
+                        }
+                        if (tp !== "usina" && info.unidade_fabril && inputUnidadeFabril && !inputUnidadeFabril.value.trim()) {
+                            inputUnidadeFabril.value = info.unidade_fabril;
+                        }
+                        if (info.tag_equipamento && inputTagEquipamento && !inputTagEquipamento.value.trim()) {
+                            inputTagEquipamento.value = info.tag_equipamento;
+                        }
+                        if (info.tipo_acionamento && selectTipoAcionamento && !selectTipoAcionamento.value) {
+                            selectTipoAcionamento.value = info.tipo_acionamento;
+                        }
+                    }
+                }
+                atualizarDestaquesEContadores();
+            });
+        });
+
+        document.querySelectorAll('#listaUsinasBox input[type="checkbox"]').forEach(cb => {
+            cb.addEventListener("change", () => {
+                atualizarDestaquesEContadores();
+                filtrarMaquinas();
+            });
+        });
+
+        if (selectTipoPlanta) selectTipoPlanta.addEventListener("change", atualizarModoTipoPlanta);
+        if (buscaUsina) buscaUsina.addEventListener("input", filtrarUsinas);
+        if (buscaMaquina) buscaMaquina.addEventListener("input", filtrarMaquinas);
+        if (chkFiltrar) chkFiltrar.addEventListener("change", filtrarMaquinas);
+        if (selectCliente) selectCliente.addEventListener("change", filtrarMaquinas);
+
+        atualizarModoTipoPlanta();
+    });
+
+    function alternarComponentesEdicao(marcar) {
+        document.querySelectorAll('#componentesGridEdicao input[type="checkbox"]').forEach(cb => {
+            cb.checked = marcar;
+        });
+    }
+    </script>
+
 {% else %}
-    <!-- Caso não tenha nenhuma OS selecionada na URL, mostra aviso amigável -->
     <div class="erp-card text-center py-5">
         <i class="bi bi-folder2-open text-primary display-4 d-block mb-3"></i>
         <h3>Nenhuma Ordem de Serviço selecionada</h3>
-        <p class="text-muted">Selecione uma OS na lista de projetos para visualizar ou editar os dados comerciais.</p>
+        <p class="text-muted">Selecione uma OS na lista de projetos para visualizar ou editar os dados comerciais e o escopo.</p>
         <a href="{% url 'operacao:nova_os' %}" class="btn btn-primary mt-2">
             <i class="bi bi-plus-lg"></i> Abrir Nova OS
         </a>

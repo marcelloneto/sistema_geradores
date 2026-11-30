@@ -22,7 +22,14 @@
     <div class="alert alert-info">Esta máquina ainda não possui dados periféricos cadastrados.</div>
 {% endif %}
 
-<form id="perifericos" method="post" class="form-editavel">
+{% if form.errors %}
+    <div class="alert alert-danger">
+        <strong>Erro ao salvar dados periféricos:</strong>
+        {{ form.errors }}
+    </div>
+{% endif %}
+
+<form id="perifericos" method="post" class="form-editavel" data-has-errors="{% if form.errors %}true{% else %}false{% endif %}">
     {% csrf_token %}
 
     <h4>Aro de Amarração</h4>

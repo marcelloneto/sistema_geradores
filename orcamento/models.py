@@ -1,14 +1,17 @@
 from datetime import timedelta
+from decimal import Decimal
 from django.db import models
 from django.utils import timezone
-from cadastros.models import Cliente
+from cadastros.models import Cliente, TipoAcionamento, TipoPlanta, Usinas
 from materiais.models import (
     Condutor,
     Fita,
     Isolacao,
     Material,
+    MaterialSolda,
     ResinaVerniz,
     SensorTemperatura,
+    Termorretratil,
 )
 
 
@@ -31,11 +34,49 @@ class Orcamento(models.Model):
         REPROVADO = "reprovado", "Reprovado"
         VENCIDO = "vencido", "Vencido"
 
+    TipoPlanta = TipoPlanta
+    TipoAcionamento = TipoAcionamento
+
     cliente = models.ForeignKey(
         Cliente,
         on_delete=models.PROTECT,
         related_name="orcamentos",
         verbose_name="Cliente"
+    )
+
+    tipo_planta = models.CharField(
+        "Tipo de planta",
+        max_length=20,
+        choices=TipoPlanta.choices,
+        default=TipoPlanta.USINA,
+    )
+
+    usina = models.ForeignKey(
+        Usinas,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="orcamentos",
+        verbose_name="Usina",
+    )
+
+    unidade_fabril = models.CharField(
+        "Unidade / Planta",
+        max_length=150,
+        blank=True,
+    )
+
+    tag_equipamento = models.CharField(
+        "TAG / Equipamento",
+        max_length=120,
+        blank=True,
+    )
+
+    tipo_acionamento = models.CharField(
+        "Tipo de acionamento",
+        max_length=30,
+        choices=TipoAcionamento.choices,
+        blank=True,
     )
 
     quantidade_barras = models.PositiveIntegerField(
@@ -165,28 +206,89 @@ class MateriaisOrcamentoRoebel(models.Model):
         related_name="materiais_roebel"
     )
 
+    # --- ISOLAMENTO ---
     isolacao_panqueca = models.ForeignKey(Isolacao, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
-    consolidacao_condutores = models.ForeignKey(ResinaVerniz, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
-    massa_enchimento = models.ForeignKey(ResinaVerniz, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
     isolacao_condutores = models.ForeignKey(Isolacao, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
     isolacao_principal = models.ForeignKey(Isolacao, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
-    fita_sacrificio = models.ForeignKey(Fita, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    isolacao_antiaderente = models.ForeignKey(
+        Isolacao,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name="Isolação / Manta Antiaderente (ex.: Armalon)"
+    )
+
+    # --- CONSOLIDAÇÃO, RESINAS E MASSAS ---
+    consolidacao_condutores = models.ForeignKey(ResinaVerniz, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    resina_impregnacao = models.ForeignKey(
+        ResinaVerniz,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name="Resina de Impregnação (ex.: Resina CY)"
+    )
+    resina_acabamento = models.ForeignKey(
+        ResinaVerniz,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name="Resina / Tinta de Acabamento (ex.: Resina F)"
+    )
+    massa_enchimento = models.ForeignKey(ResinaVerniz, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    massa_condutiva = models.ForeignKey(
+        ResinaVerniz,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name="Massa Condutiva"
+    )
+
+    # --- SISTEMAS CONDUTIVO E SEMICONDUTIVO ---
     verniz_condutivo = models.ForeignKey(ResinaVerniz, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
     fita_condutiva = models.ForeignKey(Fita, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
     verniz_semicondutivo = models.ForeignKey(ResinaVerniz, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
     fita_semicondutiva = models.ForeignKey(Fita, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+
+    # --- ACABAMENTO, PROTEÇÃO E AMARRAÇÃO ---
+    fita_sacrificio = models.ForeignKey(Fita, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
     cadarco_fibra_vidro = models.ForeignKey(Fita, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
     fita_acabamento = models.ForeignKey(Fita, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    termorretratil = models.ForeignKey(
+        Termorretratil,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name="Tubo Termorretrátil"
+    )
+    pavio_central = models.ForeignKey(Material, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    aros_amarracao = models.ForeignKey(Material, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
 
-    # Itens de montagem que combinam peças, cordões e resinas
+    # --- SOLDA / BRASAGEM E COMPONENTES MECÂNICOS ---
+    material_solda = models.ForeignKey(
+        MaterialSolda,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name="Vareta de Solda / Brasagem"
+    )
     calcos_radiais = models.ForeignKey(Material, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
     calcos_tangenciais = models.ForeignKey(Material, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
     conexoes = models.ForeignKey(Material, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
     barramentos_ligacao = models.ForeignKey(Material, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
-    pavio_central = models.ForeignKey(Material, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
     cunhagem = models.ForeignKey(Material, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
     sensor = models.ForeignKey(SensorTemperatura, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
-    aros_amarracao = models.ForeignKey(Material, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+
+    # --- PARÂMETROS DE APLICAÇÃO E CÁLCULO ---
+    sobreposicao_iso_principal = models.DecimalField("Sobreposição Isolação Principal (%)", max_digits=5, decimal_places=2, default=Decimal("50.00"))
+    sobreposicao_semicondutiva = models.DecimalField("Sobreposição Fita Semicondutiva (%)", max_digits=5, decimal_places=2, default=Decimal("50.00"))
+    comprimento_semicondutiva_cabeceira_mm = models.DecimalField("Comp. Semicondutiva por Cabeceira (mm)", max_digits=7, decimal_places=2, default=Decimal("200.00"))
+    sobreposicao_fibra_vidro = models.DecimalField("Sobreposição Fibra de Vidro (%)", max_digits=5, decimal_places=2, default=Decimal("30.00"))
 
     sobressalente_bobinas = models.DecimalField("Sobressalente de bobinas", max_digits=6, decimal_places=2, default=0)
     coeficiente_seguranca_bobinas = models.DecimalField("Coeficiente de segurança", max_digits=6, decimal_places=2, default=1)

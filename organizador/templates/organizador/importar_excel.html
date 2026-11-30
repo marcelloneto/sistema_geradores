@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Importar Documentos via Excel — OS {{ os.numero_os }}</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <style>
+        body {
+            background: #f1f5f9;
+            font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+            color: #0f172a;
+        }
+        .hero-band {
+            background: linear-gradient(135deg, #0f172a 0%, #1e293b 60%, #14532d 100%);
+            padding: 1.75rem 1rem 4.2rem;
+            color: #fff;
+        }
+        .main-shell {
+            max-width: 1320px;
+            margin: -2.8rem auto 3rem;
+            padding: 0 1rem;
+        }
+        .card-erp {
+            background: #fff;
+            border: 1px solid #e2e8f0;
+            border-radius: 1rem;
+            box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
+        }
+        .drop-zone {
+            border: 2px dashed #16a34a;
+            border-radius: 0.85rem;
+            background: #f0fdf4;
+            padding: 1.75rem 1.25rem;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+        .drop-zone:hover, .drop-zone.dragover {
+            background: #dcfce7;
+            border-color: #15803d;
+        }
+        .preview-table th {
+            font-size: 0.72rem;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            color: #475569;
+            white-space: nowrap;
+            background: #f8fafc;
+        }
+        .preview-table td {
+            font-size: 0.8rem;
+            vertical-align: middle;
+        }
+    </style>
+</head>
+<body>
+    <header class="hero-band">
+        <div class="mx-auto d-flex flex-wrap justify-content-between align-items-center gap-3" style="max-width: 1320px; padding: 0 1rem;">
+            <div>
+                <div class="d-inline-flex align-items-center gap-2 rounded-pill px-3 py-1 mb-2 small fw-semibold" style="background: rgba(34, 197, 94, 0.18); border: 1px solid rgba(74, 222, 128, 0.35); color: #bbf7d0; font-size: 0.72rem; text-transform: uppercase;">
+                    <i class="bi bi-file-earmark-spreadsheet"></i> Importação Estruturada Excel
+                </div>
+                <h1 class="h3 fw-bold mb-1">Registrar Documentos por Planilha — OS {{ os.numero_os }}</h1>
+                <p class="mb-0 small" style="color: #cbd5e1;">
+                    {{ os.nome_os }} {% if os.ordem_cadastros and os.ordem_cadastros.cliente %}• {{ os.ordem_cadastros.cliente.nome }}{% endif %}
+                </p>
+            </div>
+            <div class="d-flex flex-wrap gap-2">
+                <a href="{% url 'organizador:baixar_modelo_excel' os.id %}?modelo=modelo_2" class="btn btn-sm btn-outline-light rounded-3 px-3 py-2 fw-semibold">
+                    <i class="bi bi-download me-1"></i> Modelo Componente/Item
+                </a>
+                <a href="{% url 'organizador:baixar_modelo_excel' os.id %}?modelo=modelo_1" class="btn btn-sm btn-outline-light rounded-3 px-3 py-2 fw-semibold">
+                    <i class="bi bi-download me-1"></i> Modelo Conjunto/Sub/Item
+                </a>
+                <a href="{% url 'organizador:detalhe_os' os.id %}" class="btn btn-sm btn-light rounded-3 px-3 py-2 fw-semibold text-dark">
+                    <i class="bi bi-arrow-left me-1"></i> Voltar para OS
+                </a>
+            </div>
+        </div>
+    </header>
+
+    <main class="main-shell">
+        {% if erro %}
+            <div class="alert alert-danger shadow-sm rounded-4 mb-4">
+                <i class="bi bi-exclamation-triangle-fill me-2"></i>{{ erro }}
+            </div>
+        {% endif %}
+
+        {% if resultado_importacao %}
+            <div class="card-erp p-4 p-md-5 mb-4 border-success">
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 border-bottom pb-3 mb-3">
+                    <div>
+                        <h4 class="text-success fw-bold mb-1">
+                            <i class="bi bi-check-circle-fill me-2"></i>Importação Concluída com Sucesso!
+                        </h4>
+                        <div class="text-muted small">Os conjuntos/componentes, itens e documentos da planilha foram registrados no banco para a OS <strong>{{ os.numero_os }}</strong> (pastas de arquivos serão criadas sob demanda quando os arquivos forem anexados).</div>
+                    </div>
+                    <a href="{% url 'organizador:detalhe_os' os.id %}" class="btn btn-success fw-bold px-4 rounded-3">
+                        <i class="bi bi-diagram-3 me-1"></i> Abrir Árvore de Documentos
+                    </a>
+                </div>
+
+                <div class="row g-3 mb-3">
+                    <div class="col-6 col-md-3">
+                        <div class="p-3 rounded-3 bg-success-subtle border border-success-subtle text-center">
+                            <div class="small fw-bold text-success text-uppercase">Criados</div>
+                            <div class="fs-3 fw-bold text-success">{{ resultado_importacao.criados }}</div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="p-3 rounded-3 bg-primary-subtle border border-primary-subtle text-center">
+                            <div class="small fw-bold text-primary text-uppercase">Atualizados</div>
+                            <div class="fs-3 fw-bold text-primary">{{ resultado_importacao.atualizados }}</div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="p-3 rounded-3 bg-light border text-center">
+                            <div class="small fw-bold text-secondary text-uppercase">Ignorados</div>
+                            <div class="fs-3 fw-bold text-secondary">{{ resultado_importacao.pulados }}</div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="p-3 rounded-3 bg-danger-subtle border border-danger-subtle text-center">
+                            <div class="small fw-bold text-danger text-uppercase">Erros</div>
+                            <div class="fs-3 fw-bold text-danger">{{ resultado_importacao.erros|length }}</div>
+                        </div>
+                    </div>
+                </div>
+
+                {% if resultado_importacao.erros %}
+                    <div class="alert alert-warning small mb-0">
+                        <strong>Avisos / Linhas não importadas:</strong>
+                        <ul class="mb-0 mt-1">
+                            {% for e in resultado_importacao.erros %}
+                                <li>{{ e }}</li>
+                            {% endfor %}
+                        </ul>
+                    </div>
+                {% endif %}
+            </div>
+        {% endif %}
+
+        <!-- Formulário de Upload & Opções -->
+        <div class="card-erp p-4 mb-4">
+            <form method="post" enctype="multipart/form-data" id="formExcelImport">
+                {% csrf_token %}
+                <input type="hidden" name="token" value="{{ token_atual }}">
+
+                <div class="row g-4 align-items-center">
+                    <div class="col-lg-5">
+                        <label class="drop-zone d-block mb-0" id="dropZoneExcel" for="inputExcel">
+                            <i class="bi bi-file-earmark-excel text-success display-5 d-block mb-2"></i>
+                            <div class="fw-bold text-dark" id="lblArquivoNome">
+                                {% if nome_arquivo %}
+                                    Arquivo carregado: <span class="text-success">{{ nome_arquivo }}</span>
+                                {% else %}
+                                    Arraste a planilha (.xlsx) aqui ou clique para selecionar
+                                {% endif %}
+                            </div>
+                            <div class="small text-muted mt-1">
+                                Compatível com o padrão de planilha da Engenharia (aba <code>LISTA DE DOCUMENTOS</code>, Modelos 1 e 2).
+                            </div>
+                            <input type="file" name="planilha_excel" id="inputExcel" accept=".xlsx,.xlsm" class="d-none">
+                        </label>
+                    </div>
+
+                    <div class="col-lg-7">
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label class="form-label small fw-bold text-uppercase text-secondary">Autor / Criado por</label>
+                                <select name="criado_por" class="form-select">
+                                    {% for val, rot in criadores_choices %}
+                                        <option value="{{ val }}" {% if criado_por_sel == val %}selected{% endif %}>{{ rot }}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+
+                            <div class="col-md-6">
+                                <label class="form-label small fw-bold text-uppercase text-secondary">Aba da Planilha</label>
+                                {% if analise and analise.abas_disponiveis %}
+                                    <select name="aba" class="form-select">
+                                        {% for aba in analise.abas_disponiveis %}
+                                            <option value="{{ aba }}" {% if aba == analise.aba_utilizada %}selected{% endif %}>{{ aba }}</option>
+                                        {% endfor %}
+                                    </select>
+                                {% else %}
+                                    <input type="text" name="aba" value="{{ aba_sel }}" class="form-control" placeholder="Automática (prioriza LISTA DE DOCUMENTOS)">
+                                {% endif %}
+                            </div>
+
+                            <div class="col-12">
+                                <div class="d-flex flex-wrap gap-4 pt-1">
+                                    <div class="form-check form-switch">
+                                        <input class="form-check-input" type="checkbox" id="chkAtualizarExistentes" name="atualizar_existentes" value="1" {% if atualizar_existentes %}checked{% endif %}>
+                                        <label class="form-check-label small fw-semibold" for="chkAtualizarExistentes">
+                                            Atualizar documentos já cadastrados com mesmo código
+                                        </label>
+                                    </div>
+                                    <div class="form-check form-switch">
+                                        <input class="form-check-input" type="checkbox" id="chkIgnorarCancelados" name="ignorar_cancelados" value="1" {% if ignorar_cancelados %}checked{% endif %}>
+                                        <label class="form-check-label small fw-semibold" for="chkIgnorarCancelados">
+                                            Ignorar linhas marcadas como "Cancelado" no FILTRO PED
+                                        </label>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="col-12 d-flex flex-wrap justify-content-end gap-2 pt-2 border-top">
+                                <button type="submit" name="acao" value="analisar" class="btn btn-primary fw-semibold px-4 rounded-3">
+                                    <i class="bi bi-search me-1"></i> Analisar / Atualizar Prévia
+                                </button>
+                                {% if analise and not resultado_importacao %}
+                                    {% if analise.total_criar > 0 or analise.total_atualizar > 0 %}
+                                        <button type="submit" name="acao" value="confirmar" class="btn btn-success fw-bold px-4 rounded-3 shadow-sm">
+                                            <i class="bi bi-check2-all me-1"></i> Confirmar Importação ({{ analise.total_criar|add:analise.total_atualizar }})
+                                        </button>
+                                    {% endif %}
+                                {% endif %}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </form>
+        </div>
+
+        <!-- Prévia das Linhas Detectadas -->
+        {% if analise and not resultado_importacao %}
+            <div class="card-erp overflow-hidden">
+                <div class="p-4 border-bottom bg-light d-flex flex-wrap justify-content-between align-items-center gap-3">
+                    <div>
+                        <h5 class="fw-bold mb-1">
+                            Prévia da Planilha — Aba <code>{{ analise.aba_utilizada }}</code>
+                        </h5>
+                        <div class="small text-muted">
+                            Modelo(s) identificado(s):
+                            {% for m in analise.modelos_detectados %}
+                                <span class="badge bg-dark-subtle text-dark border">
+                                    {% if m == 'modelo_2' %}Modelo 2 (VVV.TTT){% else %}Modelo 1 (VV.UU.TT){% endif %}
+                                </span>
+                            {% endfor %}
+                            {% if analise.os_planilha_detectados %}
+                                <span class="ms-2">OS na planilha: <strong class="font-monospace">{{ analise.os_planilha_detectados|join:", " }}</strong> (será registrada na OS <strong>{{ os.numero_doc }}</strong>)</span>
+                            {% endif %}
+                        </div>
+                    </div>
+
+                    <div class="d-flex flex-wrap gap-2">
+                        <span class="badge bg-success fs-6 px-3 py-2">{{ analise.total_criar }} Novo(s)</span>
+                        <span class="badge bg-primary fs-6 px-3 py-2">{{ analise.total_atualizar }} Atualizar</span>
+                        <span class="badge bg-secondary fs-6 px-3 py-2">{{ analise.total_pular }} Ignorar</span>
+                        {% if analise.total_erros > 0 %}
+                            <span class="badge bg-danger fs-6 px-3 py-2">{{ analise.total_erros }} Erro(s)</span>
+                        {% endif %}
+                    </div>
+                </div>
+
+                <div class="table-responsive" style="max-height: 540px;">
+                    <table class="table table-hover table-sm mb-0 preview-table">
+                        <thead class="sticky-top">
+                            <tr>
+                                <th class="px-3 py-2">Linha</th>
+                                <th class="px-3 py-2">Ação</th>
+                                <th class="px-3 py-2">Código Gerado</th>
+                                <th class="px-3 py-2">Disciplina</th>
+                                <th class="px-3 py-2">Conjunto / Componente</th>
+                                <th class="px-3 py-2">Item</th>
+                                <th class="px-3 py-2">Título Gerado no Sistema</th>
+                                <th class="px-3 py-2">Rev</th>
+                                <th class="px-3 py-2">Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for row in analise.linhas %}
+                                <tr class="{% if row.acao == 'erro' %}table-danger{% elif row.acao == 'pular' %}table-secondary{% elif row.acao == 'atualizar' %}table-info{% endif %}">
+                                    <td class="px-3 font-mono text-muted">{{ row.linha_excel }}</td>
+                                    <td class="px-3">
+                                        {% if row.acao == 'criar' %}
+                                            <span class="badge bg-success-subtle text-success-emphasis border border-success-subtle">Novo</span>
+                                        {% elif row.acao == 'atualizar' %}
+                                            <span class="badge bg-primary-subtle text-primary-emphasis border border-primary-subtle">Atualizar</span>
+                                        {% elif row.acao == 'pular' %}
+                                            <span class="badge bg-secondary-subtle text-secondary-emphasis border">Ignorar</span>
+                                        {% else %}
+                                            <span class="badge bg-danger" title="{{ row.motivo }}">Erro</span>
+                                        {% endif %}
+                                    </td>
+                                    <td class="px-3 font-monospace fw-bold text-primary">{{ row.codigo_gerado }}</td>
+                                    <td class="px-3">{{ row.disciplina_display }}</td>
+                                    <td class="px-3">
+                                        <span class="badge bg-dark">{{ row.acronimo_vv }}</span>
+                                        {% if row.titulo_conj %}<span class="ms-1 fw-semibold">{{ row.titulo_conj }}</span>{% else %}<span class="text-muted small ms-1">(Geral)</span>{% endif %}
+                                        {% if row.modelo_codigo == 'modelo_1' and row.acronimo_uu %}
+                                            <div class="small text-muted">Sub: {{ row.acronimo_uu }} {% if row.titulo_sub %}- {{ row.titulo_sub }}{% endif %}</div>
+                                        {% endif %}
+                                    </td>
+                                    <td class="px-3">
+                                        <span class="badge bg-light text-dark border">{{ row.acronimo_tt }}</span>
+                                        <span class="ms-1">{{ row.titulo_item|default:"—" }}</span>
+                                    </td>
+                                    <td class="px-3 fw-semibold" style="min-width: 260px;">
+                                        {% if row.acao == 'erro' %}
+                                            <span class="text-danger">{{ row.motivo }}</span>
+                                        {% else %}
+                                            {{ row.titulo_formatado }}
+                                        {% endif %}
+                                    </td>
+                                    <td class="px-3 font-monospace">{{ row.revisao }}</td>
+                                    <td class="px-3">
+                                        <span class="badge {% if row.status == 'Cancelado' %}bg-danger-subtle text-danger-emphasis border border-danger-subtle{% else %}bg-light text-dark border{% endif %}">
+                                            {{ row.status }}
+                                        </span>
+                                    </td>
+                                </tr>
+                            {% empty %}
+                                <tr>
+                                    <td colspan="9" class="text-center py-4 text-muted">Nenhuma linha de documento encontrada nesta aba.</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        {% endif %}
+    </main>
+
+    <script>
+        document.addEventListener("DOMContentLoaded", function () {
+            const dropZone = document.getElementById("dropZoneExcel");
+            const inputExcel = document.getElementById("inputExcel");
+            const lblNome = document.getElementById("lblArquivoNome");
+
+            function mostrarNome(file) {
+                if (!file || !lblNome) return;
+                lblNome.innerHTML = `Arquivo selecionado: <span class="text-success">${file.name}</span>`;
+            }
+
+            if (inputExcel) {
+                inputExcel.addEventListener("change", function () {
+                    if (this.files && this.files[0]) mostrarNome(this.files[0]);
+                });
+            }
+
+            if (dropZone && inputExcel) {
+                dropZone.addEventListener("dragover", function (e) {
+                    e.preventDefault();
+                    dropZone.classList.add("dragover");
+                });
+                dropZone.addEventListener("dragleave", function () {
+                    dropZone.classList.remove("dragover");
+                });
+                dropZone.addEventListener("drop", function (e) {
+                    e.preventDefault();
+                    dropZone.classList.remove("dragover");
+                    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+                        inputExcel.files = e.dataTransfer.files;
+                        mostrarNome(e.dataTransfer.files[0]);
+                    }
+                });
+            }
+        });
+    </script>
+</body>
+</html>

@@ -1,3 +1,4 @@
+# calculos/urls.py
 from django.urls import path
 from . import views
 
@@ -5,7 +6,8 @@ app_name = "calculos"
 
 urlpatterns = [
     path("", views.home_calculos, name="home"),
-    path("condutor/", views.ResultadosCondutor.condutor, name="condutor"),
-    path("isolamento/", views.ResultadosIsolamento().isolamento, name="isolamento"),
-    path("pintura/", views.ResultadosPintura.pintura, name="pintura"),
+    path("condutor/", views.condutor_view, name="condutor"),
+    path("isolamento/", views.isolamento_view, name="isolamento"),
+    path("pintura/", views.pintura_view, name="pintura"),
+    path("api/compilar/", views.api_compilar_calculos, name="api_compilar"),
 ]

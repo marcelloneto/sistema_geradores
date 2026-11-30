@@ -22,7 +22,14 @@
     <div class="alert alert-info">Esta máquina ainda não possui dados de ensaios cadastrados.</div>
 {% endif %}
 
-<form id="ensaios" method="post" class="form-editavel">
+{% if form.errors %}
+    <div class="alert alert-danger">
+        <strong>Erro ao salvar dados de ensaios:</strong>
+        {{ form.errors }}
+    </div>
+{% endif %}
+
+<form id="ensaios" method="post" class="form-editavel" data-has-errors="{% if form.errors %}true{% else %}false{% endif %}">
     {% csrf_token %}
 
     <div class="row">

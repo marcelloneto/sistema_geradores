@@ -52,19 +52,4 @@
     </div>
 </div>
 
-<!-- Lógica opcional para ocultar o menu lateral nesta aba (focando a tela na tabela) -->
-
-
-<script>
-    // Ajusta as cores das abas para indicar que estamos na Lista de OS
-    document.addEventListener("DOMContentLoaded", function() {
-        const topTabs = document.querySelector('.top-tabs');
-        if(topTabs) {
-            const btns = topTabs.querySelectorAll('a');
-            btns[0].classList.replace('btn-primary', 'btn-outline-primary');
-            btns[1].classList.replace('btn-outline-primary', 'btn-primary');
-        }
-    });
-</script>
-
 {% endblock %}

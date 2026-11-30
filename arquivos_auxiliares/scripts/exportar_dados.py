@@ -1,7 +1,13 @@
 import os
 import re
+import sys
 from decimal import Decimal
+from pathlib import Path
 import django
+
+BASE_DIR = Path(__file__).resolve().parents[2]
+if str(BASE_DIR) not in sys.path:
+    sys.path.insert(0, str(BASE_DIR))
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "sistema.settings")
 django.setup()

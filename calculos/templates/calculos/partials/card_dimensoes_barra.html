@@ -1,0 +1,102 @@
+{% if res and res.geometria_valida %}
+<div class="card mb-4">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <strong>{{ titulo }}</strong>
+        <span class="badge bg-light text-dark border">Seção Reta / Cabeceira</span>
+    </div>
+    <div class="card-body">
+        <div class="row g-3">
+            {% if escopo == "geral" or escopo == "condutor" %}
+                {% if res.n_espiras_bobina %}
+                <div class="col-md-4">
+                    <div class="metric-box">
+                        <span class="metric-label">Espiras por Bobina × Condutores/Espira</span>
+                        <span class="metric-value">{{ res.n_espiras_bobina }} esp. × {{ res.n_condutores_espira }} cond.</span>
+                        <span class="metric-label mt-1">Espira média: {{ res.comprimento_espira_media_mm|floatformat:2 }} mm</span>
+                    </div>
+                </div>
+                {% endif %}
+                <div class="col-md-4">
+                    <div class="metric-box">
+                        <span class="metric-label">Área do Condutor</span>
+                        <span class="metric-value">{{ res.area_condutor_mm2|floatformat:2 }} mm²</span>
+                        <span class="metric-label mt-1">Seção individual cobre nu</span>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="metric-box">
+                        <span class="metric-label">Área da Espira (Cobre)</span>
+                        <span class="metric-value">{{ res.area_total_cobre_barra_mm2|floatformat:2 }} mm²</span>
+                        <span class="metric-label mt-1">{{ res.n_condutores }} cond. × {{ res.area_condutor_mm2|floatformat:2 }} mm²</span>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="metric-box">
+                        <span class="metric-label">Largura × Altura Barra Consolidada (s/ Isolação)</span>
+                        <span class="metric-value">
+                            {{ res.largura_feixe_mm|floatformat:2 }} × {{ res.altura_feixe_reta_mm|floatformat:2 }} mm
+                        </span>
+                        <span class="metric-label mt-1">Cabeceira: {{ res.largura_feixe_mm|floatformat:2 }} × {{ res.altura_feixe_cabeceira_mm|floatformat:2 }} mm</span>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="metric-box">
+                        <span class="metric-label">Perímetro Barra Consolidada (s/ Isolação)</span>
+                        <span class="metric-value">{{ res.perimetro_int_reta_mm|floatformat:2 }} mm</span>
+                        <span class="metric-label mt-1">Cabeceira: {{ res.perimetro_int_cabeceira_mm|floatformat:2 }} mm</span>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="metric-box">
+                        <span class="metric-label">Comprimento Total do Condutor (L+A+B+C+D)</span>
+                        <span class="metric-value">{{ res.comprimento_total_cobre_mm|floatformat:2 }} mm</span>
+                        <span class="metric-label mt-1">Parte Reta (L): {{ res.comprimento_parte_reta_mm|floatformat:2 }} mm</span>
+                    </div>
+                </div>
+            {% endif %}
+
+            {% if escopo == "geral" or escopo == "isolacao" %}
+                <div class="col-md-4">
+                    <div class="metric-box">
+                        <span class="metric-label">Largura × Altura Médias (Fita Isolante)</span>
+                        <span class="metric-value">
+                            {{ res.largura_media_mm|floatformat:2 }} × {{ res.altura_media_reta_mm|floatformat:2 }} mm
+                        </span>
+                        <span class="metric-label mt-1">Cabeceira: {{ res.largura_media_mm|floatformat:2 }} × {{ res.altura_media_cabeceira_mm|floatformat:2 }} mm</span>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="metric-box">
+                        <span class="metric-label">Perímetro Médio (Fita Isolante)</span>
+                        <span class="metric-value">{{ res.perimetro_med_reta_mm|floatformat:2 }} mm</span>
+                        <span class="metric-label mt-1">Cabeceira: {{ res.perimetro_med_cabeceira_mm|floatformat:2 }} mm</span>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="metric-box">
+                        <span class="metric-label">Largura × Altura Barra Isolada</span>
+                        <span class="metric-value">
+                            {{ res.largura_barra_isolada_mm|floatformat:2 }} × {{ res.altura_barra_isolada_reta_mm|floatformat:2 }} mm
+                        </span>
+                        <span class="metric-label mt-1">Cabeceira: {{ res.largura_barra_isolada_mm|floatformat:2 }} × {{ res.altura_barra_isolada_cabeceira_mm|floatformat:2 }} mm</span>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="metric-box">
+                        <span class="metric-label">Perímetro Externo (Barra Isolada)</span>
+                        <span class="metric-value">{{ res.perimetro_ext_reta_mm|floatformat:2 }} mm</span>
+                        <span class="metric-label mt-1">Cabeceira: {{ res.perimetro_ext_cabeceira_mm|floatformat:2 }} mm</span>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="metric-box">
+                        <span class="metric-label">Comprimento Isolado (L + A + B)</span>
+                        <span class="metric-value">{{ res.comprimento_isolado_mm|floatformat:2 }} mm</span>
+                        <span class="metric-label mt-1">Cabeceiras (A + B): {{ res.comprimento_cabeceiras_mm|floatformat:2 }} mm</span>
+                    </div>
+                </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endif %}

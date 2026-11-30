@@ -5,9 +5,19 @@
             {% if material and material.codigo_material %}
                 <span class="badge bg-dark code-pill">{{ material.codigo_material }}</span>
             {% endif %}
+            {% if material and material.ncm %}
+                <span class="badge bg-secondary-subtle text-secondary-emphasis border border-secondary-subtle font-monospace">
+                    NCM {{ material.ncm }}
+                </span>
+            {% endif %}
             <span class="badge bg-primary-subtle text-primary-emphasis border border-primary-subtle">
                 {{ tipo_label }}
             </span>
+            {% if material and material.grupo_sankhya %}
+                <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">
+                    Sankhya: {{ material.get_grupo_sankhya_display }}
+                </span>
+            {% endif %}
             {% if material %}
                 {% if material.ativo %}
                     <span class="badge bg-success-subtle text-success-emphasis">Ativo</span>
@@ -71,12 +81,26 @@
             </div>
             <div class="row g-2">
                 {% for item in especificacoes %}
-                    <div class="col-6">
+                    <div class="{% if item.tipo == 'badges' %}col-12{% else %}col-6{% endif %}">
                         <div class="border rounded-3 p-2 bg-white h-100">
                             <small class="text-muted d-block" style="font-size: 0.78rem;">
                                 {{ item.label }}
                             </small>
-                            <strong class="text-dark small">{{ item.valor }}</strong>
+                            {% if item.tipo == 'badges' %}
+                                {% if item.valores %}
+                                    <div class="d-flex flex-wrap gap-1 mt-1">
+                                        {% for rotulo in item.valores %}
+                                            <span class="badge bg-primary-subtle text-primary-emphasis border border-primary-subtle fw-medium px-2 py-1">
+                                                {{ rotulo }}
+                                            </span>
+                                        {% endfor %}
+                                    </div>
+                                {% else %}
+                                    <span class="text-muted small">—</span>
+                                {% endif %}
+                            {% else %}
+                                <strong class="text-dark small">{{ item.valor }}</strong>
+                            {% endif %}
                         </div>
                     </div>
                 {% empty %}
@@ -86,6 +110,28 @@
                 {% endfor %}
             </div>
         </div>
+
+        <!-- Componentes da Mistura (se aplicável) -->
+        {% if componentes_mistura %}
+            <div class="mb-4">
+                <div class="text-uppercase text-muted fw-bold small mb-2" style="letter-spacing: 0.04em;">
+                    Composição da Mistura (Componentes)
+                </div>
+                <div class="list-group list-group-flush border rounded-3">
+                    {% for item in componentes_mistura %}
+                        <div class="list-group-item d-flex justify-content-between align-items-center py-2 px-3 small">
+                            <div>
+                                <div class="fw-semibold text-dark">{{ item.get_papel_display }}</div>
+                                <div class="text-muted">{{ item.componente }}</div>
+                            </div>
+                            <span class="badge bg-primary-subtle text-primary-emphasis">
+                                {{ item.proporcao|floatformat:2 }} ({{ item.get_tipo_proporcao_display }})
+                            </span>
+                        </div>
+                    {% endfor %}
+                </div>
+            </div>
+        {% endif %}
 
         <!-- Bloco Comercial -->
         <div class="mb-3">
@@ -103,6 +149,12 @@
                     <div class="border rounded-3 p-2 bg-light h-100">
                         <small class="text-muted d-block" style="font-size: 0.78rem;">Ref. Fornecedor</small>
                         <strong class="text-dark small">{{ material.codigo_fornecedor|default:"—" }}</strong>
+                    </div>
+                </div>
+                <div class="col-6">
+                    <div class="border rounded-3 p-2 bg-light h-100">
+                        <small class="text-muted d-block" style="font-size: 0.78rem;">NCM</small>
+                        <strong class="text-dark small font-monospace">{{ material.ncm|default:"—" }}</strong>
                     </div>
                 </div>
                 <div class="col-6">
@@ -181,7 +233,7 @@
                 </div>
                 <div class="row g-2">
                     {% for field in form.campos_identificacao %}
-                        <div class="{% if field.name == 'codigo_material' %}col-5{% elif field.name == 'nome' %}col-7{% else %}col-12{% endif %}">
+                        <div class="{% if field.name == 'codigo_material' %}col-4{% elif field.name == 'ncm' %}col-3{% elif field.name == 'grupo_sankhya' %}col-5{% else %}col-12{% endif %}">
                             <label for="{{ field.id_for_label }}" class="form-label small fw-medium mb-1">
                                 {{ field.label }}
                                 {% if field.field.required %}<span class="text-danger">*</span>{% endif %}
@@ -195,26 +247,82 @@
                 </div>
             </div>
 
-            <!-- Especificações Técnicas -->
+            <!-- Especificações Técnicas (campos editáveis) -->
             <div class="mb-4">
                 <div class="text-uppercase text-muted fw-bold small mb-2" style="letter-spacing: 0.04em;">
-                    Especificações Técnicas — {{ tipo_label }}
+                    Especificações Técnicas ({{ tipo_label }})
                 </div>
                 <div class="row g-2">
                     {% for field in form.campos_tecnicos %}
-                        <div class="col-6" data-field-name="{{ field.name }}">
+                        <div class="{% if field.name == 'finalidades' %}col-12{% else %}col-6{% endif %}" data-field-name="{{ field.name }}">
                             <label for="{{ field.id_for_label }}" class="form-label small fw-medium mb-1">
                                 {{ field.label }}
                                 {% if field.field.required %}<span class="text-danger">*</span>{% endif %}
                             </label>
                             {{ field }}
+                            {% if field.help_text %}
+                                <div class="form-text small">{{ field.help_text }}</div>
+                            {% endif %}
                             {% if field.errors %}
                                 <div class="text-danger small mt-1">{{ field.errors|striptags }}</div>
                             {% endif %}
                         </div>
+                    {% empty %}
+                        <div class="col-12">
+                            <div class="text-muted small">Sem parâmetros específicos cadastrados.</div>
+                        </div>
                     {% endfor %}
                 </div>
             </div>
+
+            <!-- Componentes da Mistura (exibido para Resina / Verniz / Tinta / Massa) -->
+            {% if mistura_formset %}
+                <div class="mb-4 p-3 bg-light border rounded-3" id="bloco-componentes-mistura">
+                    <div class="text-uppercase text-muted fw-bold small mb-1" style="letter-spacing: 0.04em;">
+                        Componentes da Mistura (se Bicomponente / Multicomponente)
+                    </div>
+                    <p class="text-muted small mb-2">
+                        Vincule os componentes individuais (Parte A, Parte B, Diluente) e suas proporções.
+                    </p>
+                    {{ mistura_formset.management_form }}
+                    {% for mform in mistura_formset %}
+                        <div class="border rounded-2 bg-white p-2 mb-2">
+                            {% for hidden in mform.hidden_fields %}{{ hidden }}{% endfor %}
+                            <div class="row g-2 align-items-end">
+                                <div class="col-6">
+                                    <label class="form-label small mb-1">Função</label>
+                                    {{ mform.papel }}
+                                </div>
+                                <div class="col-6">
+                                    <label class="form-label small mb-1">Material Componente</label>
+                                    {{ mform.componente }}
+                                </div>
+                                <div class="col-5">
+                                    <label class="form-label small mb-1">Proporção</label>
+                                    {{ mform.proporcao }}
+                                </div>
+                                <div class="col-5">
+                                    <label class="form-label small mb-1">Base</label>
+                                    {{ mform.tipo_proporcao }}
+                                </div>
+                                {% if mform.instance.pk %}
+                                    <div class="col-2 text-end">
+                                        <div class="form-check">
+                                            {{ mform.DELETE }}
+                                            <label class="form-check-label small text-danger" for="{{ mform.DELETE.id_for_label }}">
+                                                Del
+                                            </label>
+                                        </div>
+                                    </div>
+                                {% endif %}
+                            </div>
+                            {% if mform.errors %}
+                                <div class="text-danger small mt-1">{{ mform.errors }}</div>
+                            {% endif %}
+                        </div>
+                    {% endfor %}
+                </div>
+            {% endif %}
 
             <!-- Dados Comerciais -->
             <div class="mb-4">

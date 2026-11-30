@@ -204,10 +204,29 @@ class UnidadeGeradora(models.Model):
         return self.nome
 
 
+class TipoPlanta(models.TextChoices):
+    USINA = "usina", "Usina de Geração (UHE / PCH / CGH / UTE)"
+    PLANTA_FABRIL = "planta_fabril", "Planta Fabril / Industrial"
+    OUTROS = "outros", "Outra Instalação"
+
+
+class TipoAcionamento(models.TextChoices):
+    HIDROGERADOR = "hidrogerador", "Hidrogerador (Turbina Hidráulica)"
+    MOTOGERADOR_DIESEL = "motogerador_diesel", "Motogerador (Diesel)"
+    MOTOGERADOR_GAS = "motogerador_gas", "Motogerador (Gás / Biogás)"
+    TURBOGERADOR_VAPOR = "turbogerador_vapor", "Turbogerador (Vapor / Cogeração)"
+    TURBOGERADOR_GAS = "turbogerador_gas", "Turbogerador (Turbina a Gás)"
+    MOTOR_SINCRONO = "motor_sincrono", "Motor / Compensador Síncrono"
+    OUTRO = "outro", "Outro Acionamento"
+
+
 class Maquina(models.Model):
     class Tipo(models.TextChoices):
         HORIZONTAL = "horizontal", "Horizontal"
         VERTICAL = "vertical", "Vertical"
+
+    TipoPlanta = TipoPlanta
+    TipoAcionamento = TipoAcionamento
 
     numero_serie = models.CharField(
         "Nº de série",
@@ -223,8 +242,15 @@ class Maquina(models.Model):
         related_name='dados_maquina'
     )
 
+    tipo_planta = models.CharField(
+        "Tipo de planta",
+        max_length=20,
+        choices=TipoPlanta.choices,
+        default=TipoPlanta.USINA,
+    )
+
     tipo = models.CharField(
-        "Tipo",
+        "Orientação construtiva",
         max_length=20,
         choices=Tipo.choices,
         default=Tipo.VERTICAL
@@ -238,6 +264,23 @@ class Maquina(models.Model):
         blank=True,
         related_name="maquina",
         verbose_name="Unidade Geradora"
+    )
+
+    unidade_fabril = models.CharField(
+        "Unidade / Planta Fabril",
+        max_length=150,
+        blank=True,
+    )
+    tag_equipamento = models.CharField(
+        "TAG / Identificação do Equipamento",
+        max_length=80,
+        blank=True,
+    )
+    tipo_acionamento = models.CharField(
+        "Tipo de acionamento",
+        max_length=30,
+        choices=TipoAcionamento.choices,
+        blank=True,
     )
 
     potencia_kva = models.DecimalField("Potência (kVA)", max_digits=12, decimal_places=2, null=True, blank=True)
@@ -261,12 +304,69 @@ class Maquina(models.Model):
         verbose_name = "Máquina"
         verbose_name_plural = "Máquinas"
 
+    @property
+    def local_instalacao(self) -> str:
+        if self.tipo_planta == TipoPlanta.USINA:
+            return self.usina.nome if self.usina else ""
+        return self.unidade_fabril or ""
+
+    def save(self, *args, **kwargs):
+        if self.tipo_planta != TipoPlanta.USINA:
+            self.usina = None
+            self.unidade_geradora = None
+        else:
+            self.unidade_fabril = ""
+        super().save(*args, **kwargs)
+
     def __str__(self):
         return self.numero_serie
 
 
 class OrdemServico(models.Model):
-    numero = models.CharField(max_length=50, unique=True)
+    class TipoServico(models.TextChoices):
+        REFORMA = "reforma", "Reforma / Revitalização"
+        REBOBINAMENTO = "rebobinamento", "Rebobinamento"
+        FABRICACAO = "fabricacao", "Fabricação de Componentes / Bobinas"
+        MANUTENCAO_PREVENTIVA = "manutencao_preventiva", "Manutenção Preventiva"
+        MANUTENCAO_CORRETIVA = "manutencao_corretiva", "Manutenção Corretiva"
+        INSPECAO_DIAGNOSTICO = "inspecao_diagnostico", "Inspeção e Diagnóstico"
+        ENSAIOS_ELETRICOS = "ensaios_eletricos", "Ensaios Elétricos / Comissionamento"
+        MONTAGEM_DESMONTAGEM = "montagem_desmontagem", "Montagem / Desmontagem em Campo"
+        USINAGEM_RECUPERACAO = "usinagem_recuperacao", "Usinagem / Recuperação Mecânica"
+        ENGENHARIA_PROJETO = "engenharia_projeto", "Engenharia / Projeto"
+        CONSULTORIA = "consultoria", "Consultoria Técnica"
+        OUTRO = "outro", "Outro"
+
+    class ComponenteMaquina(models.TextChoices):
+        ESTATOR_COMPLETO = "estator_completo", "Estator Completo"
+        ENROLAMENTO_ESTATOR = "enrolamento_estator", "Enrolamento do Estator (Barras / Bobinas)"
+        NUCLEO_ESTATOR = "nucleo_estator", "Núcleo Magnético do Estator"
+        CARCACA_ESTATOR = "carcaca_estator", "Carcaça do Estator"
+        ROTOR_COMPLETO = "rotor_completo", "Rotor Completo"
+        POLOS_ROTOR = "polos_rotor", "Polos / Bobinas Polares"
+        COROA_ROTOR = "coroa_rotor", "Coroa / Aranha do Rotor"
+        EIXO = "eixo", "Eixo"
+        EXCITATRIZ = "excitatriz", "Excitatriz"
+        ANEIS_COLETORES = "aneis_coletores", "Anéis Coletores / Porta-Escovas"
+        MANCAL_GUIA_SUPERIOR = "mancal_guia_superior", "Mancal Guia Superior"
+        MANCAL_GUIA_INFERIOR = "mancal_guia_inferior", "Mancal Guia Inferior"
+        MANCAL_ESCORA = "mancal_escora", "Mancal de Escora / Combinado"
+        CRUZETA_SUPERIOR = "cruzeta_superior", "Cruzeta Superior"
+        CRUZETA_INFERIOR = "cruzeta_inferior", "Cruzeta Inferior"
+        SISTEMA_FRENAGEM = "sistema_frenagem", "Sistema de Frenagem / Levantamento"
+        TROCADORES_CALOR = "trocadores_calor", "Trocadores de Calor / Resfriamento"
+        BARRAMENTOS_CABOS = "barramentos_cabos", "Barramentos / Cabos / Terminais"
+        INSTRUMENTACAO_SENSORES = "instrumentacao_sensores", "Instrumentação / Sensores (RTD / PT100)"
+        TURBINA = "turbina", "Turbina / Regulador"
+        OUTROS = "outros", "Outros Componentes"
+
+    TIPO_SERVICO_CHOICES = TipoServico.choices
+    COMPONENTE_MAQUINA_CHOICES = ComponenteMaquina.choices
+    TipoPlanta = TipoPlanta
+    TipoAcionamento = TipoAcionamento
+
+    numero = models.CharField("Número da OS", max_length=50, unique=True)
+    nome = models.CharField("Nome da OS", max_length=200, default="")
 
     cliente = models.ForeignKey(
         Cliente,
@@ -274,20 +374,115 @@ class OrdemServico(models.Model):
         related_name="ordens_servico"
     )
 
+    tipo_planta = models.CharField(
+        "Tipo de planta",
+        max_length=20,
+        choices=TipoPlanta.choices,
+        default=TipoPlanta.USINA,
+    )
+
+    unidade_fabril = models.CharField(
+        "Unidade / Planta",
+        max_length=150,
+        blank=True,
+    )
+
+    tag_equipamento = models.CharField(
+        "TAG / Equipamento",
+        max_length=120,
+        blank=True,
+    )
+
+    tipo_acionamento = models.CharField(
+        "Tipo de acionamento",
+        max_length=30,
+        choices=TipoAcionamento.choices,
+        blank=True,
+    )
+
     maquina = models.ForeignKey(
         "Maquina",
         on_delete=models.PROTECT,
         null=True,
         blank=True,
-        related_name="ordens_servico"
+        related_name="ordens_servico",
+        verbose_name="Máquina principal"
+    )
+
+    usinas = models.ManyToManyField(
+        "Usinas",
+        blank=True,
+        related_name="ordens_servico",
+        verbose_name="Usinas sob escopo"
+    )
+
+    maquinas = models.ManyToManyField(
+        "Maquina",
+        blank=True,
+        related_name="ordens_servico_escopo",
+        verbose_name="Máquinas sob escopo"
     )
 
     localizacao = models.CharField(max_length=200, blank=True)
-    tipo_servico = models.CharField(max_length=100, blank=True)
+    tipo_servico = models.CharField("Resumo do tipo de serviço", max_length=250, blank=True)
+    tipos_servico = models.JSONField("Tipos de serviço", default=list, blank=True)
+    componentes = models.JSONField("Componentes da máquina sob escopo", default=list, blank=True)
     data_registro = models.DateTimeField(auto_now_add=True)
 
+    @property
+    def maquinas_escopo(self) -> list:
+        """Retorna lista deduplicada de todas as máquinas vinculadas (M2M + máquina principal)."""
+        lista = []
+        vistos = set()
+        if self.pk:
+            for m in self.maquinas.select_related("usina", "unidade_geradora").all():
+                if m.id not in vistos:
+                    vistos.add(m.id)
+                    lista.append(m)
+        if self.maquina_id and self.maquina_id not in vistos:
+            vistos.add(self.maquina_id)
+            lista.append(self.maquina)
+        return lista
+
+    @property
+    def usinas_escopo(self) -> list:
+        """Retorna lista deduplicada de todas as usinas sob escopo (M2M + usinas das máquinas)."""
+        if self.tipo_planta != TipoPlanta.USINA:
+            return []
+        lista = []
+        vistos = set()
+        if self.pk:
+            for u in self.usinas.all():
+                if u.id not in vistos:
+                    vistos.add(u.id)
+                    lista.append(u)
+        for m in self.maquinas_escopo:
+            if m.usina_id and m.usina_id not in vistos:
+                vistos.add(m.usina_id)
+                lista.append(m.usina)
+        return lista
+
+    @property
+    def tipos_servico_labels(self) -> list[str]:
+        mapa = dict(self.TIPO_SERVICO_CHOICES)
+        if self.tipos_servico:
+            return [mapa.get(cod, str(cod)) for cod in self.tipos_servico if cod]
+        if self.tipo_servico:
+            return [p.strip() for p in self.tipo_servico.split(",") if p.strip()]
+        return []
+
+    @property
+    def componentes_labels(self) -> list[str]:
+        mapa = dict(self.COMPONENTE_MAQUINA_CHOICES)
+        return [mapa.get(cod, str(cod)) for cod in (self.componentes or []) if cod]
+
+    @property
+    def potencia_total_kva(self):
+        valores = [m.potencia_kva for m in self.maquinas_escopo if m.potencia_kva is not None]
+        return sum(valores) if valores else None
+
     def __str__(self):
-        return self.numero
+        return f"{self.numero} - {self.nome}" if self.nome else self.numero
 
     class Meta:
         verbose_name = "Ordem de Serviço"
@@ -344,6 +539,15 @@ class DadosEstator(models.Model):
     entreferro_gerador = models.DecimalField("Entreferro do gerador", max_digits=12, decimal_places=2, null=True, blank=True)
 
     cor_estator = models.CharField("Cor do estator", max_length=50, blank=True)
+
+    numero_barras_fundo = models.PositiveIntegerField("Nº barras de fundo", null=True, blank=True)
+    numero_barras_topo = models.PositiveIntegerField("Nº barras de topo", null=True, blank=True)
+    condutores_barra_fundo = models.PositiveIntegerField("Nº condutores (barra fundo)", null=True, blank=True)
+    condutores_barra_topo = models.PositiveIntegerField("Nº condutores (barra topo)", null=True, blank=True)
+
+    @property
+    def eh_barra_roebel(self) -> bool:
+        return self.tipo_bobina == "barra_roebel"
 
     def __str__(self):
         return f"Dados do Estator da máquina {self.maquina}"
@@ -509,6 +713,20 @@ class DadosConstrutivosBobina(models.Model):
     montada_f = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     montada_f_sem_isolacao = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
 
+    # --- BARRA DE FUNDO (Roebel) ---
+    fundo_a = models.DecimalField("Fundo - Cabeceira superior A (mm)", max_digits=10, decimal_places=2, null=True, blank=True)
+    fundo_b = models.DecimalField("Fundo - Cabeceira inferior B (mm)", max_digits=10, decimal_places=2, null=True, blank=True)
+    fundo_c = models.DecimalField("Fundo - Ponta exposta inferior C (mm)", max_digits=10, decimal_places=2, null=True, blank=True)
+    fundo_d = models.DecimalField("Fundo - Ponta exposta superior D (mm)", max_digits=10, decimal_places=2, null=True, blank=True)
+    fundo_l = models.DecimalField("Fundo - Comprimento parte reta L (mm)", max_digits=10, decimal_places=2, null=True, blank=True)
+
+    # --- BARRA DE TOPO (Roebel) ---
+    topo_a = models.DecimalField("Topo - Cabeceira superior A (mm)", max_digits=10, decimal_places=2, null=True, blank=True)
+    topo_b = models.DecimalField("Topo - Cabeceira inferior B (mm)", max_digits=10, decimal_places=2, null=True, blank=True)
+    topo_c = models.DecimalField("Topo - Ponta exposta inferior C (mm)", max_digits=10, decimal_places=2, null=True, blank=True)
+    topo_d = models.DecimalField("Topo - Ponta exposta superior D (mm)", max_digits=10, decimal_places=2, null=True, blank=True)
+    topo_l = models.DecimalField("Topo - Comprimento parte reta L (mm)", max_digits=10, decimal_places=2, null=True, blank=True)
+
 
 class MateriaisBobinagemRoebel(models.Model):
     maquina = models.OneToOneField(
@@ -580,6 +798,68 @@ class MateriaisBobinagemRoebel(models.Model):
     aros_amarracao = models.ForeignKey(
         "materiais.Material", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
     )
+
+    condutor_topo = models.ForeignKey(
+        "materiais.Condutor",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name="Condutor - Barra de Topo (opcional, se diferente do Fundo)",
+    )
+    isolacao_antiaderente = models.ForeignKey(
+        "materiais.Isolacao",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name="Isolação / Manta Antiaderente (Armalon / PTFE)",
+    )
+    resina_impregnacao = models.ForeignKey(
+        "materiais.ResinaVerniz",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name="Resina de Impregnação (CY)",
+    )
+    resina_acabamento = models.ForeignKey(
+        "materiais.ResinaVerniz",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name="Resina / Tinta de Acabamento (F)",
+    )
+    massa_condutiva = models.ForeignKey(
+        "materiais.ResinaVerniz",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name="Massa Condutiva",
+    )
+    termorretratil = models.ForeignKey(
+        "materiais.Termorretratil",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name="Tubo Termorretrátil",
+    )
+    material_solda = models.ForeignKey(
+        "materiais.MaterialSolda",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name="Vareta de Solda / Brasagem",
+    )
+
+    sobreposicao_iso_principal = models.DecimalField("Sobreposição Isol. Principal (%)", max_digits=5, decimal_places=2, default=50)
+    sobreposicao_semicondutiva = models.DecimalField("Sobreposição Semicondutiva (%)", max_digits=5, decimal_places=2, default=50)
+    comprimento_semicondutiva_cabeceira_mm = models.DecimalField("Saída Ranhura Semicond. (mm)", max_digits=7, decimal_places=2, default=200)
+    sobreposicao_fibra_vidro = models.DecimalField("Sobreposição Fibra de Vidro (%)", max_digits=5, decimal_places=2, default=30)
 
     sobressalente_bobinas = models.DecimalField(max_digits=6, decimal_places=2, default=0)
     coeficiente_seguranca_bobinas = models.DecimalField(max_digits=6, decimal_places=2, default=1)

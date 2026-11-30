@@ -28,6 +28,19 @@
     </button>
     <button type="button" class="drawer-tab" data-tab="resultados" onclick="switchDrawerTab(this)">
         Resultados dos Cálculos
+        {% if calculos.tem_pendencias %}
+            <span style="background: #dc2626; color: #fff; font-size: 0.72rem; padding: 1px 6px; border-radius: 999px; margin-left: 4px;">
+                {{ calculos.pendencias|length }}
+            </span>
+        {% endif %}
+    </button>
+    <button type="button" class="drawer-tab" data-tab="valores" onclick="switchDrawerTab(this)">
+        Valores do Orçamento
+        {% if valores_orcamento.tem_sem_preco %}
+            <span style="background: #dc2626; color: #fff; font-size: 0.72rem; padding: 1px 6px; border-radius: 999px; margin-left: 4px;" title="Itens sem preço cadastrado">
+                {{ valores_orcamento.qtd_sem_preco }}
+            </span>
+        {% endif %}
     </button>
 </div>
 
@@ -36,7 +49,28 @@
     <div class="drawer-tab-panel active" id="tab-especificacoes">
         <div class="detail-section">
             <div class="detail-section-title">Dados Gerais</div>
-            <div class="info-grid-3">
+            <div class="info-grid-4">
+                <div class="info-item">
+                    <span class="info-label">Tipo de Planta</span>
+                    <span class="info-value">{{ orcamento.get_tipo_planta_display|default:"Usina de Geração" }}</span>
+                </div>
+                <div class="info-item">
+                    {% if orcamento.tipo_planta == "usina" %}
+                        <span class="info-label">Usina</span>
+                        <span class="info-value">{{ orcamento.usina.nome|default:"—" }}</span>
+                    {% else %}
+                        <span class="info-label">{% if orcamento.tipo_planta == "planta_fabril" %}Planta Fabril{% else %}Instalação{% endif %}</span>
+                        <span class="info-value">{{ orcamento.unidade_fabril|default:"—" }}</span>
+                    {% endif %}
+                </div>
+                <div class="info-item">
+                    <span class="info-label">TAG / Equipamento</span>
+                    <span class="info-value">{{ orcamento.tag_equipamento|default:"—" }}</span>
+                </div>
+                <div class="info-item">
+                    <span class="info-label">Tipo de Acionamento</span>
+                    <span class="info-value">{{ orcamento.get_tipo_acionamento_display|default:"—" }}</span>
+                </div>
                 <div class="info-item">
                     <span class="info-label">Tipo de Bobina</span>
                     <span class="info-value">{{ orcamento.get_tipo_bobina_display }}</span>
@@ -53,7 +87,7 @@
                     <span class="info-label">Validade</span>
                     <span class="info-value">{{ orcamento.data_validade|date:"d/m/Y" }}</span>
                 </div>
-                <div class="info-item" style="grid-column: span 2;">
+                <div class="info-item" style="grid-column: span 4;">
                     <span class="info-label">Observações</span>
                     <span class="info-value">{{ orcamento.observacoes|default:"Nenhuma observação registrada." }}</span>
                 </div>
@@ -64,23 +98,17 @@
         <div class="detail-section">
             <div class="detail-section-title">Barra de Fundo</div>
             <div class="info-grid-4">
-                <div class="info-item"><span class="info-label">A (Cab. Superior)</span><span class="info-value">{{ roebel.fundo_a|default:"—" }} mm</span></div>
-                <div class="info-item"><span class="info-label">B (Cab. Inferior)</span><span class="info-value">{{ roebel.fundo_b|default:"—" }} mm</span></div>
-                <div class="info-item"><span class="info-label">D (Ponta Sup.)</span><span class="info-value">{{ roebel.fundo_d|default:"—" }} mm</span></div>
-                <div class="info-item"><span class="info-label">C (Ponta Inf.)</span><span class="info-value">{{ roebel.fundo_c|default:"—" }} mm</span></div>
-                <div class="info-item"><span class="info-label">L (Parte Reta)</span><span class="info-value">{{ roebel.fundo_l|default:"—" }} mm</span></div>
+                <div class="info-item"><span class="info-label">A (Cab. Superior)</span><span class="info-value">{{ roebel.fundo_a|floatformat:2|default:"—" }} mm</span></div>
+                <div class="info-item"><span class="info-label">B (Cab. Inferior)</span><span class="info-value">{{ roebel.fundo_b|floatformat:2|default:"—" }} mm</span></div>
+                <div class="info-item"><span class="info-label">D (Ponta Sup.)</span><span class="info-value">{{ roebel.fundo_d|floatformat:2|default:"—" }} mm</span></div>
+                <div class="info-item"><span class="info-label">C (Ponta Inf.)</span><span class="info-value">{{ roebel.fundo_c|floatformat:2|default:"—" }} mm</span></div>
+                <div class="info-item"><span class="info-label">L (Parte Reta)</span><span class="info-value">{{ roebel.fundo_l|floatformat:2|default:"—" }} mm</span></div>
                 <div class="info-item"><span class="info-label">Nº Condutores</span><span class="info-value">{{ roebel.fundo_num_condutores|default:"—" }}</span></div>
                 <div class="info-item"><span class="info-label">Nº Espiras</span><span class="info-value">{{ roebel.fundo_num_espiras|default:"—" }}</span></div>
                 <div class="info-item"><span class="info-label">Cond. / Espira</span><span class="info-value">{{ roebel.fundo_condutores_por_espira|default:"—" }}</span></div>
                 <div class="info-item" style="grid-column: span 4;">
                     <span class="info-label">Condutor Selecionado</span>
-                    <span class="info-value">
-                        {% if roebel.fundo_condutor %}
-                            {% if roebel.fundo_condutor.codigo_material %}{{ roebel.fundo_condutor.codigo_material }} - {% endif %}{{ roebel.fundo_condutor }}
-                        {% else %}
-                            —
-                        {% endif %}
-                    </span>
+                    <span class="info-value">{{ roebel.fundo_condutor|default:"—" }}</span>
                 </div>
             </div>
         </div>
@@ -88,23 +116,17 @@
         <div class="detail-section">
             <div class="detail-section-title">Barra de Topo</div>
             <div class="info-grid-4">
-                <div class="info-item"><span class="info-label">A (Cab. Superior)</span><span class="info-value">{{ roebel.topo_a|default:"—" }} mm</span></div>
-                <div class="info-item"><span class="info-label">B (Cab. Inferior)</span><span class="info-value">{{ roebel.topo_b|default:"—" }} mm</span></div>
-                <div class="info-item"><span class="info-label">D (Ponta Sup.)</span><span class="info-value">{{ roebel.topo_d|default:"—" }} mm</span></div>
-                <div class="info-item"><span class="info-label">C (Ponta Inf.)</span><span class="info-value">{{ roebel.topo_c|default:"—" }} mm</span></div>
-                <div class="info-item"><span class="info-label">L (Parte Reta)</span><span class="info-value">{{ roebel.topo_l|default:"—" }} mm</span></div>
+                <div class="info-item"><span class="info-label">A (Cab. Superior)</span><span class="info-value">{{ roebel.topo_a|floatformat:2|default:"—" }} mm</span></div>
+                <div class="info-item"><span class="info-label">B (Cab. Inferior)</span><span class="info-value">{{ roebel.topo_b|floatformat:2|default:"—" }} mm</span></div>
+                <div class="info-item"><span class="info-label">D (Ponta Sup.)</span><span class="info-value">{{ roebel.topo_d|floatformat:2|default:"—" }} mm</span></div>
+                <div class="info-item"><span class="info-label">C (Ponta Inf.)</span><span class="info-value">{{ roebel.topo_c|floatformat:2|default:"—" }} mm</span></div>
+                <div class="info-item"><span class="info-label">L (Parte Reta)</span><span class="info-value">{{ roebel.topo_l|floatformat:2|default:"—" }} mm</span></div>
                 <div class="info-item"><span class="info-label">Nº Condutores</span><span class="info-value">{{ roebel.topo_num_condutores|default:"—" }}</span></div>
                 <div class="info-item"><span class="info-label">Nº Espiras</span><span class="info-value">{{ roebel.topo_num_espiras|default:"—" }}</span></div>
                 <div class="info-item"><span class="info-label">Cond. / Espira</span><span class="info-value">{{ roebel.topo_condutores_por_espira|default:"—" }}</span></div>
                 <div class="info-item" style="grid-column: span 4;">
                     <span class="info-label">Condutor Selecionado</span>
-                    <span class="info-value">
-                        {% if roebel.topo_condutor %}
-                            {% if roebel.topo_condutor.codigo_material %}{{ roebel.topo_condutor.codigo_material }} - {% endif %}{{ roebel.topo_condutor }}
-                        {% else %}
-                            —
-                        {% endif %}
-                    </span>
+                    <span class="info-value">{{ roebel.topo_condutor|default:"—" }}</span>
                 </div>
             </div>
         </div>
@@ -112,17 +134,17 @@
         <div class="detail-section">
             <div class="detail-section-title">Dados da Ranhura</div>
             <div class="info-grid-4">
-                <div class="info-item"><span class="info-label">A (Altura total)</span><span class="info-value">{{ roebel.ranhura_a|default:"—" }} mm</span></div>
-                <div class="info-item"><span class="info-label">B (Largura)</span><span class="info-value">{{ roebel.ranhura_b|default:"—" }} mm</span></div>
-                <div class="info-item"><span class="info-label">C (Altura útil)</span><span class="info-value">{{ roebel.ranhura_c|default:"—" }} mm</span></div>
-                <div class="info-item"><span class="info-label">D (Altura abertura)</span><span class="info-value">{{ roebel.ranhura_d|default:"—" }} mm</span></div>
+                <div class="info-item"><span class="info-label">A (Altura total)</span><span class="info-value">{{ roebel.ranhura_a|floatformat:2|default:"—" }} mm</span></div>
+                <div class="info-item"><span class="info-label">B (Largura)</span><span class="info-value">{{ roebel.ranhura_b|floatformat:2|default:"—" }} mm</span></div>
+                <div class="info-item"><span class="info-label">C (Altura útil)</span><span class="info-value">{{ roebel.ranhura_c|floatformat:2|default:"—" }} mm</span></div>
+                <div class="info-item"><span class="info-label">D (Altura abertura)</span><span class="info-value">{{ roebel.ranhura_d|floatformat:2|default:"—" }} mm</span></div>
                 <div class="info-item" style="grid-column: span 4;">
                     {% if roebel.tipo_parametro_ranhura == "folga" %}
                         <span class="info-label">Folga na Ranhura</span>
-                        <span class="info-value">{{ roebel.folga_ranhura|default:"—" }} mm</span>
+                        <span class="info-value">{{ roebel.folga_ranhura|floatformat:2|default:"—" }} mm</span>
                     {% else %}
                         <span class="info-label">Espessura da Isolação</span>
-                        <span class="info-value">{{ roebel.espessura_isolacao|default:"—" }} mm</span>
+                        <span class="info-value">{{ roebel.espessura_isolacao|floatformat:2|default:"—" }} mm</span>
                     {% endif %}
                 </div>
             </div>
@@ -135,18 +157,22 @@
         {% if materiais %}
         <div class="detail-section">
             <div class="detail-section-title">Isolamento</div>
-            <div class="info-grid-3">
+            <div class="info-grid-2" style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
                 <div class="info-item"><span class="info-label">Isolação Panqueca</span><span class="info-value">{{ materiais.isolacao_panqueca|default:"—" }}</span></div>
-                <div class="info-item"><span class="info-label">Isolação Condutores</span><span class="info-value">{{ materiais.isolacao_condutores|default:"—" }}</span></div>
+                <div class="info-item"><span class="info-label">Isolação Condutores (Transposição)</span><span class="info-value">{{ materiais.isolacao_condutores|default:"—" }}</span></div>
                 <div class="info-item"><span class="info-label">Isolação Principal</span><span class="info-value">{{ materiais.isolacao_principal|default:"—" }}</span></div>
+                <div class="info-item"><span class="info-label">Isolação / Manta Antiaderente</span><span class="info-value">{{ materiais.isolacao_antiaderente|default:"—" }}</span></div>
             </div>
         </div>
 
         <div class="detail-section">
-            <div class="detail-section-title">Consolidação e Sistemas Condutivo / Semicondutivo</div>
+            <div class="detail-section-title">Consolidação, Resinas, Massas e Sistemas Condutivo / Semicondutivo</div>
             <div class="info-grid-2" style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
                 <div class="info-item"><span class="info-label">Consolidação Condutores</span><span class="info-value">{{ materiais.consolidacao_condutores|default:"—" }}</span></div>
-                <div class="info-item"><span class="info-label">Massa de Enchimento</span><span class="info-value">{{ materiais.massa_enchimento|default:"—" }}</span></div>
+                <div class="info-item"><span class="info-label">Resina de Impregnação</span><span class="info-value">{{ materiais.resina_impregnacao|default:"—" }}</span></div>
+                <div class="info-item"><span class="info-label">Resina / Tinta de Acabamento</span><span class="info-value">{{ materiais.resina_acabamento|default:"—" }}</span></div>
+                <div class="info-item"><span class="info-label">Massa de Enchimento (Isolante)</span><span class="info-value">{{ materiais.massa_enchimento|default:"—" }}</span></div>
+                <div class="info-item"><span class="info-label">Massa Condutiva</span><span class="info-value">{{ materiais.massa_condutiva|default:"—" }}</span></div>
                 <div class="info-item"><span class="info-label">Verniz Condutivo</span><span class="info-value">{{ materiais.verniz_condutivo|default:"—" }}</span></div>
                 <div class="info-item"><span class="info-label">Fita Condutiva</span><span class="info-value">{{ materiais.fita_condutiva|default:"—" }}</span></div>
                 <div class="info-item"><span class="info-label">Verniz Semicondutivo</span><span class="info-value">{{ materiais.verniz_semicondutivo|default:"—" }}</span></div>
@@ -155,11 +181,13 @@
         </div>
 
         <div class="detail-section">
-            <div class="detail-section-title">Acabamento, Amarração e Componentes</div>
+            <div class="detail-section-title">Acabamento, Solda, Amarração e Componentes</div>
             <div class="info-grid-2" style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
                 <div class="info-item"><span class="info-label">Fita de Sacrifício</span><span class="info-value">{{ materiais.fita_sacrificio|default:"—" }}</span></div>
-                <div class="info-item"><span class="info-label">Cadarço Fibra de Vidro</span><span class="info-value">{{ materiais.cadarco_fibra_vidro|default:"—" }}</span></div>
+                <div class="info-item"><span class="info-label">Cadarço / Fita Fibra de Vidro</span><span class="info-value">{{ materiais.cadarco_fibra_vidro|default:"—" }}</span></div>
                 <div class="info-item"><span class="info-label">Fita de Acabamento</span><span class="info-value">{{ materiais.fita_acabamento|default:"—" }}</span></div>
+                <div class="info-item"><span class="info-label">Tubo Termorretrátil</span><span class="info-value">{{ materiais.termorretratil|default:"—" }}</span></div>
+                <div class="info-item"><span class="info-label">Vareta de Solda / Brasagem</span><span class="info-value">{{ materiais.material_solda|default:"—" }}</span></div>
                 <div class="info-item"><span class="info-label">Pavio Central</span><span class="info-value">{{ materiais.pavio_central|default:"—" }}</span></div>
                 <div class="info-item"><span class="info-label">Aros de Amarração</span><span class="info-value">{{ materiais.aros_amarracao|default:"—" }}</span></div>
                 <div class="info-item"><span class="info-label">Calços Radiais</span><span class="info-value">{{ materiais.calcos_radiais|default:"—" }}</span></div>
@@ -169,8 +197,11 @@
                 <div class="info-item"><span class="info-label">Cunhagem</span><span class="info-value">{{ materiais.cunhagem|default:"—" }}</span></div>
                 <div class="info-item"><span class="info-label">Sensor</span><span class="info-value">{{ materiais.sensor|default:"—" }}</span></div>
                 <div class="info-item">
-                    <span class="info-label">Parâmetros</span>
-                    <span class="info-value">Sobressalente: {{ materiais.sobressalente_bobinas }} | Coef. Seg.: {{ materiais.coeficiente_seguranca_bobinas }}</span>
+                    <span class="info-label">Sobreposições e Parâmetros</span>
+                    <span class="info-value" style="font-size: 0.82rem;">
+                        Princ: {{ materiais.sobreposicao_iso_principal|floatformat:2 }}% | Semi: {{ materiais.sobreposicao_semicondutiva|floatformat:2 }}% ({{ materiais.comprimento_semicondutiva_cabeceira_mm|floatformat:2 }} mm) | Vidro: {{ materiais.sobreposicao_fibra_vidro|floatformat:2 }}%<br>
+                        Sobressalente: {{ materiais.sobressalente_bobinas|floatformat:2 }} | Coef. Seg.: {{ materiais.coeficiente_seguranca_bobinas|floatformat:2 }}
+                    </span>
                 </div>
             </div>
         </div>
@@ -183,47 +214,532 @@
 
     <!-- ==================== ABA 3: RESULTADOS DOS CÁLCULOS (SUB-ABAS) ==================== -->
     <div class="drawer-tab-panel" id="tab-resultados">
-        <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; padding-bottom: 12px; border-bottom: 1px solid var(--border);">
-            <button type="button" class="btn btn-primary btn-sm subtab-btn" data-subtab="res-resumo" onclick="switchResultSubtab(this)">
-                Resumo Geral e Custos
-            </button>
-            <button type="button" class="btn btn-outline btn-sm subtab-btn" data-subtab="res-fundo" onclick="switchResultSubtab(this)">
-                Cálculos — Barra de Fundo
-            </button>
-            <button type="button" class="btn btn-outline btn-sm subtab-btn" data-subtab="res-topo" onclick="switchResultSubtab(this)">
-                Cálculos — Barra de Topo
-            </button>
-            <button type="button" class="btn btn-outline btn-sm subtab-btn" data-subtab="res-materiais" onclick="switchResultSubtab(this)">
-                Lista Consolidada de Materiais
-            </button>
-        </div>
-
-        <div class="result-subpanel" id="subtab-res-resumo">
+        {% if not calculos %}
             <div style="padding: 32px; text-align: center; background: #f8fafc; border: 1px dashed var(--border); border-radius: 12px; color: var(--muted);">
-                <p style="font-weight: 600; color: var(--text); margin-bottom: 4px;">Resumo Geral e Custos Totais</p>
-                <p style="font-size: 0.85rem;">Área reservada para totalizadores de peso de cobre, isolação e custo total.</p>
+                Cálculos não disponíveis para este orçamento.
             </div>
-        </div>
+        {% elif calculos.status != "ok" %}
+            <div style="padding: 24px; text-align: center; background: #f8fafc; border: 1px dashed var(--border); border-radius: 12px; color: var(--muted);">
+                <p style="font-weight: 600; color: var(--text);">{{ calculos.mensagem }}</p>
+            </div>
+        {% else %}
+            <!-- Alerta de Pendências Recolhível (<details>) -->
+            {% if calculos.tem_pendencias %}
+            <details style="background: #fef2f2; border: 1px solid #fecaca; border-radius: 10px; margin-bottom: 16px; overflow: hidden;">
+                <summary style="padding: 11px 14px; cursor: pointer; font-weight: 700; color: #991b1b; font-size: 0.85rem; display: flex; align-items: center; justify-content: space-between; list-style: none;">
+                    <span>
+                        ⚠️ {{ calculos.pendencias|length }} pendência(s) nos dados ou cadastro de materiais
+                    </span>
+                    <span style="font-size: 0.76rem; font-weight: 600; background: #fee2e2; padding: 2px 8px; border-radius: 6px;">
+                        Clique para expandir / recolher
+                    </span>
+                </summary>
+                <div style="padding: 10px 16px 14px 16px; border-top: 1px solid #fecaca;">
+                    <ul style="margin-left: 16px; font-size: 0.82rem; color: #7f1d1d;">
+                        {% for p in calculos.pendencias %}
+                            <li style="margin-bottom: 4px;">
+                                <strong>[{{ p.lado }} — {{ p.item }}]:</strong> {{ p.motivo }}
+                            </li>
+                        {% endfor %}
+                    </ul>
+                </div>
+            </details>
+            {% endif %}
 
-        <div class="result-subpanel" id="subtab-res-fundo" style="display: none;">
-            <div style="padding: 32px; text-align: center; background: #f8fafc; border: 1px dashed var(--border); border-radius: 12px; color: var(--muted);">
-                <p style="font-weight: 600; color: var(--text); margin-bottom: 4px;">Resultados Geométricos e Quantitativos — Barra de Fundo</p>
-                <p style="font-size: 0.85rem;">Área reservada para perímetro desenvolvido, área de seção e consumo unitário da barra de fundo.</p>
+            <!-- Sub-abas de Resultados -->
+            <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; padding-bottom: 12px; border-bottom: 1px solid var(--border);">
+                <button type="button" class="btn btn-primary btn-sm subtab-btn" data-subtab="res-resumo" onclick="switchResultSubtab(this)">
+                    Consolidado Completo da Máquina
+                </button>
+                <button type="button" class="btn btn-outline btn-sm subtab-btn" data-subtab="res-fundo" onclick="switchResultSubtab(this)">
+                    Cálculos — Barra de Fundo
+                </button>
+                <button type="button" class="btn btn-outline btn-sm subtab-btn" data-subtab="res-topo" onclick="switchResultSubtab(this)">
+                    Cálculos — Barra de Topo
+                </button>
             </div>
-        </div>
 
-        <div class="result-subpanel" id="subtab-res-topo" style="display: none;">
-            <div style="padding: 32px; text-align: center; background: #f8fafc; border: 1px dashed var(--border); border-radius: 12px; color: var(--muted);">
-                <p style="font-weight: 600; color: var(--text); margin-bottom: 4px;">Resultados Geométricos e Quantitativos — Barra de Topo</p>
-                <p style="font-size: 0.85rem;">Área reservada para perímetro desenvolvido, área de seção e consumo unitário da barra de topo.</p>
-            </div>
-        </div>
+            <!-- SUB-ABA 1: CONSOLIDADO COMPLETO DA MÁQUINA (TODOS OS MATERIAIS) -->
+            <div class="result-subpanel" id="subtab-res-resumo">
+                {% with base=calculos.fundo|default:calculos.topo cons=calculos.consolidado %}
+                    {% if base %}
+                    <div class="detail-section">
+                        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px;">
+                            <div class="detail-section-title" style="margin: 0; border: none; padding: 0;">
+                                Lista Consolidada de Materiais — {{ calculos.quantidade_barras_considerada }} Barras
+                            </div>
+                            <span style="font-size: 0.78rem; background: #eff6ff; color: #1d4ed8; font-weight: 700; padding: 3px 10px; border-radius: 999px;">
+                                Coef. Segurança: {{ materiais.coeficiente_seguranca_bobinas|floatformat:2 }}×
+                            </span>
+                        </div>
 
-        <div class="result-subpanel" id="subtab-res-materiais" style="display: none;">
-            <div style="padding: 32px; text-align: center; background: #f8fafc; border: 1px dashed var(--border); border-radius: 12px; color: var(--muted);">
-                <p style="font-weight: 600; color: var(--text); margin-bottom: 4px;">Lista Consolidada de Materiais (BOM)</p>
-                <p style="font-size: 0.85rem;">Área reservada para tabela de quantidade, unidade, preço unitário e subtotal por material.</p>
+                        <div style="overflow-x: auto; border: 1px solid var(--border); border-radius: 10px;">
+                            <table style="width: 100%; border-collapse: collapse; font-size: 0.83rem;">
+                                <thead>
+                                    <tr style="background: #f8fafc; border-bottom: 1px solid var(--border); text-align: left;">
+                                        <th style="padding: 10px 12px;">Material / Categoria</th>
+                                        <th style="padding: 10px 12px;">Especificação / Regra</th>
+                                        <th style="padding: 10px 12px; text-align: right;">Qtd. Calculada</th>
+                                        <th style="padding: 10px 12px; text-align: right; background: #eff6ff; color: #1e40af;">
+                                            Qtd. Recomendada (c/ Seg.)
+                                        </th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <!-- 1. Cobre -->
+                                    <tr style="border-bottom: 1px solid #f1f5f9;">
+                                        <td style="padding: 10px 12px;"><strong>Cobre (Condutores)</strong></td>
+                                        {% if base.resultado_cobre.calculavel %}
+                                            <td style="padding: 10px 12px; color: var(--muted);">Seção total: {{ base.area_total_cobre_barra_mm2|floatformat:2 }} mm²/barra</td>
+                                            <td style="padding: 10px 12px; text-align: right;">{{ cons.peso_cobre_total_kg|floatformat:2 }} kg</td>
+                                            <td style="padding: 10px 12px; text-align: right; background: #f8faff; color: #1d4ed8;">
+                                                <strong>{{ cons.peso_cobre_total_margem_kg|floatformat:2 }} kg</strong>
+                                            </td>
+                                        {% else %}
+                                            <td colspan="3" style="padding: 10px 12px; color: #b91c1c;">{{ base.resultado_cobre.motivo_indisponivel }}</td>
+                                        {% endif %}
+                                    </tr>
+
+                                    <!-- 2. Isolação Principal (Prepreg) -->
+                                    <tr style="border-bottom: 1px solid #f1f5f9;">
+                                        <td style="padding: 10px 12px;"><strong>Isolação Principal (Prepreg)</strong></td>
+                                        {% if base.resultado_iso_principal.calculavel %}
+                                            <td style="padding: 10px 12px; color: var(--muted);">{{ base.resultado_iso_principal.camadas }} cam. • Sobrep. {{ base.resultado_iso_principal.sobreposicao_pct|floatformat:2 }}%</td>
+                                            <td style="padding: 10px 12px; text-align: right;">{{ cons.iso_principal_metros_total|floatformat:2 }} m</td>
+                                            <td style="padding: 10px 12px; text-align: right; background: #f8faff; color: #1d4ed8;">
+                                                <strong>{{ cons.iso_principal_metros_margem|floatformat:2 }} m</strong>
+                                                {% if cons.iso_principal_rolos_total > 0 %}
+                                                    <div style="font-size: 0.75rem; color: #475569;">({{ cons.iso_principal_rolos_total }} rolos)</div>
+                                                {% endif %}
+                                            </td>
+                                        {% else %}
+                                            <td colspan="3" style="padding: 10px 12px; color: #b91c1c;">{{ base.resultado_iso_principal.motivo_indisponivel }}</td>
+                                        {% endif %}
+                                    </tr>
+
+                                    <!-- 3. Fita Semicondutiva -->
+                                    <tr style="border-bottom: 1px solid #f1f5f9;">
+                                        <td style="padding: 10px 12px;"><strong>Fita Semicondutiva</strong></td>
+                                        {% if base.resultado_fita_semicondutiva.calculavel %}
+                                            <td style="padding: 10px 12px; color: var(--muted);">Sobrep. {{ base.resultado_fita_semicondutiva.sobreposicao_pct|floatformat:2 }}%</td>
+                                            <td style="padding: 10px 12px; text-align: right;">{{ cons.semicondutiva_metros_total|floatformat:2 }} m</td>
+                                            <td style="padding: 10px 12px; text-align: right; background: #f8faff; color: #1d4ed8;">
+                                                <strong>{{ cons.semicondutiva_metros_margem|default:cons.semicondutiva_metros_total|floatformat:2 }} m</strong>
+                                                {% if cons.semicondutiva_rolos_total > 0 %}
+                                                    <div style="font-size: 0.75rem; color: #475569;">({{ cons.semicondutiva_rolos_total }} rolos)</div>
+                                                {% endif %}
+                                            </td>
+                                        {% else %}
+                                            <td colspan="3" style="padding: 10px 12px; color: #b91c1c;">{{ base.resultado_fita_semicondutiva.motivo_indisponivel }}</td>
+                                        {% endif %}
+                                    </tr>
+
+                                    <!-- 4. Fita / Cadarço Fibra de Vidro -->
+                                    <tr style="border-bottom: 1px solid #f1f5f9;">
+                                        <td style="padding: 10px 12px;"><strong>Fita / Cadarço Fibra de Vidro</strong></td>
+                                        {% if base.resultado_fita_fibra_vidro.calculavel %}
+                                            <td style="padding: 10px 12px; color: var(--muted);">Cabeceiras • Sobrep. {{ base.resultado_fita_fibra_vidro.sobreposicao_pct|floatformat:2 }}%</td>
+                                            <td style="padding: 10px 12px; text-align: right;">{{ cons.fibra_vidro_metros_total|floatformat:2 }} m</td>
+                                            <td style="padding: 10px 12px; text-align: right; background: #f8faff; color: #1d4ed8;">
+                                                <strong>{{ cons.fibra_vidro_metros_margem|default:cons.fibra_vidro_metros_total|floatformat:2 }} m</strong>
+                                                {% if cons.fibra_vidro_rolos_total > 0 %}
+                                                    <div style="font-size: 0.75rem; color: #475569;">({{ cons.fibra_vidro_rolos_total }} rolos)</div>
+                                                {% endif %}
+                                            </td>
+                                        {% else %}
+                                            <td colspan="3" style="padding: 10px 12px; color: #b91c1c;">{{ base.resultado_fita_fibra_vidro.motivo_indisponivel }}</td>
+                                        {% endif %}
+                                    </tr>
+
+                                    <!-- 5. Isolação Antiaderente (Armalon) -->
+                                    <tr style="border-bottom: 1px solid #f1f5f9;">
+                                        <td style="padding: 10px 12px;"><strong>Isolação Antiaderente (Armalon)</strong></td>
+                                        {% if base.resultado_armalon.calculavel %}
+                                            <td style="padding: 10px 12px; color: var(--muted);">{{ base.resultado_armalon.n_faixas_barra }} faixa(s) de rolo / barra</td>
+                                            <td style="padding: 10px 12px; text-align: right;">{{ cons.armalon_metros_total|floatformat:2 }} m</td>
+                                            <td style="padding: 10px 12px; text-align: right; background: #f8faff; color: #1d4ed8;">
+                                                <strong>{{ cons.armalon_metros_margem|floatformat:2 }} m</strong>
+                                            </td>
+                                        {% else %}
+                                            <td colspan="3" style="padding: 10px 12px; color: #b91c1c;">{{ base.resultado_armalon.motivo_indisponivel }}</td>
+                                        {% endif %}
+                                    </tr>
+
+                                    <!-- 6. Tubo Termorretrátil -->
+                                    <tr style="border-bottom: 1px solid #f1f5f9;">
+                                        <td style="padding: 10px 12px;"><strong>Tubo Termorretrátil</strong></td>
+                                        {% if base.resultado_termoretratil.calculavel %}
+                                            <td style="padding: 10px 12px; color: var(--muted);">25,00 m / barra</td>
+                                            <td style="padding: 10px 12px; text-align: right;">{{ cons.termoretratil_metros_total|floatformat:2 }} m</td>
+                                            <td style="padding: 10px 12px; text-align: right; background: #f8faff; color: #1d4ed8;">
+                                                <strong>{{ cons.termoretratil_metros_margem|floatformat:2 }} m</strong>
+                                            </td>
+                                        {% else %}
+                                            <td colspan="3" style="padding: 10px 12px; color: #b91c1c;">{{ base.resultado_termoretratil.motivo_indisponivel }}</td>
+                                        {% endif %}
+                                    </tr>
+
+                                    <!-- 7. Verniz Condutivo -->
+                                    <tr style="border-bottom: 1px solid #f1f5f9;">
+                                        <td style="padding: 10px 12px;"><strong>Verniz Condutivo</strong></td>
+                                        {% if base.resultado_verniz_condutivo.calculavel %}
+                                            <td style="padding: 10px 12px; color: var(--muted);">{{ base.resultado_verniz_condutivo.gramas_barra|floatformat:2 }} g / barra</td>
+                                            <td style="padding: 10px 12px; text-align: right;">{{ cons.verniz_condutivo_kg_total|floatformat:2 }} kg</td>
+                                            <td style="padding: 10px 12px; text-align: right; background: #f8faff; color: #1d4ed8;">
+                                                <strong>{{ cons.verniz_condutivo_kg_margem|floatformat:2 }} kg</strong>
+                                            </td>
+                                        {% else %}
+                                            <td colspan="3" style="padding: 10px 12px; color: #b91c1c;">{{ base.resultado_verniz_condutivo.motivo_indisponivel }}</td>
+                                        {% endif %}
+                                    </tr>
+
+                                    <!-- 8. Consolidação Condutores (Iso 3004 A/B) -->
+                                    <tr style="border-bottom: 1px solid #f1f5f9;">
+                                        <td style="padding: 10px 12px;">
+                                            <strong>Consolidação Condutores (Iso 3004 A/B)</strong>
+                                            {% if base.resultado_iso_3004.calculavel and cons.iso_3004_componentes %}
+                                                <div style="margin-top: 5px; padding-left: 8px; border-left: 2px solid #93c5fd; font-size: 0.76rem; color: #334155;">
+                                                    {% for comp in cons.iso_3004_componentes %}
+                                                        <div>• {{ comp.papel }}: Calc. {{ comp.kg_total|floatformat:2 }} kg → <strong>Rec. {{ comp.kg_total_margem|floatformat:2 }} kg</strong></div>
+                                                    {% endfor %}
+                                                </div>
+                                            {% endif %}
+                                        </td>
+                                        {% if base.resultado_iso_3004.calculavel %}
+                                            <td style="padding: 10px 12px; color: var(--muted);">30,00 g/barra • Emb. {{ base.resultado_iso_3004.embalagem_kg|floatformat:2 }} kg</td>
+                                            <td style="padding: 10px 12px; text-align: right;">
+                                                {{ cons.iso_3004_kg_total|floatformat:2 }} kg
+                                                {% if cons.iso_3004_embalagens_total > 0 %}<div style="font-size: 0.75rem; color: var(--muted);">({{ cons.iso_3004_embalagens_total }} emb.)</div>{% endif %}
+                                            </td>
+                                            <td style="padding: 10px 12px; text-align: right; background: #f8faff; color: #1d4ed8;">
+                                                <strong>{{ cons.iso_3004_kg_margem|floatformat:2 }} kg</strong>
+                                                {% if cons.iso_3004_embalagens_margem > 0 %}<div style="font-size: 0.75rem; color: #475569;">({{ cons.iso_3004_embalagens_margem }} emb.)</div>{% endif %}
+                                            </td>
+                                        {% else %}
+                                            <td colspan="3" style="padding: 10px 12px; color: #b91c1c;">{{ base.resultado_iso_3004.motivo_indisponivel }}</td>
+                                        {% endif %}
+                                    </tr>
+
+                                    <!-- 9. Resina de Impregnação (CY) -->
+                                    <tr style="border-bottom: 1px solid #f1f5f9;">
+                                        <td style="padding: 10px 12px;">
+                                            <strong>Resina de Impregnação (CY)</strong>
+                                            {% if base.resultado_resina_cy.calculavel and cons.resina_cy_componentes %}
+                                                <div style="margin-top: 5px; padding-left: 8px; border-left: 2px solid #93c5fd; font-size: 0.76rem; color: #334155;">
+                                                    {% for comp in cons.resina_cy_componentes %}
+                                                        <div>• {{ comp.papel }}: Calc. {{ comp.kg_total|floatformat:2 }} kg → <strong>Rec. {{ comp.kg_total_margem|floatformat:2 }} kg</strong></div>
+                                                    {% endfor %}
+                                                </div>
+                                            {% endif %}
+                                        </td>
+                                        {% if base.resultado_resina_cy.calculavel %}
+                                            <td style="padding: 10px 12px; color: var(--muted);">40,00 g / barra</td>
+                                            <td style="padding: 10px 12px; text-align: right;">{{ cons.resina_cy_kg_total|floatformat:2 }} kg</td>
+                                            <td style="padding: 10px 12px; text-align: right; background: #f8faff; color: #1d4ed8;">
+                                                <strong>{{ cons.resina_cy_kg_margem|floatformat:2 }} kg</strong>
+                                            </td>
+                                        {% else %}
+                                            <td colspan="3" style="padding: 10px 12px; color: #b91c1c;">{{ base.resultado_resina_cy.motivo_indisponivel }}</td>
+                                        {% endif %}
+                                    </tr>
+
+                                    <!-- 10. Resina / Tinta de Acabamento (F) -->
+                                    <tr style="border-bottom: 1px solid #f1f5f9;">
+                                        <td style="padding: 10px 12px;">
+                                            <strong>Resina / Tinta de Acabamento (F)</strong>
+                                            {% if base.resultado_resina_f.calculavel and cons.resina_f_componentes %}
+                                                <div style="margin-top: 5px; padding-left: 8px; border-left: 2px solid #93c5fd; font-size: 0.76rem; color: #334155;">
+                                                    {% for comp in cons.resina_f_componentes %}
+                                                        <div>• {{ comp.papel }}: Calc. {{ comp.kg_total|floatformat:2 }} kg → <strong>Rec. {{ comp.kg_total_margem|floatformat:2 }} kg</strong></div>
+                                                    {% endfor %}
+                                                </div>
+                                            {% endif %}
+                                        </td>
+                                        {% if base.resultado_resina_f.calculavel %}
+                                            <td style="padding: 10px 12px; color: var(--muted);">70,00 g / barra</td>
+                                            <td style="padding: 10px 12px; text-align: right;">{{ cons.resina_f_kg_total|floatformat:2 }} kg</td>
+                                            <td style="padding: 10px 12px; text-align: right; background: #f8faff; color: #1d4ed8;">
+                                                <strong>{{ cons.resina_f_kg_margem|floatformat:2 }} kg</strong>
+                                            </td>
+                                        {% else %}
+                                            <td colspan="3" style="padding: 10px 12px; color: #b91c1c;">{{ base.resultado_resina_f.motivo_indisponivel }}</td>
+                                        {% endif %}
+                                    </tr>
+
+                                    <!-- 11. Massa Condutiva -->
+                                    <tr style="border-bottom: 1px solid #f1f5f9;">
+                                        <td style="padding: 10px 12px;">
+                                            <strong>Massa Condutiva</strong>
+                                            {% if base.resultado_massa_condutiva.calculavel and cons.massa_condutiva_componentes %}
+                                                <div style="margin-top: 5px; padding-left: 8px; border-left: 2px solid #93c5fd; font-size: 0.76rem; color: #334155;">
+                                                    {% for comp in cons.massa_condutiva_componentes %}
+                                                        <div>• {{ comp.papel }}: Calc. {{ comp.kg_total|floatformat:2 }} kg → <strong>Rec. {{ comp.kg_total_margem|floatformat:2 }} kg</strong></div>
+                                                    {% endfor %}
+                                                </div>
+                                            {% endif %}
+                                        </td>
+                                        {% if base.resultado_massa_condutiva.calculavel %}
+                                            <td style="padding: 10px 12px; color: var(--muted);">1,00 kg A + 0,40 kg B / 10 barras</td>
+                                            <td style="padding: 10px 12px; text-align: right;">{{ cons.massa_condutiva_total_kg|floatformat:2 }} kg</td>
+                                            <td style="padding: 10px 12px; text-align: right; background: #f8faff; color: #1d4ed8;">
+                                                <strong>{{ cons.massa_condutiva_total_margem|floatformat:2 }} kg</strong>
+                                            </td>
+                                        {% else %}
+                                            <td colspan="3" style="padding: 10px 12px; color: #b91c1c;">{{ base.resultado_massa_condutiva.motivo_indisponivel }}</td>
+                                        {% endif %}
+                                    </tr>
+
+                                    <!-- 12. Vareta de Solda / Brasagem -->
+                                    <tr>
+                                        <td style="padding: 10px 12px;"><strong>Vareta de Solda / Brasagem</strong></td>
+                                        {% if base.resultado_silfoscoper.calculavel %}
+                                            <td style="padding: 10px 12px; color: var(--muted);">10 varetas/barra — 5/terminal (19,00 g/un.)</td>
+                                            <td style="padding: 10px 12px; text-align: right;">
+                                                {{ cons.silfoscoper_varetas_total }} un.
+                                                <div style="font-size: 0.75rem; color: var(--muted);">({{ cons.silfoscoper_kg_total|floatformat:2 }} kg)</div>
+                                            </td>
+                                            <td style="padding: 10px 12px; text-align: right; background: #f8faff; color: #1d4ed8;">
+                                                <strong>{{ cons.silfoscoper_varetas_margem }} un.</strong>
+                                                <div style="font-size: 0.75rem; color: #475569;">({{ cons.silfoscoper_kg_margem|floatformat:2 }} kg)</div>
+                                            </td>
+                                        {% else %}
+                                            <td colspan="3" style="padding: 10px 12px; color: #b91c1c;">{{ base.resultado_silfoscoper.motivo_indisponivel }}</td>
+                                        {% endif %}
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                    {% endif %}
+                {% endwith %}
             </div>
-        </div>
+
+            <!-- SUB-ABA 2: CÁLCULOS — BARRA DE FUNDO -->
+            <div class="result-subpanel" id="subtab-res-fundo" style="display: none;">
+                {% with res=calculos.fundo %}
+                    {% if res %}
+                        <div class="detail-section">
+                            <div class="detail-section-title">Geometria — Barra de Fundo ({{ res.n_barras }} barras)</div>
+                            {% if res.geometria_valida %}
+                                <div class="info-grid-3">
+                                    <div class="info-item">
+                                        <span class="info-label">Comp. Isolado (L+A+B) / Total Cobre</span>
+                                        <span class="info-value">{{ res.comprimento_isolado_mm|floatformat:2 }} mm / {{ res.comprimento_total_cobre_mm|floatformat:2 }} mm</span>
+                                    </div>
+                                    <div class="info-item">
+                                        <span class="info-label">Parede de Isolação</span>
+                                        <span class="info-value">{{ res.parede_isolacao_mm|floatformat:2 }} mm</span>
+                                    </div>
+                                    <div class="info-item">
+                                        <span class="info-label">Perímetro Ext. (Cabeceira / Parte Reta)</span>
+                                        <span class="info-value">{{ res.perimetro_ext_cabeceira_mm|floatformat:2 }} mm / {{ res.perimetro_ext_reta_mm|floatformat:2 }} mm</span>
+                                    </div>
+                                </div>
+                            {% else %}
+                                <p style="color: #b91c1c; font-size: 0.85rem;">{{ res.motivo_geometria_invalida }}</p>
+                            {% endif %}
+                        </div>
+
+                        <div class="detail-section">
+                            <div class="detail-section-title">Quantitativos — Barra de Fundo</div>
+                            <div style="overflow-x: auto; border: 1px solid var(--border); border-radius: 10px;">
+                                <table style="width: 100%; border-collapse: collapse; font-size: 0.83rem;">
+                                    <thead>
+                                        <tr style="background: #f8fafc; border-bottom: 1px solid var(--border); text-align: left;">
+                                            <th style="padding: 9px 10px;">Item</th>
+                                            <th style="padding: 9px 10px; text-align: right;">Por Barra</th>
+                                            <th style="padding: 9px 10px; text-align: right;">Qtd. Calculada</th>
+                                            <th style="padding: 9px 10px; text-align: right; background: #eff6ff; color: #1e40af;">Qtd. Recomendada</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr style="border-bottom: 1px solid #f1f5f9;">
+                                            <td style="padding: 9px 10px;"><strong>Cobre</strong></td>
+                                            {% if res.resultado_cobre.calculavel %}
+                                                <td style="padding: 9px 10px; text-align: right;">{{ res.peso_cobre_barra_kg|floatformat:2 }} kg</td>
+                                                <td style="padding: 9px 10px; text-align: right;">{{ res.peso_cobre_total_kg|floatformat:2 }} kg</td>
+                                                <td style="padding: 9px 10px; text-align: right; background: #f8faff; color: #1d4ed8;"><strong>{{ res.peso_cobre_total_margem_kg|floatformat:2 }} kg</strong></td>
+                                            {% else %}
+                                                <td colspan="3" style="padding: 9px 10px; color: #b91c1c;">{{ res.resultado_cobre.motivo_indisponivel }}</td>
+                                            {% endif %}
+                                        </tr>
+                                        <tr style="border-bottom: 1px solid #f1f5f9;">
+                                            <td style="padding: 9px 10px;"><strong>Isolação Principal (Prepreg)</strong></td>
+                                            {% if res.resultado_iso_principal.calculavel %}
+                                                <td style="padding: 9px 10px; text-align: right;">{{ res.resultado_iso_principal.metros_barra|floatformat:2 }} m</td>
+                                                <td style="padding: 9px 10px; text-align: right;">{{ res.resultado_iso_principal.metros_total|floatformat:2 }} m ({{ res.resultado_iso_principal.rolos_total }} rl)</td>
+                                                <td style="padding: 9px 10px; text-align: right; background: #f8faff; color: #1d4ed8;"><strong>{{ res.resultado_iso_principal.metros_total_margem|floatformat:2 }} m ({{ res.resultado_iso_principal.rolos_total_margem }} rl)</strong></td>
+                                            {% else %}
+                                                <td colspan="3" style="padding: 9px 10px; color: #b91c1c;">{{ res.resultado_iso_principal.motivo_indisponivel }}</td>
+                                            {% endif %}
+                                        </tr>
+                                        <tr style="border-bottom: 1px solid #f1f5f9;">
+                                            <td style="padding: 9px 10px;"><strong>Fita Semicondutiva</strong></td>
+                                            {% if res.resultado_fita_semicondutiva.calculavel %}
+                                                <td style="padding: 9px 10px; text-align: right;">{{ res.resultado_fita_semicondutiva.metros_barra|floatformat:2 }} m</td>
+                                                <td style="padding: 9px 10px; text-align: right;">{{ res.resultado_fita_semicondutiva.metros_total|floatformat:2 }} m ({{ res.resultado_fita_semicondutiva.rolos_total }} rl)</td>
+                                                <td style="padding: 9px 10px; text-align: right; background: #f8faff; color: #1d4ed8;"><strong>{{ res.resultado_fita_semicondutiva.metros_total_margem|floatformat:2 }} m ({{ res.resultado_fita_semicondutiva.rolos_total_margem }} rl)</strong></td>
+                                            {% else %}
+                                                <td colspan="3" style="padding: 9px 10px; color: #b91c1c;">{{ res.resultado_fita_semicondutiva.motivo_indisponivel }}</td>
+                                            {% endif %}
+                                        </tr>
+                                        <tr style="border-bottom: 1px solid #f1f5f9;">
+                                            <td style="padding: 9px 10px;"><strong>Fibra de Vidro (Cabeceiras)</strong></td>
+                                            {% if res.resultado_fita_fibra_vidro.calculavel %}
+                                                <td style="padding: 9px 10px; text-align: right;">{{ res.resultado_fita_fibra_vidro.metros_barra|floatformat:2 }} m</td>
+                                                <td style="padding: 9px 10px; text-align: right;">{{ res.resultado_fita_fibra_vidro.metros_total|floatformat:2 }} m ({{ res.resultado_fita_fibra_vidro.rolos_total }} rl)</td>
+                                                <td style="padding: 9px 10px; text-align: right; background: #f8faff; color: #1d4ed8;"><strong>{{ res.resultado_fita_fibra_vidro.metros_total_margem|floatformat:2 }} m ({{ res.resultado_fita_fibra_vidro.rolos_total_margem }} rl)</strong></td>
+                                            {% else %}
+                                                <td colspan="3" style="padding: 9px 10px; color: #b91c1c;">{{ res.resultado_fita_fibra_vidro.motivo_indisponivel }}</td>
+                                            {% endif %}
+                                        </tr>
+                                        <tr style="border-bottom: 1px solid #f1f5f9;">
+                                            <td style="padding: 9px 10px;"><strong>Isolação Antiaderente (Armalon)</strong></td>
+                                            {% if res.resultado_armalon.calculavel %}
+                                                <td style="padding: 9px 10px; text-align: right;">{{ res.resultado_armalon.metros_barra|floatformat:2 }} m</td>
+                                                <td style="padding: 9px 10px; text-align: right;">{{ res.resultado_armalon.metros_total|floatformat:2 }} m</td>
+                                                <td style="padding: 9px 10px; text-align: right; background: #f8faff; color: #1d4ed8;"><strong>{{ res.resultado_armalon.metros_total_margem|floatformat:2 }} m</strong></td>
+                                            {% else %}
+                                                <td colspan="3" style="padding: 9px 10px; color: #b91c1c;">{{ res.resultado_armalon.motivo_indisponivel }}</td>
+                                            {% endif %}
+                                        </tr>
+                                        <tr>
+                                            <td style="padding: 9px 10px;"><strong>Termorretrátil</strong></td>
+                                            {% if res.resultado_termoretratil.calculavel %}
+                                                <td style="padding: 9px 10px; text-align: right;">{{ res.resultado_termoretratil.metros_barra|floatformat:2 }} m</td>
+                                                <td style="padding: 9px 10px; text-align: right;">{{ res.resultado_termoretratil.metros_total|floatformat:2 }} m</td>
+                                                <td style="padding: 9px 10px; text-align: right; background: #f8faff; color: #1d4ed8;"><strong>{{ res.resultado_termoretratil.metros_total_margem|floatformat:2 }} m</strong></td>
+                                            {% else %}
+                                                <td colspan="3" style="padding: 9px 10px; color: #b91c1c;">{{ res.resultado_termoretratil.motivo_indisponivel }}</td>
+                                            {% endif %}
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    {% else %}
+                        <div style="padding: 28px; text-align: center; background: #f8fafc; border: 1px dashed var(--border); border-radius: 12px; color: var(--muted);">
+                            Barra de Fundo não configurada neste orçamento.
+                        </div>
+                    {% endif %}
+                {% endwith %}
+            </div>
+
+            <!-- SUB-ABA 3: CÁLCULOS — BARRA DE TOPO -->
+            <div class="result-subpanel" id="subtab-res-topo" style="display: none;">
+                {% with res=calculos.topo %}
+                    {% if res %}
+                        <div class="detail-section">
+                            <div class="detail-section-title">Geometria — Barra de Topo ({{ res.n_barras }} barras)</div>
+                            {% if res.geometria_valida %}
+                                <div class="info-grid-3">
+                                    <div class="info-item">
+                                        <span class="info-label">Comp. Isolado (L+A+B) / Total Cobre</span>
+                                        <span class="info-value">{{ res.comprimento_isolado_mm|floatformat:2 }} mm / {{ res.comprimento_total_cobre_mm|floatformat:2 }} mm</span>
+                                    </div>
+                                    <div class="info-item">
+                                        <span class="info-label">Parede de Isolação</span>
+                                        <span class="info-value">{{ res.parede_isolacao_mm|floatformat:2 }} mm</span>
+                                    </div>
+                                    <div class="info-item">
+                                        <span class="info-label">Perímetro Ext. (Cabeceira / Parte Reta)</span>
+                                        <span class="info-value">{{ res.perimetro_ext_cabeceira_mm|floatformat:2 }} mm / {{ res.perimetro_ext_reta_mm|floatformat:2 }} mm</span>
+                                    </div>
+                                </div>
+                            {% else %}
+                                <p style="color: #b91c1c; font-size: 0.85rem;">{{ res.motivo_geometria_invalida }}</p>
+                            {% endif %}
+                        </div>
+
+                        <div class="detail-section">
+                            <div class="detail-section-title">Quantitativos — Barra de Topo</div>
+                            <div style="overflow-x: auto; border: 1px solid var(--border); border-radius: 10px;">
+                                <table style="width: 100%; border-collapse: collapse; font-size: 0.83rem;">
+                                    <thead>
+                                        <tr style="background: #f8fafc; border-bottom: 1px solid var(--border); text-align: left;">
+                                            <th style="padding: 9px 10px;">Item</th>
+                                            <th style="padding: 9px 10px; text-align: right;">Por Barra</th>
+                                            <th style="padding: 9px 10px; text-align: right;">Qtd. Calculada</th>
+                                            <th style="padding: 9px 10px; text-align: right; background: #eff6ff; color: #1e40af;">Qtd. Recomendada</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr style="border-bottom: 1px solid #f1f5f9;">
+                                            <td style="padding: 9px 10px;"><strong>Cobre</strong></td>
+                                            {% if res.resultado_cobre.calculavel %}
+                                                <td style="padding: 9px 10px; text-align: right;">{{ res.peso_cobre_barra_kg|floatformat:2 }} kg</td>
+                                                <td style="padding: 9px 10px; text-align: right;">{{ res.peso_cobre_total_kg|floatformat:2 }} kg</td>
+                                                <td style="padding: 9px 10px; text-align: right; background: #f8faff; color: #1d4ed8;"><strong>{{ res.peso_cobre_total_margem_kg|floatformat:2 }} kg</strong></td>
+                                            {% else %}
+                                                <td colspan="3" style="padding: 9px 10px; color: #b91c1c;">{{ res.resultado_cobre.motivo_indisponivel }}</td>
+                                            {% endif %}
+                                        </tr>
+                                        <tr style="border-bottom: 1px solid #f1f5f9;">
+                                            <td style="padding: 9px 10px;"><strong>Isolação Principal (Prepreg)</strong></td>
+                                            {% if res.resultado_iso_principal.calculavel %}
+                                                <td style="padding: 9px 10px; text-align: right;">{{ res.resultado_iso_principal.metros_barra|floatformat:2 }} m</td>
+                                                <td style="padding: 9px 10px; text-align: right;">{{ res.resultado_iso_principal.metros_total|floatformat:2 }} m ({{ res.resultado_iso_principal.rolos_total }} rl)</td>
+                                                <td style="padding: 9px 10px; text-align: right; background: #f8faff; color: #1d4ed8;"><strong>{{ res.resultado_iso_principal.metros_total_margem|floatformat:2 }} m ({{ res.resultado_iso_principal.rolos_total_margem }} rl)</strong></td>
+                                            {% else %}
+                                                <td colspan="3" style="padding: 9px 10px; color: #b91c1c;">{{ res.resultado_iso_principal.motivo_indisponivel }}</td>
+                                            {% endif %}
+                                        </tr>
+                                        <tr style="border-bottom: 1px solid #f1f5f9;">
+                                            <td style="padding: 9px 10px;"><strong>Fita Semicondutiva</strong></td>
+                                            {% if res.resultado_fita_semicondutiva.calculavel %}
+                                                <td style="padding: 9px 10px; text-align: right;">{{ res.resultado_fita_semicondutiva.metros_barra|floatformat:2 }} m</td>
+                                                <td style="padding: 9px 10px; text-align: right;">{{ res.resultado_fita_semicondutiva.metros_total|floatformat:2 }} m ({{ res.resultado_fita_semicondutiva.rolos_total }} rl)</td>
+                                                <td style="padding: 9px 10px; text-align: right; background: #f8faff; color: #1d4ed8;"><strong>{{ res.resultado_fita_semicondutiva.metros_total_margem|floatformat:2 }} m ({{ res.resultado_fita_semicondutiva.rolos_total_margem }} rl)</strong></td>
+                                            {% else %}
+                                                <td colspan="3" style="padding: 9px 10px; color: #b91c1c;">{{ res.resultado_fita_semicondutiva.motivo_indisponivel }}</td>
+                                            {% endif %}
+                                        </tr>
+                                        <tr style="border-bottom: 1px solid #f1f5f9;">
+                                            <td style="padding: 9px 10px;"><strong>Fibra de Vidro (Cabeceiras)</strong></td>
+                                            {% if res.resultado_fita_fibra_vidro.calculavel %}
+                                                <td style="padding: 9px 10px; text-align: right;">{{ res.resultado_fita_fibra_vidro.metros_barra|floatformat:2 }} m</td>
+                                                <td style="padding: 9px 10px; text-align: right;">{{ res.resultado_fita_fibra_vidro.metros_total|floatformat:2 }} m ({{ res.resultado_fita_fibra_vidro.rolos_total }} rl)</td>
+                                                <td style="padding: 9px 10px; text-align: right; background: #f8faff; color: #1d4ed8;"><strong>{{ res.resultado_fita_fibra_vidro.metros_total_margem|floatformat:2 }} m ({{ res.resultado_fita_fibra_vidro.rolos_total_margem }} rl)</strong></td>
+                                            {% else %}
+                                                <td colspan="3" style="padding: 9px 10px; color: #b91c1c;">{{ res.resultado_fita_fibra_vidro.motivo_indisponivel }}</td>
+                                            {% endif %}
+                                        </tr>
+                                        <tr style="border-bottom: 1px solid #f1f5f9;">
+                                            <td style="padding: 9px 10px;"><strong>Isolação Antiaderente (Armalon)</strong></td>
+                                            {% if res.resultado_armalon.calculavel %}
+                                                <td style="padding: 9px 10px; text-align: right;">{{ res.resultado_armalon.metros_barra|floatformat:2 }} m</td>
+                                                <td style="padding: 9px 10px; text-align: right;">{{ res.resultado_armalon.metros_total|floatformat:2 }} m</td>
+                                                <td style="padding: 9px 10px; text-align: right; background: #f8faff; color: #1d4ed8;"><strong>{{ res.resultado_armalon.metros_total_margem|floatformat:2 }} m</strong></td>
+                                            {% else %}
+                                                <td colspan="3" style="padding: 9px 10px; color: #b91c1c;">{{ res.resultado_armalon.motivo_indisponivel }}</td>
+                                            {% endif %}
+                                        </tr>
+                                        <tr>
+                                            <td style="padding: 9px 10px;"><strong>Termorretrátil</strong></td>
+                                            {% if res.resultado_termoretratil.calculavel %}
+                                                <td style="padding: 9px 10px; text-align: right;">{{ res.resultado_termoretratil.metros_barra|floatformat:2 }} m</td>
+                                                <td style="padding: 9px 10px; text-align: right;">{{ res.resultado_termoretratil.metros_total|floatformat:2 }} m</td>
+                                                <td style="padding: 9px 10px; text-align: right; background: #f8faff; color: #1d4ed8;"><strong>{{ res.resultado_termoretratil.metros_total_margem|floatformat:2 }} m</strong></td>
+                                            {% else %}
+                                                <td colspan="3" style="padding: 9px 10px; color: #b91c1c;">{{ res.resultado_termoretratil.motivo_indisponivel }}</td>
+                                            {% endif %}
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    {% else %}
+                        <div style="padding: 28px; text-align: center; background: #f8fafc; border: 1px dashed var(--border); border-radius: 12px; color: var(--muted);">
+                            Barra de Topo não configurada neste orçamento.
+                        </div>
+                    {% endif %}
+                {% endwith %}
+            </div>
+        {% endif %}
+    </div>
+
+    <!-- ==================== ABA 4: VALORES DO ORÇAMENTO ==================== -->
+    <div class="drawer-tab-panel" id="tab-valores">
+        {% include "orcamento/partials/aba_valores_orcamento.html" %}
     </div>
 </div>

@@ -1,254 +1,323 @@
 {% extends "calculos/home.html" %}
+{% load l10n %}
 
 {% block content %}
+<h2 class="fw-bold mb-3">Condutor e Geometria para Bobinas / Barras do Estator</h2>
 
-<form method="post">
+<!-- Barra de Simulação -->
+{% localize off %}
+<form method="post" class="card p-3 mb-4 bg-white">
     {% csrf_token %}
+    <div class="row align-items-end g-3">
+        <div class="{% if calculos and calculos.is_multiespira %}col-md-4{% else %}col-md-3{% endif %}">
+            <label class="form-label small fw-semibold">
+                {% if calculos and calculos.is_multiespira %}Condutor da Bobina{% else %}Condutor (Barra de Fundo){% endif %}
+            </label>
+            <select name="condutor_fundo_id" class="form-select">
+                <option value="">Selecione...</option>
+                {% for opcao in opcoes_condutor %}
+                    <option value="{{ opcao.id }}"
+                        {% if overrides.condutor_fundo and overrides.condutor_fundo.id == opcao.id %}selected{% endif %}>
+                        {{ opcao.nome }}
+                    </option>
+                {% endfor %}
+            </select>
+        </div>
 
-    <div class="row align-items-end">
-
+        {% if not calculos or not calculos.is_multiespira %}
         <div class="col-md-3">
-            <label class="form-label">
-                Condutor 1
+            <label class="form-label small fw-semibold">Condutor (Barra de Topo)</label>
+            <select name="condutor_topo_id" class="form-select">
+                <option value="">Mesmo da Barra de Fundo</option>
+                {% for opcao in opcoes_condutor %}
+                    <option value="{{ opcao.id }}"
+                        {% if overrides.condutor_topo and overrides.condutor_topo.id == opcao.id %}selected{% endif %}>
+                        {{ opcao.nome }}
+                    </option>
+                {% endfor %}
+            </select>
+        </div>
+        {% endif %}
+
+        <div class="{% if calculos and calculos.is_multiespira %}col-md-3{% else %}col-md-2{% endif %}">
+            <label class="form-label small fw-semibold">
+                {% if calculos and calculos.is_multiespira %}Isolação Entre Espiras{% else %}Isolação Transposição{% endif %}
             </label>
-            
-            <select name="condutor_1" class="form-select">
-                
-                {% for opcao in opcoes %}
-                    <option value="{{ forloop.counter0 }}"
-                        {% if forloop.counter0|stringformat:"s" == index_cond|stringformat:"s" %}
-                            selected
-                        {% endif %}
-                    >
+            <select name="iso_condutores_id" class="form-select">
+                <option value="-1">Nenhum</option>
+                {% for opcao in opcoes_isolacao %}
+                    <option value="{{ opcao.id }}"
+                        {% if overrides.iso_condutores and overrides.iso_condutores.id == opcao.id %}selected{% endif %}>
                         {{ opcao.nome }}
                     </option>
                 {% endfor %}
             </select>
         </div>
 
-        <div class="col-md-2">
-            <label class="form-label">
-                Isolação Entre Espiras
-            </label>
-            
-            <select name="iso_espiras" class="form-select">
+        <div class="{% if calculos and calculos.is_multiespira %}col-md-2{% else %}col-md-1{% endif %}">
+            <label class="form-label small fw-semibold">Folga (mm)</label>
+            <input type="number" name="folga_ranhura_mm" class="form-control" step="0.01" min="0"
+                   value="{{ folga_ran|stringformat:'0.2f' }}">
+        </div>
 
-                <option value="-1"
-                {% if index_iso == "" %}
-                    selected
-                {% endif %}
-                >
-                    Nenhum
-                </option>
-
-                {% for opcao in opcoes_iso %}
-                    <option value="{{ forloop.counter0 }}"
-                        {% if forloop.counter0|stringformat:"s" == index_iso|stringformat:"s" %}
-                            selected
-                        {% endif %}
-                    >
-                        {{ opcao.nome }}
-                    </option>
-                {% endfor %}
-
-            </select>
+        <div class="col-md-1">
+            <label class="form-label small fw-semibold">Coef. Seg.</label>
+            <input type="number" name="coeficiente_seguranca" class="form-control" step="0.01" min="1"
+                   value="{{ coeficiente_seguranca|stringformat:'0.2f' }}">
         </div>
 
         <div class="col-md-2">
-            <label class="form-label">
-                Folga na Ranhura (mm)
-            </label>
-
-            <input
-                type="number"
-                name="folga_ran"
-                class="form-control"
-                step="0.1"
-                min="0"
-                value="{{ folga_ran }}">
+            <button type="submit" class="btn btn-warning w-100 fw-semibold">Aplicar</button>
         </div>
-
-        <div class="col-md-2">
-            <label class="form-label">
-                Coeficiente de Segurança
-            </label>
-
-            <input
-                type="number"
-                name="coeficiente_seguranca"
-                class="form-control"
-                step="0.1"
-                min="1"
-                value="{{ coeficiente_seguranca }}">
-        </div>
-
-        <div class="col-md-2">
-            <button
-                type="submit"
-                name="acao"
-                value="atualizar_sessao"
-                class="btn btn-warning w-100">
-                Aplicar
-            </button>
-        </div>
-
     </div>
 </form>
+{% endlocalize %}
 
-    <div class="card mt-4">
-
-        <div class="card-header">
-            <strong>Resultados Técnicos do Condutor {{ escolhido.nome }}</strong>
+{% if calculos and calculos.status == "ok" %}
+    <!-- Tags Selecionáveis de Visualização (exibidas para Roebel Fundo/Topo) -->
+    {% if not calculos.is_multiespira %}
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+        <div class="btn-group" role="group" aria-label="Filtro de camada">
+            <button type="button" class="btn btn-primary btn-sm tag-lado-btn" data-target="view-total" onclick="selecionarTagLado(this)">
+                <i class="bi bi-layers-fill me-1"></i> Total Consolidado ({{ calculos.quantidade_barras_considerada }} barras)
+            </button>
+            {% if calculos.fundo %}
+                <button type="button" class="btn btn-outline-primary btn-sm tag-lado-btn" data-target="view-fundo" onclick="selecionarTagLado(this)">
+                    Barra de Fundo ({{ calculos.fundo.n_barras }} barras)
+                </button>
+            {% endif %}
+            {% if calculos.topo %}
+                <button type="button" class="btn btn-outline-primary btn-sm tag-lado-btn" data-target="view-topo" onclick="selecionarTagLado(this)">
+                    Barra de Topo ({{ calculos.topo.n_barras }} barras)
+                </button>
+            {% endif %}
         </div>
 
-        <div class="card-body">
+        {% if calculos.fundo and calculos.topo %}
+            {% if calculos.barras_iguais %}
+                <span class="badge bg-success-subtle text-success-emphasis border border-success-subtle">
+                    <i class="bi bi-check2-circle me-1"></i> Fundo e Topo com dimensões e condutor idênticos
+                </span>
+            {% else %}
+                <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">
+                    <i class="bi bi-info-circle me-1"></i> Fundo e Topo possuem cotas ou condutores distintos
+                </span>
+            {% endif %}
+        {% endif %}
+    </div>
+    {% endif %}
 
-            {% if resultados %}
-
-                <div class="row">
-
-                    {% for campo, valor in resultados.items %}
-
-                        <div class="col-md-4 mb-3">
-
-                            <div class="border rounded p-2 h-100">
-
-                                <small class="text-muted d-block">
-                                    {{ campo }}
-                                </small>
-                                
-                                <strong>
-                                    
-                                    {{ valor.0|floatformat:2 }}
-                                    {{ valor.1 }}
-
-                                </strong>
-                                
-
+    <!-- ===================================================================== -->
+    <!-- VISÃO 1: TOTAL CONSOLIDADO (MÁQUINA INTEIRA)                          -->
+    <!-- ===================================================================== -->
+    <div class="lado-panel" id="view-total">
+        {% with cons=calculos.consolidado base=calculos.fundo|default:calculos.topo %}
+            <div class="card mb-4">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <strong>Resultados Consolidados de Cobre e Elétrica — Máquina Completa</strong>
+                    <span class="badge bg-primary-subtle text-primary-emphasis">
+                        Total: {{ calculos.quantidade_barras_considerada }} {% if calculos.is_multiespira %}bobinas{% else %}barras{% endif %}
+                    </span>
+                </div>
+                <div class="card-body">
+                    {% if base and base.resultado_cobre.calculavel %}
+                        <div class="row g-3">
+                            <div class="col-md-4">
+                                <div class="metric-box">
+                                    <span class="metric-label">
+                                        {% if calculos.is_multiespira %}Quantidade Total de Bobinas{% else %}Quantidade Total de Barras{% endif %}
+                                    </span>
+                                    <span class="metric-value">{{ calculos.quantidade_barras_considerada }} unidades</span>
+                                </div>
+                            </div>
+                            <div class="col-md-4">
+                                <div class="metric-box">
+                                    <span class="metric-label">Peso Total de Cobre (Calculado)</span>
+                                    <span class="metric-value">{{ cons.peso_cobre_total_kg|floatformat:2 }} kg</span>
+                                </div>
+                            </div>
+                            <div class="col-md-4">
+                                <div class="metric-box highlight">
+                                    <span class="metric-label">Peso Total de Cobre (Recomendado c/ Seg.)</span>
+                                    <span class="metric-value">{{ cons.peso_cobre_total_margem_kg|floatformat:2 }} kg</span>
+                                </div>
                             </div>
 
-                        </div>
+                            {% if calculos.is_multiespira %}
+                                <div class="col-md-4">
+                                    <div class="metric-box">
+                                        <span class="metric-label">Peso de Cobre por Bobina</span>
+                                        <span class="metric-value">{{ base.peso_cobre_barra_kg|floatformat:2 }} kg (Rec: {{ base.peso_cobre_barra_margem_kg|floatformat:2 }} kg)</span>
+                                    </div>
+                                </div>
+                                <div class="col-md-4">
+                                    <div class="metric-box">
+                                        <span class="metric-label">Comprimento Espira Média / Total Bobina</span>
+                                        <span class="metric-value">{{ base.comprimento_espira_media_mm|floatformat:2 }} / {{ base.comprimento_total_cobre_mm|floatformat:2 }} mm</span>
+                                    </div>
+                                </div>
+                            {% else %}
+                                <div class="col-md-4">
+                                    <div class="metric-box">
+                                        <span class="metric-label">Peso Cobre — Barra de Fundo</span>
+                                        <span class="metric-value">{% if calculos.fundo %}{{ calculos.fundo.peso_cobre_total_kg|floatformat:2 }} kg (Rec: {{ calculos.fundo.peso_cobre_total_margem_kg|floatformat:2 }} kg){% else %}—{% endif %}</span>
+                                    </div>
+                                </div>
+                                <div class="col-md-4">
+                                    <div class="metric-box">
+                                        <span class="metric-label">Peso Cobre — Barra de Topo</span>
+                                        <span class="metric-value">{% if calculos.topo %}{{ calculos.topo.peso_cobre_total_kg|floatformat:2 }} kg (Rec: {{ calculos.topo.peso_cobre_total_margem_kg|floatformat:2 }} kg){% else %}—{% endif %}</span>
+                                    </div>
+                                </div>
+                            {% endif %}
 
-                    {% endfor %}
-
-                </div>
-
-            {% else %}
-
-                <div class="alert alert-secondary mb-0">
-                    O condutor selecionado não possui dados cadastrados
-                </div>
-
-            {% endif %}
-
-        </div>
-
-    </div>
-
-    <div class="card mt-4">
-
-        <div class="card-header">
-            <strong>Dados Técnicos do Condutor {{ escolhido.nome }}</strong>
-        </div>
-
-        <div class="card-body">
-
-            {% if escolhido.parametros %}
-
-                <div class="row">
-
-                    {% for campo, valor in escolhido.parametros.items %}
-
-                        <div class="col-md-4 mb-3">
-
-                            <div class="border rounded p-2 h-100">
-
-                                <small class="text-muted d-block">
-                                    {{ campo.capitalize }}
-                                </small>
-
-                                <strong>
-                                    {% if valor.unidade %}
-                                        {{ valor.valor|floatformat:2 }}
-                                    {% else %}
-                                        {{ valor.valor.capitalize }}
-                                    {% endif %}
-
-                                    {% if valor.unidade %}
-                                        {{ valor.unidade }}
-                                    {% endif %}
-                                </strong>
-
+                            <div class="col-md-4">
+                                <div class="metric-box">
+                                    <span class="metric-label">Largura da Ranhura</span>
+                                    <span class="metric-value">{{ base.ranhura_largura_mm|floatformat:2 }} mm</span>
+                                </div>
                             </div>
 
-                        </div>
-
-                    {% endfor %}
-
-                </div>
-
-            {% else %}
-
-                <div class="alert alert-secondary mb-0">
-                    Nenhum dado encontrado.
-                </div>
-
-            {% endif %}
-
-        </div>
-    </div>
-    <div class="card mt-4">
-        <div class="card-header">
-            <strong>Dados Técnicos do Tecido Isolante {{ iso_escolhido.nome }}</strong>
-        </div>
-
-        <div class="card-body">
-
-            {% if iso_escolhido.parametros %}
-
-                <div class="row">
-
-                    {% for campo, valor in iso_escolhido.parametros.items %}
-                        
-                        <div class="col-md-4 mb-3">
-
-                            <div class="border rounded p-2 h-100">
-
-                                <small class="text-muted d-block">
-                                    {{ campo }}
-                                </small>
-
-                                <strong>
-                                    {% if valor.unidade %}
-                                        {{ valor.valor|floatformat:2 }}
-                                    {% else %}
-                                        {{ valor.valor|floatformat:2 }}
-                                    {% endif %}
-
-                                    {% if valor.unidade %}
-                                        {{ valor.unidade }}
-                                    {% endif %}
-                                </strong>
-
+                            <div class="col-md-4">
+                                <div class="metric-box">
+                                    <span class="metric-label">Densidade de Corrente</span>
+                                    <span class="metric-value">{{ calculos.eletrica.densidade_corrente_a_mm2|floatformat:2 }} A/mm²</span>
+                                </div>
                             </div>
-
+                            <div class="col-md-4">
+                                <div class="metric-box">
+                                    <span class="metric-label">Campo Elétrico</span>
+                                    <span class="metric-value">{{ calculos.eletrica.campo_eletrico_kv_mm|floatformat:2 }} kV/mm</span>
+                                </div>
+                            </div>
+                            <div class="col-md-4">
+                                <div class="metric-box">
+                                    <span class="metric-label">Parede de Isolação / Espaço Calço</span>
+                                    <span class="metric-value">{{ base.parede_isolacao_mm|floatformat:2 }} mm / {{ base.espaco_calco_ranhura_mm|floatformat:2 }} mm</span>
+                                </div>
+                            </div>
                         </div>
-
-                    {% endfor %}
-
+                    {% else %}
+                        <div class="alert alert-danger mb-0">{{ base.resultado_cobre.motivo_indisponivel|default:"Dados insuficientes para calcular o cobre." }}</div>
+                    {% endif %}
                 </div>
+            </div>
 
+            <!-- Dimensões Intermediárias (1x se iguais ou multiespira, 2x se Fundo/Topo diferentes) -->
+            {% if calculos.barras_iguais %}
+                {% include "calculos/partials/card_dimensoes_barra.html" with res=base titulo="Dimensões da Seção Consolidada e Comprimento do Condutor" escopo="condutor" %}
             {% else %}
-
-                <div class="alert alert-secondary mb-0">
-                    Nenhum dado encontrado.
-                </div>
-
+                {% if calculos.fundo %}
+                    {% include "calculos/partials/card_dimensoes_barra.html" with res=calculos.fundo titulo="Dimensões da Barra Consolidada e Condutor — Barra de Fundo" escopo="condutor" %}
+                {% endif %}
+                {% if calculos.topo %}
+                    {% include "calculos/partials/card_dimensoes_barra.html" with res=calculos.topo titulo="Dimensões da Barra Consolidada e Condutor — Barra de Topo" escopo="condutor" %}
+                {% endif %}
             {% endif %}
 
-        </div>
+            <!-- Dados Técnicos do Condutor (exibido diretamente na visão principal para Multiespiras) -->
+            {% if calculos.is_multiespira and base and base.condutor %}
+                <div class="card mb-4">
+                    <div class="card-header">
+                        <strong>Dados Técnicos do Condutor — {{ base.condutor.nome }}</strong>
+                    </div>
+                    <div class="card-body">
+                        <div class="row g-3">
+                            <div class="col-md-4"><div class="metric-box"><span class="metric-label">Largura Cobre Nu</span><span class="metric-value">{{ base.condutor.largura_mm|floatformat:2|default:"—" }} mm</span></div></div>
+                            <div class="col-md-4"><div class="metric-box"><span class="metric-label">Altura Cobre Nu</span><span class="metric-value">{{ base.condutor.altura_mm|floatformat:2|default:"—" }} mm</span></div></div>
+                            <div class="col-md-4"><div class="metric-box"><span class="metric-label">Largura com Isolação</span><span class="metric-value">{{ base.condutor.largura_isolacao_mm|floatformat:2|default:"—" }} mm</span></div></div>
+                            <div class="col-md-4"><div class="metric-box"><span class="metric-label">Altura com Isolação</span><span class="metric-value">{{ base.condutor.altura_isolacao_mm|floatformat:2|default:"—" }} mm</span></div></div>
+                            <div class="col-md-4"><div class="metric-box"><span class="metric-label">Densidade</span><span class="metric-value">{{ base.condutor.densidade_kg_m3|floatformat:2 }} kg/m³</span></div></div>
+                            <div class="col-md-4"><div class="metric-box"><span class="metric-label">Forma / Metal</span><span class="metric-value">{{ base.condutor.get_forma_display }} • {{ base.condutor.get_material_condutor_display }}</span></div></div>
+                        </div>
+                    </div>
+                </div>
+            {% endif %}
+        {% endwith %}
     </div>
 
+    <!-- ===================================================================== -->
+    <!-- VISÕES 2 e 3: BARRA DE FUNDO E BARRA DE TOPO (ROEBEL)                 -->
+    <!-- ===================================================================== -->
+    {% if not calculos.is_multiespira %}
+        {% for lado_chave, res in calculos.items %}
+            {% if lado_chave == "fundo" or lado_chave == "topo" %}
+                {% if res %}
+                    <div class="lado-panel d-none" id="view-{{ lado_chave }}">
+                        <div class="card mb-4">
+                            <div class="card-header">
+                                <strong>
+                                    Resultados Técnicos — {% if lado_chave == "fundo" %}Barra de Fundo{% else %}Barra de Topo{% endif %}
+                                    ({% if res.condutor %}{{ res.condutor.nome }}{% else %}Sem condutor{% endif %})
+                                </strong>
+                            </div>
+                            <div class="card-body">
+                                {% if res.resultado_cobre.calculavel %}
+                                    <div class="row g-3">
+                                        <div class="col-md-4"><div class="metric-box"><span class="metric-label">Área do Condutor</span><span class="metric-value">{{ res.area_condutor_mm2|floatformat:2 }} mm²</span></div></div>
+                                        <div class="col-md-4"><div class="metric-box"><span class="metric-label">Quantidade de Condutores por Barra</span><span class="metric-value">{{ res.n_condutores }}</span></div></div>
+                                        <div class="col-md-4"><div class="metric-box"><span class="metric-label">Área Total de Cobre por Barra</span><span class="metric-value">{{ res.area_total_cobre_barra_mm2|floatformat:2 }} mm²</span></div></div>
 
+                                        <div class="col-md-4"><div class="metric-box"><span class="metric-label">Comprimento Parte Reta (L)</span><span class="metric-value">{{ res.comprimento_parte_reta_mm|floatformat:2 }} mm</span></div></div>
+                                        <div class="col-md-4"><div class="metric-box"><span class="metric-label">Comprimento Isolado (L + A + B)</span><span class="metric-value">{{ res.comprimento_isolado_mm|floatformat:2 }} mm</span></div></div>
+                                        <div class="col-md-4"><div class="metric-box"><span class="metric-label">Comprimento Total do Cobre</span><span class="metric-value">{{ res.comprimento_total_cobre_mm|floatformat:2 }} mm</span></div></div>
 
+                                        <div class="col-md-4"><div class="metric-box"><span class="metric-label">Peso de Cobre por Barra</span><span class="metric-value">{{ res.peso_cobre_barra_kg|floatformat:2 }} kg</span></div></div>
+                                        <div class="col-md-4"><div class="metric-box"><span class="metric-label">Quantidade de Barras ({{ lado_chave|title }})</span><span class="metric-value">{{ res.n_barras }} unidades</span></div></div>
+                                        <div class="col-md-4"><div class="metric-box"><span class="metric-label">Peso Cobre ({{ lado_chave|title }} — Calculado)</span><span class="metric-value">{{ res.peso_cobre_total_kg|floatformat:2 }} kg</span></div></div>
+
+                                        <div class="col-md-4"><div class="metric-box highlight"><span class="metric-label">Peso Cobre ({{ lado_chave|title }} — Recomendado)</span><span class="metric-value">{{ res.peso_cobre_total_margem_kg|floatformat:2 }} kg</span></div></div>
+                                        <div class="col-md-4"><div class="metric-box"><span class="metric-label">Largura da Ranhura</span><span class="metric-value">{{ res.ranhura_largura_mm|floatformat:2 }} mm</span></div></div>
+                                        <div class="col-md-4"><div class="metric-box"><span class="metric-label">Parede de Isolação</span><span class="metric-value">{{ res.parede_isolacao_mm|floatformat:2 }} mm</span></div></div>
+
+                                        <div class="col-md-4"><div class="metric-box"><span class="metric-label">Densidade de Corrente</span><span class="metric-value">{{ calculos.eletrica.densidade_corrente_a_mm2|floatformat:2 }} A/mm²</span></div></div>
+                                        <div class="col-md-4"><div class="metric-box"><span class="metric-label">Campo Elétrico</span><span class="metric-value">{{ calculos.eletrica.campo_eletrico_kv_mm|floatformat:2 }} kV/mm</span></div></div>
+                                        <div class="col-md-4"><div class="metric-box"><span class="metric-label">Espaço para Calço na Ranhura</span><span class="metric-value">{{ res.espaco_calco_ranhura_mm|floatformat:2 }} mm</span></div></div>
+                                    </div>
+                                {% else %}
+                                    <div class="alert alert-danger mb-0">{{ res.resultado_cobre.motivo_indisponivel }}</div>
+                                {% endif %}
+                            </div>
+                        </div>
+
+                        {% include "calculos/partials/card_dimensoes_barra.html" with res=res titulo="Dimensões da Barra Consolidada e Comprimento do Condutor" escopo="condutor" %}
+
+                        {% if res.condutor %}
+                            <div class="card mb-4">
+                                <div class="card-header">
+                                    <strong>Dados Técnicos do Condutor — {{ res.condutor.nome }}</strong>
+                                </div>
+                                <div class="card-body">
+                                    <div class="row g-3">
+                                        <div class="col-md-4"><div class="metric-box"><span class="metric-label">Largura Cobre Nu</span><span class="metric-value">{{ res.condutor.largura_mm|floatformat:2|default:"—" }} mm</span></div></div>
+                                        <div class="col-md-4"><div class="metric-box"><span class="metric-label">Altura Cobre Nu</span><span class="metric-value">{{ res.condutor.altura_mm|floatformat:2|default:"—" }} mm</span></div></div>
+                                        <div class="col-md-4"><div class="metric-box"><span class="metric-label">Largura com Isolação</span><span class="metric-value">{{ res.condutor.largura_isolacao_mm|floatformat:2|default:"—" }} mm</span></div></div>
+                                        <div class="col-md-4"><div class="metric-box"><span class="metric-label">Altura com Isolação</span><span class="metric-value">{{ res.condutor.altura_isolacao_mm|floatformat:2|default:"—" }} mm</span></div></div>
+                                        <div class="col-md-4"><div class="metric-box"><span class="metric-label">Densidade</span><span class="metric-value">{{ res.condutor.densidade_kg_m3|floatformat:2 }} kg/m³</span></div></div>
+                                        <div class="col-md-4"><div class="metric-box"><span class="metric-label">Forma / Metal</span><span class="metric-value">{{ res.condutor.get_forma_display }} • {{ res.condutor.get_material_condutor_display }}</span></div></div>
+                                    </div>
+                                </div>
+                            </div>
+                        {% endif %}
+                    </div>
+                {% endif %}
+            {% endif %}
+        {% endfor %}
+    {% endif %}
+{% endif %}
+
+<script>
+    function selecionarTagLado(btn) {
+        document.querySelectorAll(".tag-lado-btn").forEach(b => {
+            b.classList.remove("btn-primary");
+            b.classList.add("btn-outline-primary");
+        });
+        btn.classList.remove("btn-outline-primary");
+        btn.classList.add("btn-primary");
+
+        document.querySelectorAll(".lado-panel").forEach(p => p.classList.add("d-none"));
+        const painel = document.getElementById(btn.dataset.target);
+        if (painel) painel.classList.remove("d-none");
+    }
+</script>
 {% endblock %}

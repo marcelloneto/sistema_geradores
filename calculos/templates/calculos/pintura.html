@@ -1,95 +1,87 @@
-{% extends 'calculos/home.html' %}
+{% extends "calculos/home.html" %}
+
 {% block content %}
-{% load humanize l10n %}
+<h2 class="fw-bold mb-3">Resinas, Tintas, Massas Condutivas e Solda</h2>
 
-
-<form method="post">
-{% csrf_token %}
-    {% for tipo, info in dados.items %}
-        
-        <div class="row align-items-end">
-
-            <div class="col-md-3">
-                <label class="form-label">
-                    Verniz {{ tipo.capitalize }}
-                </label>
-                
-                <select name="verniz_{{ tipo }}" class="form-select">
-                    
-                    {% for opcao in info.opcoes %}
-                        <option value="{{ forloop.counter0 }}"
-                            {% if forloop.counter0|stringformat:"s" == info.index|stringformat:"s" %}
-                                selected
-                            {% endif %}
-                        >
-                            {{ opcao.nome }}
-                        </option>
-                    {% endfor %}
-                </select>
-            </div>
-
-            
-            <div class="col-md-2">
-                <button
-                    type="submit"
-                    name="acao"
-                    value="atualizar_sessao"
-                    class="btn btn-warning w-100">
-                    Aplicar
-                </button>
-            </div>
-
-        </div>
-
-
-        <div class="card mt-4">
-
+{% if calculos and calculos.status == "ok" %}
+    {% with base=calculos.fundo|default:calculos.topo cons=calculos.consolidado %}
+        <!-- 1. VERNIZ CONDUTIVO E CONSOLIDAÇÃO -->
+        <div class="card mb-4">
             <div class="card-header">
-                <strong>Informações Técnicas do verniz {{tipo}} {{ info.escolhido.nome }}</strong>
+                <strong>Verniz Condutivo e Consolidação de Condutores (Iso 3004 A/B)</strong>
             </div>
-            
             <div class="card-body">
-                {% if "rendimento" not in info.escolhido.parametros %}
-                    <div class="alert alert-secondary mb-0">
-                        O Verniz {{ tipo }} selecionado não possui dados cadastrados
-                    </div>
-                {% else %}
+                <div class="row g-3">
+                    {% if base.resultado_verniz_condutivo.calculavel %}
+                        <div class="col-md-4"><div class="metric-box"><span class="metric-label">Verniz Condutivo — Consumo / Barra</span><span class="metric-value">{{ base.resultado_verniz_condutivo.gramas_barra|floatformat:2 }} g</span></div></div>
+                        <div class="col-md-4"><div class="metric-box"><span class="metric-label">Verniz Condutivo — Calculado</span><span class="metric-value">{{ cons.verniz_condutivo_kg_total|floatformat:2 }} kg</span></div></div>
+                        <div class="col-md-4"><div class="metric-box highlight"><span class="metric-label">Verniz Condutivo — Recomendado</span><span class="metric-value">{{ cons.verniz_condutivo_kg_margem|floatformat:2 }} kg</span></div></div>
+                    {% else %}
+                        <div class="col-12"><div class="alert alert-danger mb-2">{{ base.resultado_verniz_condutivo.motivo_indisponivel }}</div></div>
+                    {% endif %}
 
-                    <div class="row">
-
-                        {% for campo, valor in info.escolhido.parametros.items %}
-                            {% if campo != "finalidade" %}
-                                <div class="col-md-3 mb-3">
-
-                                    <div class="border rounded p-2 h-100">
-
-                                        <small class="text-muted d-block">
-                                            {{ campo.capitalize }}
-                                        </small>
-                                        
-                                        <strong>
-                                            
-                                            {{ valor.valor|floatformat:"-2" }}
-                                            {{ valor.unidade }}
-
-                                        </strong>
-                                        
-
-                                    </div>
-                            
-                            </div>
-                            {% endif %}
-                        {% endfor %}
-
-                    </div>
-
-                {% endif %}
-
+                    {% if base.resultado_iso_3004.calculavel %}
+                        <div class="col-md-4"><div class="metric-box"><span class="metric-label">Consolidação Iso 3004 — Embalagem</span><span class="metric-value">{{ base.resultado_iso_3004.embalagem_kg|floatformat:2 }} kg</span></div></div>
+                        <div class="col-md-4"><div class="metric-box"><span class="metric-label">Consolidação Iso 3004 — Calculado</span><span class="metric-value">{{ cons.iso_3004_kg_total|floatformat:2 }} kg ({{ cons.iso_3004_embalagens_total }} emb.)</span></div></div>
+                        <div class="col-md-4"><div class="metric-box highlight"><span class="metric-label">Consolidação Iso 3004 — Recomendado</span><span class="metric-value">{{ cons.iso_3004_kg_margem|floatformat:2 }} kg ({{ cons.iso_3004_embalagens_margem }} emb.)</span></div></div>
+                    {% else %}
+                        <div class="col-12"><div class="alert alert-danger mb-0">{{ base.resultado_iso_3004.motivo_indisponivel }}</div></div>
+                    {% endif %}
+                </div>
             </div>
-
         </div>
-        <hr>
-    {% endfor %}
 
-</form>
+        <!-- 2. RESINA CY E RESINA / TINTA DE ACABAMENTO F -->
+        <div class="card mb-4">
+            <div class="card-header">
+                <strong>Resina de Impregnação (CY) e Acabamento (F)</strong>
+            </div>
+            <div class="card-body">
+                <div class="row g-3">
+                    {% if base.resultado_resina_cy.calculavel %}
+                        <div class="col-md-4"><div class="metric-box"><span class="metric-label">Resina CY — Regra</span><span class="metric-value">40,00 g / barra</span></div></div>
+                        <div class="col-md-4"><div class="metric-box"><span class="metric-label">Resina CY — Calculado</span><span class="metric-value">{{ cons.resina_cy_kg_total|floatformat:2 }} kg</span></div></div>
+                        <div class="col-md-4"><div class="metric-box highlight"><span class="metric-label">Resina CY — Recomendado</span><span class="metric-value">{{ cons.resina_cy_kg_margem|floatformat:2 }} kg</span></div></div>
+                    {% else %}
+                        <div class="col-12"><div class="alert alert-danger mb-2">{{ base.resultado_resina_cy.motivo_indisponivel }}</div></div>
+                    {% endif %}
+
+                    {% if base.resultado_resina_f.calculavel %}
+                        <div class="col-md-4"><div class="metric-box"><span class="metric-label">Resina / Tinta F — Regra</span><span class="metric-value">70,00 g / barra</span></div></div>
+                        <div class="col-md-4"><div class="metric-box"><span class="metric-label">Resina / Tinta F — Calculado</span><span class="metric-value">{{ cons.resina_f_kg_total|floatformat:2 }} kg</span></div></div>
+                        <div class="col-md-4"><div class="metric-box highlight"><span class="metric-label">Resina / Tinta F — Recomendado</span><span class="metric-value">{{ cons.resina_f_kg_margem|floatformat:2 }} kg</span></div></div>
+                    {% else %}
+                        <div class="col-12"><div class="alert alert-danger mb-0">{{ base.resultado_resina_f.motivo_indisponivel }}</div></div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+
+        <!-- 3. MASSA CONDUTIVA E SOLDA -->
+        <div class="card mb-4">
+            <div class="card-header">
+                <strong>Massa Condutiva (Componentes A/B) e Vareta de Solda / Brasagem</strong>
+            </div>
+            <div class="card-body">
+                <div class="row g-3">
+                    {% if base.resultado_massa_condutiva.calculavel %}
+                        <div class="col-md-4"><div class="metric-box"><span class="metric-label">Massa Condutiva — Parte A (Calc.)</span><span class="metric-value">{{ cons.massa_condutiva_comp_a_kg|floatformat:2 }} kg</span></div></div>
+                        <div class="col-md-4"><div class="metric-box"><span class="metric-label">Massa Condutiva — Parte B (Calc.)</span><span class="metric-value">{{ cons.massa_condutiva_comp_b_kg|floatformat:2 }} kg</span></div></div>
+                        <div class="col-md-4"><div class="metric-box highlight"><span class="metric-label">Massa Condutiva Total (Recomendado)</span><span class="metric-value">{{ cons.massa_condutiva_total_margem|floatformat:2 }} kg</span></div></div>
+                    {% else %}
+                        <div class="col-12"><div class="alert alert-danger mb-2">{{ base.resultado_massa_condutiva.motivo_indisponivel }}</div></div>
+                    {% endif %}
+
+                    {% if base.resultado_silfoscoper.calculavel %}
+                        <div class="col-md-4"><div class="metric-box"><span class="metric-label">Solda — Regra</span><span class="metric-value">10 varetas/barra — 5/terminal (19,00 g/un.)</span></div></div>
+                        <div class="col-md-4"><div class="metric-box"><span class="metric-label">Solda — Calculado</span><span class="metric-value">{{ cons.silfoscoper_varetas_total }} un. ({{ cons.silfoscoper_kg_total|floatformat:2 }} kg)</span></div></div>
+                        <div class="col-md-4"><div class="metric-box highlight"><span class="metric-label">Solda — Recomendado</span><span class="metric-value">{{ cons.silfoscoper_varetas_margem }} un. ({{ cons.silfoscoper_kg_margem|floatformat:2 }} kg)</span></div></div>
+                    {% else %}
+                        <div class="col-12"><div class="alert alert-danger mb-0">{{ base.resultado_silfoscoper.motivo_indisponivel }}</div></div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    {% endwith %}
+{% endif %}
 {% endblock %}

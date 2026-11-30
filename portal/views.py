@@ -1,4 +1,5 @@
 from django.shortcuts import render
+from django.urls import reverse
 from django.utils import timezone
 from cadastros.models import Maquina, OrdemServico, Usinas
 from materiais.models import Material
@@ -21,8 +22,20 @@ def home(request):
         ),
     }
 
-    context = {
+    initial_data = {
         "stats": stats,
-        "hoje": timezone.localdate(),
+        "hoje": timezone.localdate().strftime("%d/%m/%Y"),
+        "urls": {
+            "admin": "/admin/",
+            "listagem": reverse("listagem:home"),
+            "usinas": reverse("usinas:lista_usinas"),
+            "maquinas": reverse("maquinas:lista"),
+            "orcamento": reverse("orcamento:lista"),
+            "calculos": reverse("calculos:home"),
+            "ensaios": reverse("ensaios:lista"),
+            "materiais": reverse("materiais:lista_materiais"),
+            "organizador": reverse("organizador:lista_os"),
+        },
     }
-    return render(request, "portal/home.html", context)
+
+    return render(request, "portal/home.html", {"initial_data": initial_data})

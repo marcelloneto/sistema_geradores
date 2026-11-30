@@ -1,0 +1,190 @@
+{% extends "calculos/home.html" %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+    <div>
+        <h2 class="fw-bold mb-0">Resumo Consolidado — {{ maquina.numero_serie }}</h2>
+        <small class="text-muted">
+            {{ calculos.tipo|default:"Configuração da Máquina" }}
+            {% if calculos.quantidade_barras_considerada %} • <strong>{{ calculos.quantidade_barras_considerada }}</strong> barras consideradas{% endif %}
+        </small>
+    </div>
+    <a href="{% url 'maquinas:home' maquina.id %}" target="_blank" class="btn btn-outline-secondary btn-sm">
+        <i class="bi bi-gear me-1"></i> Abrir Prontuário da Máquina
+    </a>
+</div>
+
+{% if not calculos or calculos.status != "ok" %}
+    <div class="alert alert-warning">
+        {{ calculos.mensagem|default:"Não foi possível compilar os cálculos para esta máquina. Verifique os dados do estator, geometria e materiais." }}
+    </div>
+{% else %}
+    {% with base=calculos.fundo|default:calculos.topo cons=calculos.consolidado %}
+        <!-- CARD 1: CONDUTORES E COBRE -->
+         {% if calculos.barras_iguais %}
+            {% include "calculos/partials/card_dimensoes_barra.html" with res=base titulo="Dimensões Intermediárias da Barra (Fundo e Topo Idênticas)" escopo="geral" %}
+        {% else %}
+            {% if calculos.fundo %}
+                {% include "calculos/partials/card_dimensoes_barra.html" with res=calculos.fundo titulo="Dimensões Intermediárias — Barra de Fundo" escopo="geral" %}
+            {% endif %}
+            {% if calculos.topo %}
+                {% include "calculos/partials/card_dimensoes_barra.html" with res=calculos.topo titulo="Dimensões Intermediárias — Barra de Topo" escopo="geral" %}
+            {% endif %}
+        {% endif %}
+        <div class="card mb-4">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <strong>Cobre e Condutores</strong>
+                <span class="badge bg-primary-subtle text-primary-emphasis">Coef. Segurança: {{ coeficiente_seguranca|floatformat:2 }}×</span>
+            </div>
+            <div class="card-body">
+                <div class="row g-3">
+                    <div class="col-md-4">
+                        <div class="metric-box">
+                            <span class="metric-label">Quantidade Total de Barras</span>
+                            <span class="metric-value">{{ calculos.quantidade_barras_considerada }} unidades</span>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="metric-box">
+                            <span class="metric-label">Peso Total de Cobre (Calculado)</span>
+                            <span class="metric-value">{{ cons.peso_cobre_total_kg|floatformat:2 }} kg</span>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="metric-box highlight">
+                            <span class="metric-label">Peso Total de Cobre (Recomendado c/ Seg.)</span>
+                            <span class="metric-value">{{ cons.peso_cobre_total_margem_kg|floatformat:2 }} kg</span>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="metric-box">
+                            <span class="metric-label">Densidade de Corrente</span>
+                            <span class="metric-value">{{ calculos.eletrica.densidade_corrente_a_mm2|floatformat:2 }} A/mm²</span>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="metric-box">
+                            <span class="metric-label">Campo Elétrico</span>
+                            <span class="metric-value">{{ calculos.eletrica.campo_eletrico_kv_mm|floatformat:2 }} kV/mm</span>
+                        </div>
+                    </div>
+                    {% if base and base.geometria_valida %}
+                    <div class="col-md-4">
+                        <div class="metric-box">
+                            <span class="metric-label">Parede de Isolação / Espaço Calço</span>
+                            <span class="metric-value">{{ base.parede_isolacao_mm|floatformat:2 }} mm / {{ base.espaco_calco_ranhura_mm|floatformat:2 }} mm</span>
+                        </div>
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+
+        
+
+        <!-- CARD 2: ISOLAÇÃO, FITAS E PROTEÇÃO -->
+        <div class="card mb-4">
+            <div class="card-header">
+                <strong>Isolação, Fitas, Armalon e Termorretrátil (Consolidado)</strong>
+            </div>
+            <div class="card-body">
+                <div class="row g-3">
+                    <div class="col-md-4">
+                        <div class="metric-box">
+                            <span class="metric-label">Isolação Principal — Calculado</span>
+                            <span class="metric-value">{{ cons.iso_principal_metros_total|floatformat:2 }} m</span>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="metric-box highlight">
+                            <span class="metric-label">Isolação Principal — Recomendado</span>
+                            <span class="metric-value">{{ cons.iso_principal_metros_margem|floatformat:2 }} m ({{ cons.iso_principal_rolos_total }} rolos)</span>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="metric-box highlight">
+                            <span class="metric-label">Fita Semicondutiva — Recomendado</span>
+                            <span class="metric-value">{{ cons.semicondutiva_metros_margem|floatformat:2 }} m ({{ cons.semicondutiva_rolos_total }} rolos)</span>
+                            <span class="metric-label mt-1">Calculado: {{ cons.semicondutiva_metros_total|floatformat:2 }} m</span>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="metric-box highlight">
+                            <span class="metric-label">Fita / Cadarço Fibra de Vidro — Recomendado</span>
+                            <span class="metric-value">{{ cons.fibra_vidro_metros_margem|floatformat:2 }} m ({{ cons.fibra_vidro_rolos_total }} rolos)</span>
+                            <span class="metric-label mt-1">Calculado: {{ cons.fibra_vidro_metros_total|floatformat:2 }} m</span>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="metric-box highlight">
+                            <span class="metric-label">Isolação Antiaderente (Armalon) — Recomendado</span>
+                            <span class="metric-value">{{ cons.armalon_metros_margem|floatformat:2 }} m</span>
+                            <span class="metric-label mt-1">Calculado: {{ cons.armalon_metros_total|floatformat:2 }} m</span>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="metric-box highlight">
+                            <span class="metric-label">Tubo Termorretrátil — Recomendado</span>
+                            <span class="metric-value">{{ cons.termoretratil_metros_margem|floatformat:2 }} m</span>
+                            <span class="metric-label mt-1">Calculado: {{ cons.termoretratil_metros_total|floatformat:2 }} m</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- CARD 3: QUÍMICOS, RESINAS, MASSAS E SOLDA -->
+        <div class="card mb-4">
+            <div class="card-header">
+                <strong>Resinas, Tintas, Massas Condutivas e Solda (Consolidado)</strong>
+            </div>
+            <div class="card-body">
+                <div class="row g-3">
+                    <div class="col-md-4">
+                        <div class="metric-box highlight">
+                            <span class="metric-label">Verniz Condutivo — Recomendado</span>
+                            <span class="metric-value">{{ cons.verniz_condutivo_kg_margem|floatformat:2 }} kg</span>
+                            <span class="metric-label mt-1">Calculado: {{ cons.verniz_condutivo_kg_total|floatformat:2 }} kg</span>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="metric-box highlight">
+                            <span class="metric-label">Consolidação Condutores (Iso 3004 A/B) — Rec.</span>
+                            <span class="metric-value">{{ cons.iso_3004_kg_margem|floatformat:2 }} kg ({{ cons.iso_3004_embalagens_margem }} emb.)</span>
+                            <span class="metric-label mt-1">Calculado: {{ cons.iso_3004_kg_total|floatformat:2 }} kg ({{ cons.iso_3004_embalagens_total }} emb.)</span>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="metric-box highlight">
+                            <span class="metric-label">Resina de Impregnação (CY) — Recomendado</span>
+                            <span class="metric-value">{{ cons.resina_cy_kg_margem|floatformat:2 }} kg</span>
+                            <span class="metric-label mt-1">Calculado: {{ cons.resina_cy_kg_total|floatformat:2 }} kg</span>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="metric-box highlight">
+                            <span class="metric-label">Resina / Tinta Acabamento (F) — Recomendado</span>
+                            <span class="metric-value">{{ cons.resina_f_kg_margem|floatformat:2 }} kg</span>
+                            <span class="metric-label mt-1">Calculado: {{ cons.resina_f_kg_total|floatformat:2 }} kg</span>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="metric-box highlight">
+                            <span class="metric-label">Massa Condutiva (Total A + B) — Recomendado</span>
+                            <span class="metric-value">{{ cons.massa_condutiva_total_margem|floatformat:2 }} kg</span>
+                            <span class="metric-label mt-1">Calculado: {{ cons.massa_condutiva_total_kg|floatformat:2 }} kg (A: {{ cons.massa_condutiva_comp_a_kg|floatformat:2 }} | B: {{ cons.massa_condutiva_comp_b_kg|floatformat:2 }})</span>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="metric-box highlight">
+                            <span class="metric-label">Vareta de Solda / Brasagem — Recomendado</span>
+                            <span class="metric-value">{{ cons.silfoscoper_varetas_margem }} un. ({{ cons.silfoscoper_kg_margem|floatformat:2 }} kg)</span>
+                            <span class="metric-label mt-1">Calculado: {{ cons.silfoscoper_varetas_total }} un. ({{ cons.silfoscoper_kg_total|floatformat:2 }} kg)</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    {% endwith %}
+{% endif %}
+{% endblock %}

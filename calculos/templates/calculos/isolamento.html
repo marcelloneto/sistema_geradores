@@ -1,355 +1,288 @@
-{% extends 'calculos/home.html' %}
+{% extends "calculos/home.html" %}
+{% load l10n %}
+
 {% block content %}
-{% load humanize l10n %}
-<body>
-<form method="post">
+<h2 class="fw-bold mb-3">Cálculos de Isolamento, Fitas e Proteção</h2>
+
+<!-- Barra de Simulação -->
+{% localize off %}
+<form method="post" class="card p-3 mb-4 bg-white">
     {% csrf_token %}
-
-    <div class="row align-items-end">
-
-        <div class="col-md-3">
-            <label class="form-label">
-                Fita de Isolação
-            </label>
-            
-            <select name="isolacao_principal" class="form-select">
-                
-                {% for opcao in opcoes %}
-                    <option value="{{ forloop.counter0 }}"
-                        {% if forloop.counter0|stringformat:"s" == index_iso|stringformat:"s" %}
-                            selected
-                        {% endif %}
-                    >
+    <div class="row align-items-end g-3">
+        <div class="col-md-4">
+            <label class="form-label small fw-semibold">Isolação Principal (Prepreg)</label>
+            <select name="iso_principal_id" class="form-select">
+                <option value="">Selecione...</option>
+                {% for opcao in opcoes_isolacao %}
+                    <option value="{{ opcao.id }}"
+                        {% if overrides.iso_principal and overrides.iso_principal.id == opcao.id %}selected{% endif %}>
                         {{ opcao.nome }}
                     </option>
                 {% endfor %}
             </select>
         </div>
 
-        <div class="col-md-2">
-            <label class="form-label">
-                Fator de Sobreposição
-            </label>
-
+        <div class="col-md-3">
+            <label class="form-label small fw-semibold">Sobreposição Isolação Principal (%)</label>
             <div class="input-group">
-                <input
-                    type="number"
-                    name="sobreposicao"
-                    class="form-control"
-                    step="1.00"
-                    min="0"
-                    max="100"
-                    value="{{ sobreposicao }}">
-
+                <input type="number" name="sobreposicao_iso_principal_pct" class="form-control" step="1" min="0" max="95"
+                       value="{{ sobreposicao|stringformat:'0.2f' }}">
                 <span class="input-group-text">%</span>
             </div>
         </div>
 
-        <div class="col-md-2">
-            <label class="form-label">
-                Coeficiente de Segurança
-            </label>
-
-            <input
-                type="number"
-                name="coeficiente_seguranca"
-                class="form-control"
-                step="0.1"
-                min="1"
-                value="{{ coeficiente_seguranca }}">
-                
+        <div class="col-md-3">
+            <label class="form-label small fw-semibold">Coeficiente de Segurança</label>
+            <input type="number" name="coeficiente_seguranca" class="form-control" step="0.01" min="1"
+                   value="{{ coeficiente_seguranca|stringformat:'0.2f' }}">
         </div>
 
         <div class="col-md-2">
-            <button
-                type="submit"
-                name="acao"
-                value="atualizar_sessao"
-                class="btn btn-warning w-100">
-                Aplicar
-            </button>
-        </div>
-
-    </div>
-
-
-    <div class="card mt-4">
-
-        <div class="card-header">
-            <strong>Resultados Técnicos do Isolante {{ iso_escolhido.nome }}</strong>
-        </div>
-
-        <div class="card-body">
-
-            {% if resultados %}
-
-                <div class="row">
-
-                    {% for campo, valor in resultados.items %}
-
-                        <div class="col-md-3 mb-3">
-
-                            <div class="border rounded p-2 h-100">
-
-                                <small class="text-muted d-block">
-                                    {{ campo }}
-                                </small>
-                                
-                                <strong>
-                                    
-                                    {{ valor.0|floatformat:"-2" }}
-                                    {{ valor.1 }}
-
-                                </strong>
-                                
-
-                            </div>
-
-                        </div>
-
-                    {% endfor %}
-
-                </div>
-
-            {% else %}
-
-                <div class="alert alert-secondary mb-0">
-                    O condutor selecionado não possui dados cadastrados
-                </div>
-
-            {% endif %}
-
-        </div>
-
-    </div>
-    <div class="card mt-4">
-        <div class="card-header">
-            <strong>Dados Técnicos do Tecido Isolante {{ iso_escolhido.nome }}</strong>
-        </div>
-
-        <div class="card-body">
-
-            {% if iso_escolhido.parametros %}
-
-                <div class="row">
-
-                    {% for campo, valor in iso_escolhido.parametros.items %}
-
-                        <div class="col-md-4 mb-3">
-
-                            <div class="border rounded p-2 h-100">
-
-                                <small class="text-muted d-block">
-                                    {{ campo }}
-                                </small>
-
-                                <strong>
-                                    {% if valor.unidade %}
-                                        {{ valor.valor|floatformat:"-2" }}
-                                    {% else %}
-                                        {{ valor.valor }}
-                                    {% endif %}
-
-                                    {% if valor.unidade %}
-                                        {{ valor.unidade }}
-                                    {% endif %}
-                                </strong>
-
-                            </div>
-
-                        </div>
-
-                    {% endfor %}
-
-                </div>
-
-            {% else %}
-
-                <div class="alert alert-secondary mb-0">
-                    Nenhum dado encontrado.
-                </div>
-
-            {% endif %}
-
+            <button type="submit" class="btn btn-warning w-100 fw-semibold">Aplicar</button>
         </div>
     </div>
-
-    {% for chave, fita in fitas.items %}
-    <hr>
-        
-        <div class="row align-items-end">
-
-            <div class="col-md-3">
-                <label class="form-label">
-                    {{ fita.label }}
-                </label>
-                
-                <select name="{{ chave }}"  class="form-select">
-                    
-                    {% for opcao, dados in opcoes_fitas.items %}
-                            
-                            <option value="{{ forloop.counter0 }}"
-                                
-                                {% if chave|stringformat:"s" == "fita_condutiva" %}
-                            
-                                    {% if forloop.counter0|stringformat:"s" == index_fitas.index_fita_condutiva|stringformat:"s" %}
-                                        selected
-                                    {% endif %}
-                                
-                                {% elif chave|stringformat:"s" == "fita_semicondutiva" %}
-                            
-                                    {% if forloop.counter0|stringformat:"s" == index_fitas.index_fita_semicondutiva|stringformat:"s" %}
-                                        selected
-                                    {% endif %}
-
-                                {% elif chave|stringformat:"s" == "fita_acabamento" %}
-                        
-                                    {% if forloop.counter0|stringformat:"s" == index_fitas.index_fita_acabamento|stringformat:"s" %}
-                                        selected
-                                    {% endif %}
-                                {% endif %}
-                            >
-                                {{ dados.nome }}
-                            </option>
-                    {% endfor %}
-                </select>
-            </div>
-
-            <div class="col-md-2">
-                <label class="form-label">
-                    Fator de Sobreposição
-                </label>
-
-                <div class="input-group">
-                    <input
-                        type="number"
-                        name="sobreposicao_{{ chave }}"
-                        class="form-control"
-                        step="1.00"
-                        min="0"
-                        max="100"
-                        value="{{ fita.sobreposicao }}">
-
-                    <span class="input-group-text">%</span>
-                </div>
-            </div>
-
-            <div class="col-md-2">
-                <label class="form-label">
-                    Coeficiente de Segurança
-                </label>
-
-                <input
-                    type="number"
-                    name="coeficiente_seguranca_{{ chave }}"
-                    class="form-control"
-                    step="0.1"
-                    min="1"
-                    value="{{ fita.coeficiente_seguranca }}">
-                    
-            </div>
-
-            <div class="col-md-2">
-                <button
-                    type="submit"
-                    name="acao"
-                    value="atualizar_sessao"
-                    class="btn btn-warning w-100">
-                    Aplicar
-                </button>
-            </div>
-
-        </div>
-    
-    <div class="card mt-4">
-        <div class="card-header">
-            <strong>Resultados Técnicos da {{ fita.label }} {{ fita.escolhida.nome }}</strong>
-        </div>
-        <div class="card-body">
-            <div class="row">
-                {% for campo, valor in fita.resultados.items %}
-                
-                    <div class="col-md-3 mb-3">
-
-                        <div class="border rounded p-2 h-100">
-
-                            <small class="text-muted d-block">
-                                {{ campo }}
-                            </small>
-                            
-                            <strong>
-                                
-                                {{ valor.0|floatformat:"-2" }}
-                                {{ valor.1 }}
-
-                            </strong>
-                            
-
-                        </div>
-
-                    </div>
-                {% endfor %}
-            </div>
-        </div>
-    </div>  
-    <div class="card mt-4">
-        <div class="card-header">
-            <strong>Dados Técnicos da {{ fita.label }} {{ fita.escolhida.nome }}</strong>
-        </div>
-
-        <div class="card-body">
-            
-            <div class="row">
-
-                {% for campo, valor in fita.escolhida.parametros.items %}
-
-                    <div class="col-md-4 mb-3">
-
-                        <div class="border rounded p-2 h-100">
-
-                            <small class="text-muted d-block">
-                                {{ campo }}
-                            </small>
-
-                            <strong>
-                                {% if valor.unidade %}
-                                    {{ valor.valor|floatformat:"-2" }}
-                                {% else %}
-                                    {{ valor.valor }}
-                                {% endif %}
-
-                                {% if valor.unidade %}
-                                    {{ valor.unidade }}
-                                {% endif %}
-                            </strong>
-
-                        </div>
-
-                    </div>
-
-                {% endfor %}
-
-            </div>
-        </div>
-    </div>
-
-{% endfor %}
 </form>
+{% endlocalize %}
+
+{% if calculos and calculos.status == "ok" %}
+    <!-- Tags Selecionáveis de Visualização (apenas para Barras Roebel) -->
+    {% if not calculos.is_multiespira %}
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+        <div class="btn-group" role="group" aria-label="Filtro de camada">
+            <button type="button" class="btn btn-primary btn-sm tag-lado-btn" data-target="iso-view-total" onclick="selecionarTagLado(this)">
+                <i class="bi bi-layers-fill me-1"></i> Total Consolidado ({{ calculos.quantidade_barras_considerada }} barras)
+            </button>
+            {% if calculos.fundo %}
+                <button type="button" class="btn btn-outline-primary btn-sm tag-lado-btn" data-target="iso-view-fundo" onclick="selecionarTagLado(this)">
+                    Barra de Fundo ({{ calculos.fundo.n_barras }} barras)
+                </button>
+            {% endif %}
+            {% if calculos.topo %}
+                <button type="button" class="btn btn-outline-primary btn-sm tag-lado-btn" data-target="iso-view-topo" onclick="selecionarTagLado(this)">
+                    Barra de Topo ({{ calculos.topo.n_barras }} barras)
+                </button>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- ===================================================================== -->
+    <!-- VISÃO 1: TOTAL CONSOLIDADO (MÁQUINA INTEIRA)                          -->
+    <!-- ===================================================================== -->
+    <div class="lado-panel" id="iso-view-total">
+        {% with res=calculos.fundo|default:calculos.topo cons=calculos.consolidado %}
+            <!-- 0. DIMENSÕES DE ISOLAÇÃO -->
+            {% if calculos.barras_iguais %}
+                {% include "calculos/partials/card_dimensoes_barra.html" with res=res titulo="Dimensões de Isolação (Médias, Isolada e Comprimento)" escopo="isolacao" %}
+            {% else %}
+                {% if calculos.fundo %}
+                    {% include "calculos/partials/card_dimensoes_barra.html" with res=calculos.fundo titulo="Dimensões de Isolação — Barra de Fundo" escopo="isolacao" %}
+                {% endif %}
+                {% if calculos.topo %}
+                    {% include "calculos/partials/card_dimensoes_barra.html" with res=calculos.topo titulo="Dimensões de Isolação — Barra de Topo" escopo="isolacao" %}
+                {% endif %}
+            {% endif %}
+
+            <!-- CARDS ESPECÍFICOS DE BOBINAS MULTIESPIRAS -->
+            {% if calculos.is_multiespira %}
+                <!-- ISOLAMENTO ENTRE ESPIRAS / PANQUECA -->
+                <div class="card mb-4">
+                    <div class="card-header">
+                        <strong>
+                            Isolação Entre Espiras / Panqueca —
+                            {{ res.resultado_iso_espiras.material.nome|default:"Não selecionada" }}
+                        </strong>
+                    </div>
+                    <div class="card-body">
+                        {% if res and res.resultado_iso_espiras.calculavel %}
+                            <div class="row g-3">
+                                <div class="col-md-4"><div class="metric-box"><span class="metric-label">Por Bobina</span><span class="metric-value">{{ res.resultado_iso_espiras.metros_barra|floatformat:2 }} m</span></div></div>
+                                <div class="col-md-4"><div class="metric-box"><span class="metric-label">Total Máquina (Calculado)</span><span class="metric-value">{{ cons.iso_espiras_metros_total|floatformat:2 }} m</span></div></div>
+                                <div class="col-md-4"><div class="metric-box highlight"><span class="metric-label">Total Máquina (Recomendado)</span><span class="metric-value">{{ cons.iso_espiras_metros_margem|floatformat:2 }} m ({{ cons.iso_espiras_rolos_total }} rolos)</span></div></div>
+                            </div>
+                        {% else %}
+                            <div class="alert alert-danger mb-0">{{ res.resultado_iso_espiras.motivo_indisponivel|default:"Isolação entre espiras não selecionada." }}</div>
+                        {% endif %}
+                    </div>
+                </div>
+
+                <!-- FITA CONDUTIVA (PARTE RETA) -->
+                <div class="card mb-4">
+                    <div class="card-header">
+                        <strong>
+                            Fita Condutiva (Parte Reta) —
+                            {{ res.resultado_fita_condutiva.material.nome|default:"Não selecionada" }}
+                        </strong>
+                    </div>
+                    <div class="card-body">
+                        {% if res and res.resultado_fita_condutiva.calculavel %}
+                            <div class="row g-3">
+                                <div class="col-md-4"><div class="metric-box"><span class="metric-label">Voltas por Bobina</span><span class="metric-value">{{ res.resultado_fita_condutiva.voltas_barra }}</span></div></div>
+                                <div class="col-md-4"><div class="metric-box"><span class="metric-label">Total Máquina (Calculado)</span><span class="metric-value">{{ cons.fita_condutiva_metros_total|floatformat:2 }} m</span></div></div>
+                                <div class="col-md-4"><div class="metric-box highlight"><span class="metric-label">Total Máquina (Recomendado)</span><span class="metric-value">{{ cons.fita_condutiva_metros_margem|floatformat:2 }} m ({{ cons.fita_condutiva_rolos_total }} rolos)</span></div></div>
+                            </div>
+                        {% else %}
+                            <div class="alert alert-danger mb-0">{{ res.resultado_fita_condutiva.motivo_indisponivel|default:"Fita condutiva não selecionada." }}</div>
+                        {% endif %}
+                    </div>
+                </div>
+            {% endif %}
+
+            <!-- 1. ISOLAÇÃO PRINCIPAL -->
+            <div class="card mb-4">
+                <div class="card-header">
+                    <strong>Isolação Principal (Total Máquina) — {{ overrides.iso_principal.nome|default:"Não selecionada" }}</strong>
+                </div>
+                <div class="card-body">
+                    {% if res and res.resultado_iso_principal.calculavel %}
+                        <div class="row g-3">
+                            <div class="col-md-4"><div class="metric-box"><span class="metric-label">Número de Camadas</span><span class="metric-value">{{ res.resultado_iso_principal.camadas }}</span></div></div>
+                            <div class="col-md-4"><div class="metric-box"><span class="metric-label">Total Máquina (Calculado)</span><span class="metric-value">{{ cons.iso_principal_metros_total|floatformat:2 }} m</span></div></div>
+                            <div class="col-md-4"><div class="metric-box highlight"><span class="metric-label">Total Máquina (Recomendado)</span><span class="metric-value">{{ cons.iso_principal_metros_margem|floatformat:2 }} m ({{ cons.iso_principal_rolos_total }} rolos)</span></div></div>
+                        </div>
+                    {% else %}
+                        <div class="alert alert-danger mb-0">{{ res.resultado_iso_principal.motivo_indisponivel|default:"Não foi possível calcular a isolação principal." }}</div>
+                    {% endif %}
+                </div>
+            </div>
+
+            <!-- 2. FITA SEMICONDUTIVA -->
+            <div class="card mb-4">
+                <div class="card-header">
+                    <strong>Fita Semicondutiva (Total Máquina) — {{ overrides.fita_semicondutiva.nome|default:"Não selecionada" }}</strong>
+                </div>
+                <div class="card-body">
+                    {% if res and res.resultado_fita_semicondutiva.calculavel %}
+                        <div class="row g-3">
+                            <div class="col-md-4"><div class="metric-box"><span class="metric-label">Sobreposição</span><span class="metric-value">{{ res.resultado_fita_semicondutiva.sobreposicao_pct|floatformat:2 }}%</span></div></div>
+                            <div class="col-md-4"><div class="metric-box"><span class="metric-label">Total Máquina (Calculado)</span><span class="metric-value">{{ cons.semicondutiva_metros_total|floatformat:2 }} m</span></div></div>
+                            <div class="col-md-4"><div class="metric-box highlight"><span class="metric-label">Total Máquina (Recomendado)</span><span class="metric-value">{{ cons.semicondutiva_metros_margem|floatformat:2 }} m ({{ cons.semicondutiva_rolos_total }} rolos)</span></div></div>
+                        </div>
+                    {% else %}
+                        <div class="alert alert-danger mb-0">{{ res.resultado_fita_semicondutiva.motivo_indisponivel|default:"Não foi possível calcular a fita semicondutiva." }}</div>
+                    {% endif %}
+                </div>
+            </div>
+
+            <!-- 3. FITA / CADARÇO FIBRA DE VIDRO -->
+            <div class="card mb-4">
+                <div class="card-header">
+                    <strong>Fita / Cadarço Fibra de Vidro (Total Máquina) — {{ overrides.fita_fibra_vidro.nome|default:"Não selecionada" }}</strong>
+                </div>
+                <div class="card-body">
+                    {% if res and res.resultado_fita_fibra_vidro.calculavel %}
+                        <div class="row g-3">
+                            <div class="col-md-4"><div class="metric-box"><span class="metric-label">Sobreposição</span><span class="metric-value">{{ res.resultado_fita_fibra_vidro.sobreposicao_pct|floatformat:2 }}%</span></div></div>
+                            <div class="col-md-4"><div class="metric-box"><span class="metric-label">Total Máquina (Calculado)</span><span class="metric-value">{{ cons.fibra_vidro_metros_total|floatformat:2 }} m</span></div></div>
+                            <div class="col-md-4"><div class="metric-box highlight"><span class="metric-label">Total Máquina (Recomendado)</span><span class="metric-value">{{ cons.fibra_vidro_metros_margem|floatformat:2 }} m ({{ cons.fibra_vidro_rolos_total }} rolos)</span></div></div>
+                        </div>
+                    {% else %}
+                        <div class="alert alert-danger mb-0">{{ res.resultado_fita_fibra_vidro.motivo_indisponivel|default:"Não foi possível calcular a fita de fibra de vidro." }}</div>
+                    {% endif %}
+                </div>
+            </div>
+
+            <!-- 4. ARMALON E TERMORRETRÁTIL -->
+            <div class="card mb-4">
+                <div class="card-header">
+                    <strong>Isolação Antiaderente (Armalon) e Tubo Termorretrátil (Total Máquina)</strong>
+                </div>
+                <div class="card-body">
+                    <div class="row g-3">
+                        {% if res and res.resultado_armalon.calculavel %}
+                            <div class="col-md-4"><div class="metric-box"><span class="metric-label">Armalon — Faixas / Unidade</span><span class="metric-value">{{ res.resultado_armalon.n_faixas_barra }} faixa(s)</span></div></div>
+                            <div class="col-md-4"><div class="metric-box"><span class="metric-label">Armalon — Calculado</span><span class="metric-value">{{ cons.armalon_metros_total|floatformat:2 }} m</span></div></div>
+                            <div class="col-md-4"><div class="metric-box highlight"><span class="metric-label">Armalon — Recomendado</span><span class="metric-value">{{ cons.armalon_metros_margem|floatformat:2 }} m</span></div></div>
+                        {% else %}
+                            <div class="col-12"><div class="alert alert-danger mb-2">{{ res.resultado_armalon.motivo_indisponivel|default:"Armalon não selecionado ou sem largura cadastrada." }}</div></div>
+                        {% endif %}
+
+                        {% if res and res.resultado_termoretratil.calculavel %}
+                            <div class="col-md-4"><div class="metric-box"><span class="metric-label">Termorretrátil — Por Unidade</span><span class="metric-value">{{ res.resultado_termoretratil.metros_barra|floatformat:2 }} m</span></div></div>
+                            <div class="col-md-4"><div class="metric-box"><span class="metric-label">Termorretrátil — Calculado</span><span class="metric-value">{{ cons.termoretratil_metros_total|floatformat:2 }} m</span></div></div>
+                            <div class="col-md-4"><div class="metric-box highlight"><span class="metric-label">Termorretrátil — Recomendado</span><span class="metric-value">{{ cons.termoretratil_metros_margem|floatformat:2 }} m</span></div></div>
+                        {% else %}
+                            <div class="col-12"><div class="alert alert-danger mb-0">{{ res.resultado_termoretratil.motivo_indisponivel|default:"Tubo termorretrátil não selecionado." }}</div></div>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        {% endwith %}
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- VISÕES 2 e 3: DETALHAMENTO INDIVIDUAL (BARRA DE FUNDO E TOPO)         -->
+    <!-- ===================================================================== -->
+    {% if not calculos.is_multiespira %}
+        {% for lado_chave, res in calculos.items %}
+            {% if lado_chave == "fundo" or lado_chave == "topo" %}
+                {% if res %}
+                    <div class="lado-panel d-none" id="iso-view-{{ lado_chave }}">
+                        {% include "calculos/partials/card_dimensoes_barra.html" with res=res titulo="Dimensões de Isolação da Barra (Médias, Isolada e Comprimento)" escopo="isolacao" %}
+                        <div class="card mb-4">
+                            <div class="card-header">
+                                <strong>Isolação Principal — {% if lado_chave == "fundo" %}Barra de Fundo{% else %}Barra de Topo{% endif %} ({{ res.n_barras }} barras)</strong>
+                            </div>
+                            <div class="card-body">
+                                {% if res.resultado_iso_principal.calculavel %}
+                                    <div class="row g-3">
+                                        <div class="col-md-4"><div class="metric-box"><span class="metric-label">Perímetro Médio (Reta / Cabeceira)</span><span class="metric-value">{{ res.perimetro_med_reta_mm|floatformat:2 }} / {{ res.perimetro_med_cabeceira_mm|floatformat:2 }} mm</span></div></div>
+                                        <div class="col-md-4"><div class="metric-box"><span class="metric-label">Camadas / Voltas por Barra</span><span class="metric-value">{{ res.resultado_iso_principal.camadas }} cam. • {{ res.resultado_iso_principal.voltas_barra }} voltas</span></div></div>
+                                        <div class="col-md-4"><div class="metric-box"><span class="metric-label">Comprimento por Barra</span><span class="metric-value">{{ res.resultado_iso_principal.metros_barra|floatformat:2 }} m</span></div></div>
+                                        <div class="col-md-4"><div class="metric-box"><span class="metric-label">Total ({{ lado_chave|title }} — Calculado)</span><span class="metric-value">{{ res.resultado_iso_principal.metros_total|floatformat:2 }} m ({{ res.resultado_iso_principal.rolos_total }} rl)</span></div></div>
+                                        <div class="col-md-4"><div class="metric-box highlight"><span class="metric-label">Total ({{ lado_chave|title }} — Recomendado)</span><span class="metric-value">{{ res.resultado_iso_principal.metros_total_margem|floatformat:2 }} m ({{ res.resultado_iso_principal.rolos_total_margem }} rl)</span></div></div>
+                                    </div>
+                                {% else %}
+                                    <div class="alert alert-danger mb-0">{{ res.resultado_iso_principal.motivo_indisponivel }}</div>
+                                {% endif %}
+                            </div>
+                        </div>
+
+                        <div class="card mb-4">
+                            <div class="card-header">
+                                <strong>Fitas e Proteções — {% if lado_chave == "fundo" %}Barra de Fundo{% else %}Barra de Topo{% endif %}</strong>
+                            </div>
+                            <div class="card-body">
+                                <div class="row g-3">
+                                    {% if res.resultado_fita_semicondutiva.calculavel %}
+                                        <div class="col-md-4"><div class="metric-box"><span class="metric-label">Semicondutiva — Por Barra ({{ res.resultado_fita_semicondutiva.voltas_barra }} voltas)</span><span class="metric-value">{{ res.resultado_fita_semicondutiva.metros_barra|floatformat:2 }} m</span></div></div>
+                                        <div class="col-md-4"><div class="metric-box"><span class="metric-label">Semicondutiva — Calculado</span><span class="metric-value">{{ res.resultado_fita_semicondutiva.metros_total|floatformat:2 }} m</span></div></div>
+                                        <div class="col-md-4"><div class="metric-box highlight"><span class="metric-label">Semicondutiva — Recomendado</span><span class="metric-value">{{ res.resultado_fita_semicondutiva.metros_total_margem|floatformat:2 }} m ({{ res.resultado_fita_semicondutiva.rolos_total_margem }} rl)</span></div></div>
+                                    {% endif %}
+
+                                    {% if res.resultado_fita_fibra_vidro.calculavel %}
+                                        <div class="col-md-4"><div class="metric-box"><span class="metric-label">Fibra de Vidro — Por Barra ({{ res.resultado_fita_fibra_vidro.voltas_barra }} voltas)</span><span class="metric-value">{{ res.resultado_fita_fibra_vidro.metros_barra|floatformat:2 }} m</span></div></div>
+                                        <div class="col-md-4"><div class="metric-box"><span class="metric-label">Fibra de Vidro — Calculado</span><span class="metric-value">{{ res.resultado_fita_fibra_vidro.metros_total|floatformat:2 }} m</span></div></div>
+                                        <div class="col-md-4"><div class="metric-box highlight"><span class="metric-label">Fibra de Vidro — Recomendado</span><span class="metric-value">{{ res.resultado_fita_fibra_vidro.metros_total_margem|floatformat:2 }} m ({{ res.resultado_fita_fibra_vidro.rolos_total_margem }} rl)</span></div></div>
+                                    {% endif %}
+
+                                    {% if res.resultado_armalon.calculavel %}
+                                        <div class="col-md-4"><div class="metric-box"><span class="metric-label">Armalon — Por Barra ({{ res.resultado_armalon.n_faixas_barra }} faixas)</span><span class="metric-value">{{ res.resultado_armalon.metros_barra|floatformat:2 }} m</span></div></div>
+                                        <div class="col-md-4"><div class="metric-box"><span class="metric-label">Armalon — Calculado</span><span class="metric-value">{{ res.resultado_armalon.metros_total|floatformat:2 }} m</span></div></div>
+                                        <div class="col-md-4"><div class="metric-box highlight"><span class="metric-label">Armalon — Recomendado</span><span class="metric-value">{{ res.resultado_armalon.metros_total_margem|floatformat:2 }} m</span></div></div>
+                                    {% endif %}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                {% endif %}
+            {% endif %}
+        {% endfor %}
+    {% endif %}
+{% endif %}
+
 <script>
-document.addEventListener("DOMContentLoaded", function () {
-    const scrollPos = sessionStorage.getItem("scrollPos");
-
-    if (scrollPos !== null) {
-        window.scrollTo(0, parseInt(scrollPos));
-        sessionStorage.removeItem("scrollPos");
-    }
-
-    document.querySelectorAll("form").forEach(form => {
-        form.addEventListener("submit", function () {
-            sessionStorage.setItem("scrollPos", window.scrollY);
+    function selecionarTagLado(btn) {
+        document.querySelectorAll(".tag-lado-btn").forEach(b => {
+            b.classList.remove("btn-primary");
+            b.classList.add("btn-outline-primary");
         });
-    });
-});
+        btn.classList.remove("btn-outline-primary");
+        btn.classList.add("btn-primary");
+
+        document.querySelectorAll(".lado-panel").forEach(p => p.classList.add("d-none"));
+        const painel = document.getElementById(btn.dataset.target);
+        if (painel) painel.classList.remove("d-none");
+    }
 </script>
-</body>
 {% endblock %}

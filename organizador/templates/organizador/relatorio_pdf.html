@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <title>Evolução do Projeto</title>
+    <style>
+        @page {
+            size: A4 landscape;
+            margin: 1cm;
+            @frame footer {
+                -pdf-frame-content: footer_content;
+                bottom: 0.5cm; left: 1cm; right: 1cm; height: 1cm;
+            }
+        }
+        body { font-family: Helvetica, sans-serif; color: #333; font-size: 10px; line-height: 1.1; }
+        .header { text-align: center; border-bottom: 2px solid #0056b3; padding-bottom: 5px; margin-bottom: 10px; }
+        h1 { color: #0056b3; font-size: 16px; margin-bottom: 2px; margin-top: 0; }
+        h2 { color: #444; font-size: 13px; border-bottom: 1px solid #ccc; padding-bottom: 2px; margin-top: 10px; margin-bottom: 5px; }
+        p { margin: 2px 0; }
+        .page-break { page-break-before: always; }
+        table { width: 100%; border-collapse: collapse; margin-top: 5px; }
+        th {
+            background-color: #f4f6f9;
+            border-bottom: 1.5px solid #0056b3;
+            padding: 3px 2px;
+            text-align: center;
+            font-weight: bold;
+            color: #333;
+            font-size: 9px;
+        }
+        td {
+            border-bottom: 1px solid #eee;
+            padding: 3px 2px;
+            vertical-align: middle;
+            text-align: center;
+        }
+        .td-left { text-align: left; font-weight: bold; font-size: 9px; color: #444; }
+        .valor-qtd { font-size: 11px; font-weight: bold; color: #111; }
+        .valor-pct { font-size: 8.5px; color: #777; }
+        .bar-bg { background-color: #e9ecef; width: 100%; height: 5px; border-radius: 2px; overflow: hidden; margin-top: 2px; }
+        .bar-fill { background-color: #0056b3; height: 5px; }
+    </style>
+</head>
+<body>
+
+    <div id="footer_content" style="text-align: right; font-size: 10px; color: #777; border-top: 1px solid #ddd; padding-top: 5px;">
+        Evolução do Projeto: OS {{ os.numero_os }} - Página <pdf:pagenumber> de <pdf:pagecount>
+    </div>
+
+    <div class="header">
+        <h1>Relatório de Evolução do Projeto: OS {{ os.numero_os }}</h1>
+        <p><strong>{{ os.nome_os|upper }}</strong></p>
+        <p style="color: #666; font-size: 11px;">Gerado em: {{ data_geracao }} | Volume Total: <strong>{{ total_docs }} documentos</strong></p>
+    </div>
+
+    <h2>1. Evolução Global do Projeto (Geral)</h2>
+    <table>
+        <thead>
+            <tr>
+                <th style="text-align: left; width: 40%;">Status (Etapa Atual)</th>
+                <th style="width: 20%;">Total de Documentos</th>
+                <th style="width: 40%; text-align: left;">% de Conclusão Global</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for s in status_geral_data %}
+            <tr>
+                <td class="td-left">{{ s.nome|upper }}</td>
+                <td><span class="valor-qtd">{{ s.total }}</span></td>
+                <td style="text-align: left;">
+                    <span class="valor-pct">{{ s.pct|floatformat:1 }}%</span>
+                    <div class="bar-bg"><div class="bar-fill" style="width: {{ s.pct|stringformat:'f' }}%; background-color: #17a2b8;"></div></div>
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <div class="page-break"></div>
+    <h2>2. Evolução por Conjuntos</h2>
+    <table>
+        <thead>
+            <tr>
+                <th style="text-align: left;">CONJUNTO</th>
+                <th>TOTAL DOCS</th>
+                {% for st in lista_status_gerais %}
+                <th>{{ st|upper }}</th>
+                {% endfor %}
+            </tr>
+        </thead>
+        <tbody>
+            {% for c in conjuntos_data %}
+            <tr {% if c.is_100_aprovado %}style="background-color: #d4edda;"{% endif %}>
+                <td class="td-left">{{ c.nome|upper }}</td>
+                <td {% if not c.is_100_aprovado %}style="background-color: #f9f9f9;"{% endif %}><span class="valor-qtd">{{ c.total }}</span></td>
+                {% for s in c.status_list %}
+                <td>
+                    <span class="valor-qtd">{{ s.qtd }}</span><br>
+                    <span class="valor-pct">({{ s.pct|floatformat:1 }}%)</span>
+                </td>
+                {% endfor %}
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <div class="page-break"></div>
+    <h2>3. Evolução por Subconjuntos</h2>
+    <table>
+        <thead>
+            <tr>
+                <th style="text-align: left;">SUBCONJUNTO</th>
+                <th>TOTAL DOCS</th>
+                {% for st in lista_status_gerais %}
+                <th>{{ st|upper }}</th>
+                {% endfor %}
+            </tr>
+        </thead>
+        <tbody>
+            {% for sc in subconjuntos_data %}
+            <tr {% if sc.is_100_aprovado %}style="background-color: #d4edda;"{% endif %}>
+                <td class="td-left">{{ sc.nome|upper }}</td>
+                <td {% if not sc.is_100_aprovado %}style="background-color: #f9f9f9;"{% endif %}><span class="valor-qtd">{{ sc.total }}</span></td>
+                {% for s in sc.status_list %}
+                <td>
+                    <span class="valor-qtd">{{ s.qtd }}</span><br>
+                    <span class="valor-pct">({{ s.pct|floatformat:1 }}%)</span>
+                </td>
+                {% endfor %}
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <div class="page-break"></div>
+    <h2>4. Evolução por Tipo de Documento</h2>
+    <table>
+        <thead>
+            <tr>
+                <th style="text-align: left;">TIPO DE DOCUMENTO</th>
+                <th>TOTAL DOCS</th>
+                {% for st in lista_status_gerais %}
+                <th>{{ st|upper }}</th>
+                {% endfor %}
+            </tr>
+        </thead>
+        <tbody>
+            {% for t in tipos_data %}
+            <tr {% if t.is_100_aprovado %}style="background-color: #d4edda;"{% endif %}>
+                <td class="td-left">{{ t.nome|upper }}</td>
+                <td {% if not t.is_100_aprovado %}style="background-color: #f9f9f9;"{% endif %}><span class="valor-qtd">{{ t.total }}</span></td>
+                {% for s in t.status_list %}
+                <td>
+                    <span class="valor-qtd">{{ s.qtd }}</span><br>
+                    <span class="valor-pct">({{ s.pct|floatformat:1 }}%)</span>
+                </td>
+                {% endfor %}
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+</body>
+</html>

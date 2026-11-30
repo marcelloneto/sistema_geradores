@@ -9,7 +9,16 @@ urlpatterns = [
     path('os/nova/', views.cadastrar_os, name='cadastrar_os'),
     path('os/<int:os_id>/editar/', views.editar_os, name='editar_os'),
     path('os/<int:os_id>/excluir/', views.excluir_os, name='excluir_os'),
-    
+
+    # Relatórios e Operações em Lote (adaptados de Organizador-de-projetos)
+    path('os/<int:os_id>/exportar-excel/', views.exportar_relatorio_excel, name='exportar_relatorio_excel'),
+    path('os/<int:os_id>/importar-excel/', views.importar_excel_view, name='importar_excel'),
+    path('os/<int:os_id>/baixar-modelo-excel/', views.baixar_modelo_excel_view, name='baixar_modelo_excel'),
+    path('os/<int:os_id>/exportar-pdf/', views.exportar_relatorio_pdf, name='exportar_relatorio_pdf'),
+    path('os/<int:os_id>/upload-lote/', views.upload_lote_view, name='upload_lote'),
+    path('os/<int:os_id>/baixar-zip/', views.baixar_lote_zip_view, name='baixar_lote_zip'),
+    path('os/<int:os_id>/atualizar-lote/', views.atualizar_documentos_lote_view, name='atualizar_documentos_lote'),
+
     # Conjunto
     path('os/<int:os_id>/conjunto/novo/', views.cadastrar_conjunto, name='cadastrar_conjunto'),
     path('conjunto/<int:pk>/editar/', views.editar_conjunto, name='editar_conjunto'),
@@ -30,7 +39,7 @@ urlpatterns = [
     path('documento/<int:pk>/editar/', views.editar_documento, name='editar_documento'),
     path('documento/<int:pk>/excluir/', views.excluir_documento, name='excluir_documento'),
 
-    # Janela Separada para Status, Caminhos e Revisão
+    # Janela Separada para Status, Caminhos, Revisão e Histórico
     path('documento/<int:pk>/gerenciar/', views.gerenciar_documento_arquivos, name='gerenciar_documento_arquivos'),
 
     path('documento/<int:pk>/visualizar-pdf/', views.visualizar_pdf, name='visualizar_pdf'),

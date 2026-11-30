@@ -1,228 +1,137 @@
-from decimal import Decimal
-import math
-from calculos.calculos.bobina import ResultadosBobinas
-from calculos.calculos.condutor import ResultadosCondutor
-from calculos.calculos.eletrica import ResultadosEletrica
-from calculos.calculos.estator import ResultadosEstator
+from decimal import Decimal, InvalidOperation
+from calculos.calculos.compilador import CompiladorCalculos
+from materiais.models import Condutor, Fita, Isolacao, MaterialSolda, ResinaVerniz, Termorretratil
+from operacao.services.ordem_service import OrdemService
 
 
-class Verificacao:
-    @staticmethod
-    def validar_valores(material):
-        if not material or not isinstance(material, dict):
-            return "Material não possui dados registrados"
+class CalculosMaquinaService:
+    """
+    Service central do app `calculos`.
+    Coordena a OS selecionada, simulações temporárias na sessão e formatação
+    dos resultados do `CompiladorCalculos` para os templates em grade de 3 colunas.
+    """
 
-        campos_obrigatorios = [
-            "altura_mm",
-            "largura_mm",
-            "altura_isolacao_mm",
-            "largura_isolacao_mm",
-            "densidade_kg_m3",
-        ]
-        for campo in campos_obrigatorios:
-            if material.get(campo) is None:
-                return "Material não possui dados registrados"
-        return None
+    def __init__(self, request, secao: str):
+        self.request = request
+        self.secao = secao
+        self.ordem_service = OrdemService("calculos")
+        self.ordens = self.ordem_service.listar_ordens()
+        self.ordem_selecionada = self.ordem_service.obter_ordem_selecionada(request)
+        self.maquina = getattr(self.ordem_selecionada, "maquina", None)
 
-    @staticmethod
-    def chamar_calculos(request, escolhido):
-        if escolhido is None:
-            return "nenhum condutor registrado"
-        ver = Verificacao.validar_valores(escolhido)
-        if ver:
-            return ver
-        return True
+        self._sincronizar_sessao()
 
+    def _sincronizar_sessao(self):
+        sim = self.request.session.setdefault("simulacao_calculos", {})
+        os_num = getattr(self.ordem_selecionada, "numero", None)
+        if sim.get("os_numero") != os_num:
+            self.request.session["simulacao_calculos"] = {"os_numero": os_num}
+            self.request.session.modified = True
 
-class Filtros:
-    def __init__(
-        self,
-        dados,
-        iso_sel={},
-        condutor={},
-        iso_principal={},
-        folga=0.4,
-        sobreposicao=Decimal(0.5),
-        fitas={},
-    ):
-        self.dados = dados
-        self.condutor_sel = condutor
-        self.iso_principal = iso_principal
-        self.iso_sel = iso_sel
-        self.fitas = fitas
+    def processar_post(self):
+        if self.request.method != "POST":
+            return
+        sim = self.request.session.setdefault("simulacao_calculos", {})
+        for chave, valor in self.request.POST.items():
+            if chave != "csrfmiddlewaretoken":
+                sim[chave] = valor
+        self.request.session.modified = True
 
-        self.estator = ResultadosEstator(dados["dados_estator"])
+    def _obter_obj_ou_padrao(self, model_cls, chave_sessao: str, obj_padrao):
+        sim = self.request.session.get("simulacao_calculos", {})
+        if chave_sessao in sim:
+            val = sim[chave_sessao]
+            if val in ("", "-1", None):
+                return None
+            return model_cls.objects.filter(pk=val).first()
+        return obj_padrao
 
-        if self.validar_dados(self.condutor_sel):
-            self.bobinas = ResultadosBobinas(
-                self.dados,
-                dados["dados_bobina"],
-                condutor,
-                iso_principal,
-                iso_sel,
-                folga,
-                sobreposicao,
-                fitas,
-            )
-            self.condutor = ResultadosCondutor(
-                self.dados, condutor, self.bobinas.calcular_comprimento()
-            )
+    def _montar_overrides(self) -> dict:
+        if not self.maquina:
+            return {}
 
-        self.eletrica = ResultadosEletrica(dados)
+        mat = getattr(self.maquina, "dados_bobinagem_roebel", None)
+        geom = getattr(self.maquina, "dados_geometricos", None)
+        sim = self.request.session.get("simulacao_calculos", {})
+        cond_fundo = self._obter_obj_ou_padrao(Condutor, "condutor_fundo_id", getattr(mat, "condutor", None))
+        cond_topo = self._obter_obj_ou_padrao(
+            Condutor,
+            "condutor_topo_id",
+            getattr(mat, "condutor_topo", None) or cond_fundo,
+        )
 
-    def validar_dados(self, secao):
-        return Verificacao.validar_valores(secao) is None
-
-    def calcular_condutor(self, coef):
-        if self.validar_dados(self.condutor_sel):
-            area_condutor = self.condutor.area
-            n_condutores_espira = self.dados["dados_estator"]["numero_condutores_por_espira"]
-            n_espiras_bobina = self.dados["dados_estator"]["numero_espiras_por_bobina"]
-            area_espira = self.bobinas.area_espira
-            area_total_espiras = self.bobinas.area_secao_cobre
-            comprimento_bobina = self.bobinas.calcular_comprimento_condutor()
-            volume_condutor_bobina = self.bobinas.volume_cobre
-            peso_condutor_barra = self.condutor.peso(volume_condutor_bobina) / 2
-            numero_barras = self.dados["dados_estator"]["numero_bobinas"] * 2
-            peso_condutor_bobina = self.condutor.peso(volume_condutor_bobina)
-            numero_bobinas = self.dados["dados_estator"]["numero_bobinas"]
-            peso_total_condutor = peso_condutor_bobina * numero_bobinas
-            peso_com_seguranca = peso_total_condutor * Decimal(float(str(coef).replace(",", ".")))
-
-            n_paralelos = self.dados["dados_estator"]["numero_paralelos"]
-            corrente = self.dados["maquina"]["corrente_a"]
-
-            densidade = self.eletrica.densidade_corrente(corrente, n_paralelos, area_espira)
-            largura_ranhura = self.dados["dados_geometricos"]["ranhura_b"]
-            espessura_iso = self.bobinas.parede_iso
-            tensao = self.dados["maquina"]["tensao_v"]
-            campo_eletrico = self.eletrica.campo_eletrico(tensao, espessura_iso)
-            espaco_calco = self.bobinas.espaco_para_calco
-
-            return {
-                "Área do Condutor": [area_condutor, "mm²"],
-                "Quantidade de condutores por espira": [n_condutores_espira, ""],
-                "Área da Espira": [area_espira, "mm²"],
-                "Quantidade de espiras por bobina": [n_espiras_bobina, ""],
-                "Área Total Espiras": [area_total_espiras, "mm²"],
-                "Comprimento da Barra": [comprimento_bobina / 2, "mm"],
-                "Peso de Cobre por Barra": [peso_condutor_barra, "kg"],
-                "Quantidade de Barras": [numero_barras, "unidades"],
-                "Comprimento da Bobina": [comprimento_bobina, "mm"],
-                "Peso de cobre por Bobina": [peso_condutor_bobina, "kg"],
-                "Quantidade de Bobinas": [numero_bobinas, "unidades"],
-                "Peso total de cobre": [peso_total_condutor, "kg"],
-                "Peso total de cobre (com segurança)": [peso_com_seguranca, "kg"],
-                "Largura da Ranhura": [largura_ranhura, "mm"],
-                "Espessura da Isolação": [espessura_iso, "mm"],
-                "Densidade de corrente": [densidade, "A/mm²"],
-                "Campo Elétrico": [campo_eletrico, "kV/mm"],
-                "Espaco para Calço": [espaco_calco, "mm"],
-            }
-        return None
-
-    def calcular_isolacao(self, coef):
-        altura_bobina_iso = self.bobinas.altura_bobina_iso
-        largura_bobina_iso = self.bobinas.largura_bobina_iso
-        perimetro_ext = self.bobinas.perimetro_externo
-        perimetro_int = self.bobinas.perimetro_interno
-        perimetro = self.bobinas.perimetro_medio
-
-        if self.iso_principal is not None:
-            n_voltas = self.bobinas.voltas_isolacao
-            l_fita_isolante_bobina = self.bobinas.comprimento_fita_isolante_bobina
-            l_fita_isolante_total = self.bobinas.comprimento_fita_isolante_total
-            rolos_fita_isolante_bobina = self.bobinas.rolo_fita_isolante_bobina
-            rolos_fita_isolante = self.bobinas.rolo_fita_isolante_total
-            n_camadas = self.bobinas.n_camadas_isolacao
-            rolos_seguranca = rolos_fita_isolante * Decimal(coef)
-
-            return {
-                "Altura total da Bobina": [altura_bobina_iso, "mm"],
-                "Largura total da Bobina": [largura_bobina_iso, "mm"],
-                "Perímetro da Bobina (sem isolação)": [perimetro_int, "mm"],
-                "Perímetro da Bobina Isolada": [perimetro_ext, "mm"],
-                "Perímetro médio da Isolação da Bobina": [perimetro, "mm"],
-                "Número de voltas": [n_voltas, ""],
-                "Número de camadas": [math.ceil(n_camadas), ""],
-                "Comprimento de fita por Bobina": [
-                    math.ceil(l_fita_isolante_bobina / Decimal(1000)),
-                    "metros",
-                ],
-                "Rolos de fita necessários por bobina": [
-                    math.ceil(rolos_fita_isolante_bobina),
-                    "rolos",
-                ],
-                "Comprimento de fita total": [
-                    math.ceil(l_fita_isolante_total / Decimal(1000)),
-                    "metros",
-                ],
-                "Rolos de Fita Isolante necessários": [math.ceil(rolos_fita_isolante), "rolos"],
-                "Rolos de Fita Isolante Necessários (com segurança)": [
-                    math.ceil(rolos_seguranca),
-                    "rolos",
-                ],
-            }
-
-    def calcular_fitas(self, coef):
-        FITAS_LABEL = {
-            "aplicacao_fita": "Comprimento de Aplicação",
-            "camadas": "Número de camadas",
-            "n_voltas": "Número de voltas",
-            "rolos_bobina": "Rolos de Fita Necessários por Bobina",
-            "comprimento_fita_bobina": "Comprimento de Fita por Bobina",
-            "comprimento_fita_total": "Comprimento de Fita Total",
-            "rolos_total": "Rolos de Fita Necessários",
-            "rolos_seguranca": "Rolos de Fita Necessários (com segurança)",
-        }
-        FITAS_UNIDADES = {
-            "aplicacao_fita": "mm",
-            "camadas": "",
-            "n_voltas": "",
-            "rolos_bobina": "rolos",
-            "comprimento_fita_bobina": "m",
-            "comprimento_fita_total": "m",
-            "rolos_total": "rolos",
-            "rolos_seguranca": "rolos",
-        }
-        FITAS_MULTIPLICADOR = {
-            "aplicacao_fita": 1,
-            "camadas": 1,
-            "n_voltas": 1,
-            "rolos_bobina": 1,
-            "comprimento_fita_bobina": 0.001,
-            "comprimento_fita_total": 0.001,
-            "rolos_total": 1,
-            "rolos_seguranca": 1,
+        overrides = {
+            "condutor_fundo": cond_fundo,
+            "condutor_topo": cond_topo,
+            "iso_panqueca": self._obter_obj_ou_padrao(Isolacao, "iso_panqueca_id", getattr(mat, "isolacao_panqueca", None)),
+            "iso_condutores": self._obter_obj_ou_padrao(Isolacao, "iso_condutores_id", getattr(mat, "isolacao_condutores", None)),
+            "iso_principal": self._obter_obj_ou_padrao(Isolacao, "iso_principal_id", getattr(mat, "isolacao_principal", None)),
+            "fita_condutiva": self._obter_obj_ou_padrao(Fita, "fita_condutiva_id", getattr(mat, "fita_condutiva", None)),
+            "fita_semicondutiva": self._obter_obj_ou_padrao(Fita, "fita_semicondutiva_id", getattr(mat, "fita_semicondutiva", None)),
+            "fita_fibra_vidro": self._obter_obj_ou_padrao(
+                Fita,
+                "fita_fibra_vidro_id",
+                getattr(mat, "cadarco_fibra_vidro", None) or getattr(mat, "fita_acabamento", None),
+            ),
+            "verniz_condutivo": self._obter_obj_ou_padrao(ResinaVerniz, "verniz_condutivo_id", getattr(mat, "verniz_condutivo", None)),
         }
 
-        fitas = self.bobinas.resultados_fitas
-        for fita in fitas:
-            fitas[fita]["rolos_seguranca"] = math.ceil(
-                fitas[fita]["rolos_total"] * Decimal(self.fitas[fita]["coeficiente_seguranca"])
-            )
+        folga_sim = self._parse_decimal(sim.get("folga_ranhura_mm"))
+        if folga_sim is not None:
+            overrides["folga_ranhura_mm"] = folga_sim
+        elif geom and geom.folga_ranhura is not None:
+            overrides["folga_ranhura_mm"] = geom.folga_ranhura
 
-        if fitas != {}:
-            return {
-                "fita_condutiva": self.context_fitas(
-                    fitas["fita_condutiva"], FITAS_LABEL, FITAS_UNIDADES, FITAS_MULTIPLICADOR
-                ),
-                "fita_semicondutiva": self.context_fitas(
-                    fitas["fita_semicondutiva"], FITAS_LABEL, FITAS_UNIDADES, FITAS_MULTIPLICADOR
-                ),
-                "fita_acabamento": self.context_fitas(
-                    fitas["fita_acabamento"], FITAS_LABEL, FITAS_UNIDADES, FITAS_MULTIPLICADOR
-                ),
-            }
+        coef_sim = self._parse_decimal(sim.get("coeficiente_seguranca"))
+        if coef_sim is not None:
+            overrides["coeficiente_seguranca"] = coef_sim
 
-    @staticmethod
-    def context_fitas(fita, label, unidades, multiplicador):
+        sobrep_sim = self._parse_decimal(sim.get("sobreposicao_iso_principal_pct"))
+        if sobrep_sim is not None:
+            overrides["sobreposicao_iso_principal_pct"] = sobrep_sim
+
+        return overrides
+
+    def compilar(self) -> dict | None:
+        if not self.maquina:
+            return None
+        overrides = self._montar_overrides()
+        return CompiladorCalculos(maquina=self.maquina, overrides=overrides).executar()
+
+    def contexto_base(self) -> dict:
+        calculos = self.compilar()
+        overrides = self._montar_overrides()
+        mat = getattr(self.maquina, "dados_bobinagem_roebel", None)
+
         return {
-            label[parametro]: [fita[parametro] * Decimal(multiplicador[parametro]), unidades[parametro]]
-            for parametro in fita
+            "ordens": self.ordens,
+            "ordem_selecionada": self.ordem_selecionada,
+            "maquina": self.maquina,
+            "secao": self.secao,
+            "calculos": calculos,
+            "overrides": overrides,
+            "coeficiente_seguranca": overrides.get("coeficiente_seguranca") or getattr(mat, "coeficiente_seguranca_bobinas", Decimal("1.10")),
+            "folga_ran": overrides.get("folga_ranhura_mm", Decimal("0")),
+            "sobreposicao": overrides.get("sobreposicao_iso_principal_pct") or getattr(mat, "sobreposicao_iso_principal", Decimal("50")),
+            # Catálogos para os selects de simulação
+            "opcoes_condutor": Condutor.objects.filter(ativo=True).order_by("prioridade", "nome"),
+            "opcoes_isolacao": Isolacao.objects.filter(ativo=True).order_by("prioridade", "nome"),
+            "opcoes_fitas": Fita.objects.filter(ativo=True).order_by("prioridade", "nome"),
+            "opcoes_vernizes": ResinaVerniz.objects.filter(ativo=True).exclude(
+                sistema_componentes=ResinaVerniz.SistemaComponentes.PARTE_SISTEMA
+            ).order_by("prioridade", "nome"),
+            "opcoes_termoretratil": Termorretratil.objects.filter(ativo=True).order_by("prioridade", "nome"),
+            "opcoes_solda": MaterialSolda.objects.filter(ativo=True).order_by("prioridade", "nome"),
         }
 
-    def verificar_iso(self, iso):
-        if iso != -1 and iso is not None and isinstance(iso, dict):
-            return iso.get("espessura_mm") or Decimal(0)
-        return Decimal(0)
+    @staticmethod
+    def _parse_decimal(valor, default=None):
+        if valor is None:
+            return default
+        texto = str(valor).strip().replace(",", ".")
+        if texto == "":
+            return default
+        try:
+            return Decimal(texto)
+        except InvalidOperation:
+            return default
