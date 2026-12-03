@@ -17,15 +17,13 @@ class OrdemServicoForm(forms.ModelForm):
     )
     tag_equipamento = forms.CharField(
         max_length=120,
-        required=True,
+        required=False,
         label="TAG / Equipamento",
-        error_messages={"required": "Informe a TAG ou identificação do equipamento."},
     )
     tipo_acionamento = forms.ChoiceField(
         choices=[("", "Selecione o acionamento..."), *TipoAcionamento.choices],
-        required=True,
+        required=False,
         label="Tipo de acionamento",
-        error_messages={"required": "Selecione o tipo de acionamento."},
     )
     usinas = forms.ModelMultipleChoiceField(
         queryset=Usinas.objects.order_by("nome"),
@@ -125,47 +123,23 @@ class OrdemServicoForm(forms.ModelForm):
     def clean(self):
         cleaned_data = super().clean()
         tipo_planta = cleaned_data.get("tipo_planta") or TipoPlanta.USINA
-        unidade_fabril = (cleaned_data.get("unidade_fabril") or "").strip()
-        tag_equipamento = (cleaned_data.get("tag_equipamento") or "").strip()
-        tipo_acionamento = (cleaned_data.get("tipo_acionamento") or "").strip()
-        usinas_sel = list(cleaned_data.get("usinas") or [])
-        maquinas_sel = list(cleaned_data.get("maquinas") or [])
+        unidade_fabril = (cleaned_data.get("unidade_fabril") or "").strip() or None
+        tag_equipamento = (cleaned_data.get("tag_equipamento") or "").strip() or None
+        tipo_acionamento = (cleaned_data.get("tipo_acionamento") or "").strip() or None
 
-        if not tag_equipamento:
-            self.add_error(
-                "tag_equipamento",
-                "Informe a TAG ou identificação do equipamento (ex.: UG-01, GMG-01).",
-            )
-        else:
-            cleaned_data["tag_equipamento"] = tag_equipamento
-
-        if not tipo_acionamento:
-            self.add_error(
-                "tipo_acionamento",
-                "Selecione o tipo de acionamento da máquina.",
-            )
+        cleaned_data["tag_equipamento"] = tag_equipamento
+        cleaned_data["tipo_acionamento"] = tipo_acionamento
 
         if tipo_planta == TipoPlanta.USINA:
-            usinas_maquinas = [m.usina_id for m in maquinas_sel if m.usina_id]
-            if not usinas_sel and not usinas_maquinas:
+            usinas_sel = list(cleaned_data.get("usinas") or [])
+            if len(usinas_sel) > 1:
                 self.add_error(
                     "usinas",
-                    "Para OS em Usina de Geração, selecione pelo menos uma Usina sob escopo.",
+                    "Cada Ordem de Serviço pode ter no máximo 1 usina/instalação vinculada.",
                 )
-            cleaned_data["unidade_fabril"] = ""
+            cleaned_data["unidade_fabril"] = None
         else:
-            if not unidade_fabril:
-                rotulo = (
-                    "o nome da Unidade / Planta Fabril"
-                    if tipo_planta == TipoPlanta.PLANTA_FABRIL
-                    else "o nome do Local / Instalação"
-                )
-                self.add_error(
-                    "unidade_fabril",
-                    f"Informe {rotulo}.",
-                )
-            else:
-                cleaned_data["unidade_fabril"] = unidade_fabril
+            cleaned_data["unidade_fabril"] = unidade_fabril
             cleaned_data["usinas"] = []
 
         return cleaned_data
@@ -181,10 +155,45 @@ class OrdemServicoForm(forms.ModelForm):
 
         instance.tipo_planta = tipo_planta
         instance.unidade_fabril = (
-            "" if tipo_planta == TipoPlanta.USINA else (self.cleaned_data.get("unidade_fabril") or "").strip()
+            None if tipo_planta == TipoPlanta.USINA else ((self.cleaned_data.get("unidade_fabril") or "").strip() or None)
         )
-        instance.tag_equipamento = (self.cleaned_data.get("tag_equipamento") or "").strip()
-        instance.tipo_acionamento = (self.cleaned_data.get("tipo_acionamento") or "").strip()
+        instance.tag_equipamento = (self.cleaned_data.get("tag_equipamento") or "").strip() or None
+        instance.tipo_acionamento = (self.cleaned_data.get("tipo_acionamento") or "").strip() or None
+
+        # Autopreenchimento de fallback a partir da usina / máquina selecionada
+        if tipo_planta == TipoPlanta.USINA and usinas_sel:
+            if not (instance.localizacao or "").strip():
+                locs = []
+                for u in usinas_sel:
+                    loc = (u.localizacao or "").strip()
+                    uf = (u.estado or "").strip().upper()
+                    txt = f"{loc} - {uf}" if (loc and uf and not loc.upper().endswith(uf)) else (loc or uf)
+                    if txt and txt not in locs:
+                        locs.append(txt)
+                if locs:
+                    instance.localizacao = "; ".join(locs)[:200]
+            if not instance.tipo_acionamento:
+                for u in usinas_sel:
+                    if (u.tipo or "").upper() in ("UHE", "PCH", "CGH"):
+                        instance.tipo_acionamento = TipoAcionamento.HIDROGERADOR
+                        break
+                    if (u.tipo or "").upper() == "UTE":
+                        instance.tipo_acionamento = TipoAcionamento.TURBOGERADOR_VAPOR
+                        break
+        if maquinas_sel:
+            if not instance.tag_equipamento:
+                tags = []
+                for m in maquinas_sel:
+                    t = (m.tag_equipamento or (m.unidade_geradora.nome if m.unidade_geradora_id else "") or "").strip()
+                    if t and t not in tags:
+                        tags.append(t)
+                if tags:
+                    instance.tag_equipamento = ", ".join(tags)[:120]
+            if not instance.tipo_acionamento:
+                for m in maquinas_sel:
+                    if m.tipo_acionamento:
+                        instance.tipo_acionamento = m.tipo_acionamento
+                        break
         instance.tipos_servico = tipos
         instance.componentes = componentes
 
@@ -204,11 +213,15 @@ class OrdemServicoForm(forms.ModelForm):
             instance.maquinas.set(maquinas_sel)
 
             if tipo_planta == TipoPlanta.USINA:
-                usinas_ids = {u.id for u in usinas_sel}
-                for m in maquinas_sel:
-                    if m.usina_id:
-                        usinas_ids.add(m.usina_id)
-                instance.usinas.set(list(usinas_ids))
+                usina_unica_id = None
+                if usinas_sel:
+                    usina_unica_id = usinas_sel[0].id
+                else:
+                    for m in maquinas_sel:
+                        if m.usina_id:
+                            usina_unica_id = m.usina_id
+                            break
+                instance.usinas.set([usina_unica_id] if usina_unica_id else [])
             else:
                 instance.usinas.clear()
 

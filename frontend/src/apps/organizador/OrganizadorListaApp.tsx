@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react'
 import type { OrganizadorListaInitialData } from './types'
+import { correspondeBusca, type ModoBusca } from '../../utils/busca'
 
 type SortField = 'numero_os' | 'descricao' | 'criado_por' | 'criado_em_iso' | 'total_documentos'
 type SortDirection = 'asc' | 'desc'
@@ -28,6 +29,7 @@ interface Props {
 
 export function OrganizadorListaApp({ initialData }: Props) {
   const [busca, setBusca] = useState('')
+  const [modoBusca, setModoBusca] = useState<ModoBusca>('palavras')
   const [sortField, setSortField] = useState<SortField>('criado_em_iso')
   const [sortDir, setSortDir] = useState<SortDirection>('desc')
   const searchRef = useRef<HTMLInputElement>(null)
@@ -51,7 +53,7 @@ export function OrganizadorListaApp({ initialData }: Props) {
     const termo = busca.trim().toLowerCase()
     const filtradas = initialData.ordens.filter((o) => {
       if (!termo) return true
-      return [
+      const texto = [
         o.numero_os,
         o.nome_os,
         o.descricao,
@@ -63,9 +65,9 @@ export function OrganizadorListaApp({ initialData }: Props) {
         ...(o.componentes || []),
         o.criado_por,
       ]
+        .filter(Boolean)
         .join(' ')
-        .toLowerCase()
-        .includes(termo)
+      return correspondeBusca(texto, termo, modoBusca)
     })
 
     const fator = sortDir === 'asc' ? 1 : -1
@@ -82,7 +84,7 @@ export function OrganizadorListaApp({ initialData }: Props) {
         }) * fator
       )
     })
-  }, [initialData.ordens, busca, sortField, sortDir])
+  }, [initialData.ordens, busca, modoBusca, sortField, sortDir])
 
   const kpis = useMemo(() => {
     let conjuntos = 0
@@ -203,25 +205,55 @@ export function OrganizadorListaApp({ initialData }: Props) {
 
         {/* Pesquisa */}
         <section className="mb-5 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="relative max-w-xl">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input
-              ref={searchRef}
-              type="text"
-              value={busca}
-              onChange={(e) => setBusca(e.target.value)}
-              placeholder="Buscar por nº da OS, descrição, cliente ou criador... (atalho /)"
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-8 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-700 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-500/20"
-            />
-            {busca && (
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="relative min-w-[260px] flex-1 max-w-xl">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                ref={searchRef}
+                type="text"
+                value={busca}
+                onChange={(e) => setBusca(e.target.value)}
+                placeholder={
+                  modoBusca === 'palavras'
+                    ? 'Buscar por palavras-chave (espaço = E, ; = OU, "..." = frase)... (/)'
+                    : 'Buscar pela frase exata (OS, descrição, cliente)... (/)'
+                }
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-8 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-700 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-500/20"
+              />
+              {busca && (
+                <button
+                  type="button"
+                  onClick={() => setBusca('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:bg-slate-200 hover:text-slate-700"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1 text-xs font-semibold">
               <button
                 type="button"
-                onClick={() => setBusca('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:bg-slate-200 hover:text-slate-700"
+                onClick={() => setModoBusca('palavras')}
+                className={`rounded-lg px-3 py-1 transition ${
+                  modoBusca === 'palavras'
+                    ? 'bg-slate-900 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
               >
-                <X className="h-4 w-4" />
+                Palavras-chave
               </button>
-            )}
+              <button
+                type="button"
+                onClick={() => setModoBusca('frase')}
+                className={`rounded-lg px-3 py-1 transition ${
+                  modoBusca === 'frase'
+                    ? 'bg-slate-900 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Frase exata
+              </button>
+            </div>
           </div>
         </section>
 

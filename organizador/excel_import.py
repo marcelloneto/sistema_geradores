@@ -169,12 +169,17 @@ def _normalizar_revisao(valor) -> str:
         return "R00"
     s = str(valor).strip().upper()
     if re.fullmatch(r"R\d{2}", s):
-        return s
+        num = int(s[1:])
+        if 0 <= num <= 9:
+            return s
+        return "R09"
     dig = re.sub(r"\D", "", s)
     if dig:
         num = int(dig)
-        if 0 <= num <= 20:
+        if 0 <= num <= 9:
             return f"R{num:02d}"
+        if num > 9:
+            return "R09"
     return "R00"
 
 
@@ -273,10 +278,6 @@ def _resolver_responsavel(valor, opcoes_validas: list[str]) -> str | None:
         return None
     s_norm = _norm(s)
     for op in opcoes_validas:
-        if _norm(op) == s_norm:
-            return op
-    # Se estiver dentro de CRIADOR_CHOICES
-    for op, _ in CRIADOR_CHOICES:
         if _norm(op) == s_norm:
             return op
     return None
@@ -574,6 +575,7 @@ def analisar_planilha_excel(
     return res
 
 
+@transaction.atomic
 def executar_importacao_excel(
     os_obj: OrdemServico,
     resultado: ResultadoAnaliseExcel,
@@ -602,8 +604,17 @@ def executar_importacao_excel(
             pulados += 1
             continue
 
+        sid = transaction.savepoint()
+        conj_keys_antes = set(conj_cache.keys())
+        sub_keys_antes = set(sub_cache.keys())
+        item_keys_antes = set(item_cache.keys())
         try:
             with transaction.atomic():
+                # 0. Se a OS ainda não possui itens, alinha o modelo da OS ao da planilha
+                if row.modelo_codigo and os_obj.modelo_codigo != row.modelo_codigo and not os_obj.possui_itens:
+                    os_obj.modelo_codigo = row.modelo_codigo
+                    os_obj.save()
+
                 # 1. Conjunto / Componente
                 conj = conj_cache.get(row.acronimo_vv)
                 if conj is None:
@@ -619,7 +630,6 @@ def executar_importacao_excel(
 
                     conj = Conjunto.objects.create(
                         os=os_obj,
-                        modelo_codigo=row.modelo_codigo,
                         acronimo_vv=row.acronimo_vv,
                         titulo_1=titulo_conj_safe,
                         disciplina=row.disciplina,
@@ -724,7 +734,15 @@ def executar_importacao_excel(
                         acao=f"Atualizado via importação de planilha Excel ({resultado.aba_utilizada})",
                     )
                     atualizados += 1
+            transaction.savepoint_commit(sid)
         except (ValidationError, Exception) as exc:
+            transaction.savepoint_rollback(sid)
+            for k in set(conj_cache.keys()) - conj_keys_antes:
+                conj_cache.pop(k, None)
+            for k in set(sub_cache.keys()) - sub_keys_antes:
+                sub_cache.pop(k, None)
+            for k in set(item_cache.keys()) - item_keys_antes:
+                item_cache.pop(k, None)
             erros.append(f"Linha {row.linha_excel} ({row.codigo_gerado}): {exc}")
 
     return {

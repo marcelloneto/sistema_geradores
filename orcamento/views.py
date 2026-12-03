@@ -55,43 +55,44 @@ def _to_int(value):
 
 
 def get_materiais_agrupados():
-    ordem_padrao = ("prioridade", "codigo_material", "nome")
+    ordem_padrao = ("codigo_material", "nome")
+    prefetch_precos = ("precos_fornecedores__fornecedor", "precos_fornecedores__unidade_preco")
 
     resinas_vernizes = (
         ResinaVerniz.objects.filter(ativo=True)
         .exclude(sistema_componentes=ResinaVerniz.SistemaComponentes.PARTE_SISTEMA)
-        .select_related("fornecedor", "unidade_preco")
+        .prefetch_related(*prefetch_precos)
         .order_by(*ordem_padrao)
     )
 
     fitas = (
         Fita.objects.filter(ativo=True)
-        .select_related("fornecedor", "unidade_preco")
+        .prefetch_related(*prefetch_precos)
         .order_by(*ordem_padrao)
     )
 
     cordoes = (
         CordaoPavio.objects.filter(ativo=True)
-        .select_related("fornecedor", "unidade_preco")
+        .prefetch_related(*prefetch_precos)
         .order_by(*ordem_padrao)
     )
 
     return {
         # Condutores
         "condutores": Condutor.objects.filter(ativo=True)
-        .select_related("fornecedor", "unidade_preco")
+        .prefetch_related(*prefetch_precos)
         .order_by(*ordem_padrao),
 
         # Isolações
         "mat_isolacao": Isolacao.objects.filter(ativo=True)
-        .select_related("fornecedor", "unidade_preco")
+        .prefetch_related(*prefetch_precos)
         .order_by(*ordem_padrao),
 
         "mat_iso_antiaderente": Isolacao.objects.filter(
             ativo=True,
             finalidades__contains=[Isolacao.Aplicacao.DESMOLDE],
         )
-        .select_related("fornecedor", "unidade_preco")
+        .prefetch_related(*prefetch_precos)
         .order_by(*ordem_padrao),
 
         # Resinas, Tintas, Massas e Vernizes
@@ -136,11 +137,11 @@ def get_materiais_agrupados():
 
         # Termorretráteis e Solda
         "mat_termoretratil": Termorretratil.objects.filter(ativo=True)
-        .select_related("fornecedor", "unidade_preco")
+        .prefetch_related(*prefetch_precos)
         .order_by(*ordem_padrao),
 
         "mat_solda": MaterialSolda.objects.filter(ativo=True)
-        .select_related("fornecedor", "unidade_preco")
+        .prefetch_related(*prefetch_precos)
         .order_by(*ordem_padrao),
 
         # Cordões, Calços, Conexões, Barramentos, Cunhas e Sensores
@@ -152,11 +153,11 @@ def get_materiais_agrupados():
         ),
 
         "mat_calco": Calco.objects.filter(ativo=True)
-        .select_related("fornecedor", "unidade_preco")
+        .prefetch_related(*prefetch_precos)
         .order_by(*ordem_padrao),
 
         "mat_conexao": MaterialAuxiliar.objects.filter(ativo=True)
-        .select_related("fornecedor", "unidade_preco")
+        .prefetch_related(*prefetch_precos)
         .order_by(*ordem_padrao),
 
         "mat_barramento": Material.objects.filter(
@@ -167,15 +168,15 @@ def get_materiais_agrupados():
             | Q(codigo_material__startswith="BAR-"),
             ativo=True,
         )
-        .select_related("fornecedor", "unidade_preco")
+        .prefetch_related(*prefetch_precos)
         .order_by(*ordem_padrao),
 
         "mat_cunha": Cunha.objects.filter(ativo=True)
-        .select_related("fornecedor", "unidade_preco")
+        .prefetch_related(*prefetch_precos)
         .order_by(*ordem_padrao),
 
         "mat_sensor": SensorTemperatura.objects.filter(ativo=True)
-        .select_related("fornecedor", "unidade_preco")
+        .prefetch_related(*prefetch_precos)
         .order_by(*ordem_padrao),
     }
 
@@ -261,17 +262,23 @@ def novo_orcamento(request):
             tipo_planta = request.POST.get("tipo_planta") or Orcamento.TipoPlanta.USINA
             usina_id = _to_int(request.POST.get("usina")) if tipo_planta == Orcamento.TipoPlanta.USINA else None
             unidade_fabril = (
-                ""
+                None
                 if tipo_planta == Orcamento.TipoPlanta.USINA
-                else (request.POST.get("unidade_fabril") or "").strip()
+                else ((request.POST.get("unidade_fabril") or "").strip() or None)
             )
-            tag_equipamento = (request.POST.get("tag_equipamento") or "").strip()
-            tipo_acionamento = (request.POST.get("tipo_acionamento") or "").strip()
+            tag_equipamento = (request.POST.get("tag_equipamento") or "").strip() or None
+            tipo_acionamento = (request.POST.get("tipo_acionamento") or "").strip() or None
             quantidade_barras = _to_int(request.POST.get("quantidade_barras")) or 1
             tipo_bobina = request.POST.get("tipo_bobina")
             tipo_bobinado = request.POST.get("tipo_bobinado", "")
             data_validade = request.POST.get("data_validade")
             observacoes = request.POST.get("observacoes", "")
+
+            tipo_bobinado_valido = (
+                tipo_bobinado
+                if (tipo_bobina == "multiespiras" or tipo_bobinado in ("imbricado", "ondulado"))
+                else ""
+            )
 
             orcamento = Orcamento.objects.create(
                 cliente_id=cliente_id,
@@ -282,7 +289,7 @@ def novo_orcamento(request):
                 tipo_acionamento=tipo_acionamento,
                 quantidade_barras=quantidade_barras,
                 tipo_bobina=tipo_bobina,
-                tipo_bobinado=tipo_bobinado if tipo_bobina == "barra_roebel" else "",
+                tipo_bobinado=tipo_bobinado_valido,
                 data_validade=data_validade or None,
                 observacoes=observacoes,
             )
@@ -352,10 +359,16 @@ def novo_orcamento(request):
 
 def detalhe_orcamento(request, pk):
     related_materiais = []
+    prefetch_materiais = [
+        "dados_roebel__fundo_condutor__precos_fornecedores__fornecedor",
+        "dados_roebel__fundo_condutor__precos_fornecedores__unidade_preco",
+        "dados_roebel__topo_condutor__precos_fornecedores__fornecedor",
+        "dados_roebel__topo_condutor__precos_fornecedores__unidade_preco",
+    ]
     for campo in CAMPOS_MATERIAIS_ROEBEL:
         related_materiais.append(f"materiais_roebel__{campo}")
-        related_materiais.append(f"materiais_roebel__{campo}__fornecedor")
-        related_materiais.append(f"materiais_roebel__{campo}__unidade_preco")
+        prefetch_materiais.append(f"materiais_roebel__{campo}__precos_fornecedores__fornecedor")
+        prefetch_materiais.append(f"materiais_roebel__{campo}__precos_fornecedores__unidade_preco")
 
     orcamento = get_object_or_404(
         Orcamento.objects.select_related(
@@ -363,15 +376,11 @@ def detalhe_orcamento(request, pk):
             "usina",
             "dados_roebel",
             "dados_roebel__fundo_condutor",
-            "dados_roebel__fundo_condutor__fornecedor",
-            "dados_roebel__fundo_condutor__unidade_preco",
             "dados_roebel__topo_condutor",
-            "dados_roebel__topo_condutor__fornecedor",
-            "dados_roebel__topo_condutor__unidade_preco",
             "materiais_roebel",
             *related_materiais,
-        ),
-        pk=pk
+        ).prefetch_related(*prefetch_materiais),
+        pk=pk,
     )
 
     resultados_calculo = CompiladorCalculosOrcamento(orcamento).executar()

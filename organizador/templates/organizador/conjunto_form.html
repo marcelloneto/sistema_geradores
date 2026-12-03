@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ titulo }}</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <style>
+        body { background: #f1f5f9; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; min-height: 100vh; color: #0f172a; }
+        .hero-band { background: linear-gradient(135deg, #0f172a 0%, #1e293b 55%, #334155 100%); padding: 2rem 1rem 5rem; color: #fff; }
+        .form-shell { max-width: 820px; margin: -3.5rem auto 3rem; padding: 0 1rem; }
+        .form-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 1rem; box-shadow: 0 10px 30px rgba(15, 23, 42, 0.08); overflow: hidden; }
+        .form-label-custom { font-size: 0.8rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; color: #475569; margin-bottom: 0.4rem; }
+        .form-control, .form-select { border-radius: 0.65rem; border-color: #cbd5e1; padding: 0.6rem 0.85rem; font-size: 0.92rem; background-color: #f8fafc; }
+        .form-control:focus, .form-select:focus { background-color: #fff; border-color: #2563eb; box-shadow: 0 0 0 0.2rem rgba(37, 99, 235, 0.15); }
+        .os-preview-box { background: linear-gradient(180deg, #f8fafc 0%, #eff6ff 100%); border: 1px solid #bfdbfe; border-radius: 0.85rem; padding: 1rem 1.15rem; margin-top: 0.75rem; }
+        .cascata-row-card { background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 0.75rem; padding: 0.9rem 1rem; }
+        .cascata-chip { display: inline-flex; align-items: center; padding: 0.22rem 0.55rem; border-radius: 999px; border: 1px solid #cbd5e1; background: #fff; color: #334155; font-size: 0.73rem; font-weight: 600; cursor: pointer; }
+        .cascata-chip.active { border-color: #2563eb; background: #2563eb; color: #fff; }
+    </style>
+</head>
+<body>
+    <header class="hero-band">
+        <div class="mx-auto d-flex flex-wrap justify-content-between align-items-center gap-3" style="max-width: 820px; padding: 0 1rem;">
+            <div>
+                <div class="d-inline-flex align-items-center gap-2 rounded-pill px-3 py-1 mb-2 small fw-semibold" style="background: rgba(56, 189, 248, 0.15); border: 1px solid rgba(56, 189, 248, 0.35); color: #bae6fd; font-size: 0.72rem; text-transform: uppercase;">
+                    <i class="bi bi-diagram-3"></i> Conjunto / Componente
+                </div>
+                <h1 class="h3 fw-bold mb-1">{{ titulo }}</h1>
+                {% if subtitulo %}<p class="mb-0 small" style="color: #cbd5e1;">{{ subtitulo }}</p>{% endif %}
+            </div>
+            <a href="{{ voltar_url|default:'javascript:history.back()' }}" class="btn btn-sm btn-outline-light rounded-3 px-3 py-2 fw-semibold">
+                <i class="bi bi-arrow-left me-1"></i> Voltar
+            </a>
+        </div>
+    </header>
+
+    <main class="form-shell">
+        <div class="form-card">
+            <form method="post" class="p-4 p-md-5" novalidate>
+                {% csrf_token %}
+                {% if form.non_field_errors %}
+                    <div class="alert alert-danger rounded-3 small mb-4">
+                        <i class="bi bi-exclamation-triangle-fill me-1"></i>
+                        {% for err in form.non_field_errors %}<div>{{ err }}</div>{% endfor %}
+                    </div>
+                {% endif %}
+
+                {% for field in form %}
+                    <div class="mb-4">
+                        <label class="form-label-custom d-block" for="{{ field.id_for_label }}">
+                            {{ field.label }}{% if field.field.required %} <span class="text-danger">*</span>{% endif %}
+                        </label>
+                        {{ field }}
+                        {% if field.help_text %}<div class="form-text small">{{ field.help_text }}</div>{% endif %}
+                        {% if field.errors %}<div class="text-danger small mt-1">{{ field.errors|striptags }}</div>{% endif %}
+
+                        {% if field.name == 'os' and conjunto_preview_info %}
+                            <div id="modeloPreviewBox" class="os-preview-box mt-2">
+                                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">
+                                    <span class="small fw-bold text-primary"><i class="bi bi-diagram-3-fill me-1"></i>Padrão de Código da OS</span>
+                                    <span class="badge bg-primary-subtle text-primary-emphasis border border-primary-subtle">{{ conjunto_preview_info.modelo_codigo_display }}</span>
+                                </div>
+                                <div class="small text-dark"><strong>Código:</strong> <code id="pvModeloCodigo" class="bg-white px-2 py-0.5 rounded border text-primary"></code></div>
+                                <div class="small text-dark mt-1"><strong>Título gerado:</strong> <span id="pvModeloTitulo" class="fw-semibold"></span></div>
+                            </div>
+                        {% endif %}
+
+                        {% if field.name == 'titulo_1' and conjunto_preview_info and conjunto_preview_info.componentes_sugeridos %}
+                            <div id="boxSugestoesComponente" class="mt-2 p-2.5 rounded-3 border bg-light d-none">
+                                <div class="small fw-bold text-primary mb-1"><i class="bi bi-cpu me-1"></i>Sugestões de Componentes:</div>
+                                <div class="d-flex flex-wrap gap-1">
+                                    {% for comp in conjunto_preview_info.componentes_sugeridos %}
+                                        <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 btn-sugestao-comp" style="font-size: 0.74rem;" data-nome="{{ comp }}">{{ comp }}</button>
+                                    {% endfor %}
+                                </div>
+                            </div>
+                        {% endif %}
+                    </div>
+                {% endfor %}
+
+                {% if cascata_config %}
+                    <input type="hidden" name="cascata_payload" id="cascataPayloadInput" value="">
+                    <section class="pt-3 mt-4 border-top">
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                            <div class="form-label-custom mb-0">
+                                <i class="bi bi-layers-fill text-primary me-1"></i>
+                                {% if cascata_config.eh_modelo_2 %}Itens Iniciais do Componente (Opcional){% else %}Subconjuntos Iniciais do Conjunto (Opcional){% endif %}
+                                <span id="cascataCountBadge" class="badge bg-primary-subtle text-primary-emphasis ms-1">0</span>
+                            </div>
+                            <button type="button" id="btnAddCascataRow" class="btn btn-outline-primary btn-sm rounded-3 fw-semibold">
+                                <i class="bi bi-plus-lg me-1"></i>{% if cascata_config.eh_modelo_2 %}Adicionar Item{% else %}Adicionar Subconjunto{% endif %}
+                            </button>
+                        </div>
+                        <div id="cascataEmptyState" class="rounded-3 border bg-light text-muted small text-center py-3">
+                            Nenhum filho adicionado. Você pode salvar apenas o registro principal ou adicionar filhos em cascata.
+                        </div>
+                        <div id="cascataRowsContainer" class="d-flex flex-column gap-2 mt-2"></div>
+                    </section>
+                {% endif %}
+
+                <div class="d-flex flex-wrap justify-content-end gap-2 pt-3 mt-4 border-top">
+                    <a href="{{ voltar_url|default:'javascript:history.back()' }}" class="btn btn-outline-secondary rounded-3 px-4 fw-semibold">Cancelar</a>
+                    <button type="submit" class="btn btn-success rounded-3 px-4 fw-bold shadow-sm"><i class="bi bi-check2-circle me-1"></i> Salvar</button>
+                </div>
+            </form>
+        </div>
+    </main>
+
+    {% if conjunto_preview_info %}{{ conjunto_preview_info|json_script:"conjunto-preview-info" }}{% endif %}
+    {% if cascata_config %}{{ cascata_config|json_script:"cascata-config" }}{% endif %}
+    <script>
+        document.addEventListener("DOMContentLoaded", function () {
+            document.querySelectorAll("form select").forEach(el => el.classList.add("form-select"));
+            document.querySelectorAll("form input:not([type='checkbox']):not([type='radio']):not([type='hidden']), form textarea").forEach(el => el.classList.add("form-control"));
+
+            const conjScript = document.getElementById("conjunto-preview-info");
+            const inputAcronimo = document.getElementById("id_acronimo_vv");
+            const inputTitulo1 = document.getElementById("id_titulo_1");
+            const boxSug = document.getElementById("boxSugestoesComponente");
+            if (conjScript) {
+                const info = JSON.parse(conjScript.textContent || "{}");
+                const ehM2 = info.modelo_codigo === "modelo_2";
+                const yyyy = info.numero_doc || "YYYY";
+                const nomeOs = (info.nome_os || "NOME OS").toUpperCase();
+                if (boxSug && ehM2) boxSug.classList.remove("d-none");
+                const atualizar = () => {
+                    const cod = (inputAcronimo && inputAcronimo.value.trim()) || (ehM2 ? "001" : "02");
+                    const nom = ((inputTitulo1 && inputTitulo1.value.trim()) || (ehM2 ? "COMPONENTE" : "CONJUNTO")).toUpperCase();
+                    const pvC = document.getElementById("pvModeloCodigo");
+                    const pvT = document.getElementById("pvModeloTitulo");
+                    if (pvC) pvC.textContent = ehM2 ? `XX.${yyyy}.${cod}.TTT` : `XX.${yyyy}.${cod}.UU.TT`;
+                    if (pvT) pvT.textContent = `${nomeOs} - ${nom} - ITEM - TIPO DE DOCUMENTO`;
+                };
+                document.querySelectorAll(".btn-sugestao-comp").forEach(b => b.addEventListener("click", () => {
+                    if (inputTitulo1) { inputTitulo1.value = b.dataset.nome || ""; atualizar(); }
+                }));
+                if (inputAcronimo) inputAcronimo.addEventListener("input", atualizar);
+                if (inputTitulo1) inputTitulo1.addEventListener("input", atualizar);
+                atualizar();
+            }
+
+            const cascScript = document.getElementById("cascata-config");
+            const container = document.getElementById("cascataRowsContainer");
+            const payloadInp = document.getElementById("cascataPayloadInput");
+            const btnAdd = document.getElementById("btnAddCascataRow");
+            if (cascScript && container && payloadInp && btnAdd) {
+                const cfg = JSON.parse(cascScript.textContent || "{}");
+                const ehM2 = Boolean(cfg.eh_modelo_2);
+                const dig = ehM2 ? 3 : 2;
+                const tipos = cfg.tipos_documento || [];
+                const syncUI = () => {
+                    const n = container.children.length;
+                    document.getElementById("cascataCountBadge").textContent = String(n);
+                    document.getElementById("cascataEmptyState").classList.toggle("d-none", n > 0);
+                };
+                const proxCod = () => {
+                    let m = 0;
+                    container.querySelectorAll("[data-field='codigo']").forEach(i => { if (/^\d+$/.test(i.value.trim())) m = Math.max(m, parseInt(i.value.trim(), 10)); });
+                    return String(m + 1).padStart(dig, "0");
+                };
+                const addRow = (d) => {
+                    const row = document.createElement("div");
+                    row.className = "cascata-row-card";
+                    const setSel = new Set((d && d.tipos_doc) || []);
+                    row.innerHTML = `
+                        <div class="row g-2 align-items-end">
+                            <div class="col-sm-3"><label class="form-label small fw-bold text-secondary mb-1">${ehM2 ? 'Nº Item (TTT) *' : 'Nº Subconj. (UU) *'}</label><input type="text" class="form-control form-control-sm font-monospace" data-field="codigo"></div>
+                            <div class="col-sm-8"><label class="form-label small fw-bold text-secondary mb-1">${ehM2 ? 'Nome do Item' : 'Nome do Subconjunto'}</label><input type="text" class="form-control form-control-sm" data-field="nome"></div>
+                            <div class="col-sm-1 text-end"><button type="button" class="btn btn-outline-danger btn-sm btn-del"><i class="bi bi-trash"></i></button></div>
+                        </div>
+                        ${ehM2 ? '' : `<div class="row g-2 mt-1"><div class="col-sm-3"><input type="text" class="form-control form-control-sm font-monospace" data-field="item_codigo" placeholder="Item TT (01)"></div><div class="col-sm-9"><input type="text" class="form-control form-control-sm" data-field="item_nome" placeholder="Nome do item inicial (opcional)"></div></div>`}
+                        <div class="d-flex flex-wrap gap-1 mt-2 pt-2 border-top" data-role="chips"></div>
+                    `;
+                    row.querySelector("[data-field='codigo']").value = (d && d.codigo) || proxCod();
+                    row.querySelector("[data-field='nome']").value = (d && d.nome) || "";
+                    if (!ehM2) {
+                        row.querySelector("[data-field='item_codigo']").value = (d && d.item_codigo) || "";
+                        row.querySelector("[data-field='item_nome']").value = (d && d.item_nome) || "";
+                    }
+                    const chipsBox = row.querySelector("[data-role='chips']");
+                    tipos.forEach(t => {
+                        const b = document.createElement("button");
+                        b.type = "button";
+                        b.className = "cascata-chip" + (setSel.has(t.codigo) ? " active" : "");
+                        b.dataset.tipo = t.codigo;
+                        b.title = `${t.codigo} — ${t.nome}`;
+                        b.textContent = t.codigo;
+                        b.addEventListener("click", () => b.classList.toggle("active"));
+                        chipsBox.appendChild(b);
+                    });
+                    row.querySelector(".btn-del").addEventListener("click", () => { row.remove(); syncUI(); });
+                    container.appendChild(row);
+                    syncUI();
+                };
+                btnAdd.addEventListener("click", () => addRow(null));
+                (cfg.linhas_iniciais || []).forEach(addRow);
+                document.querySelector("form").addEventListener("submit", () => {
+                    const lista = Array.from(container.children).map(r => ({
+                        codigo: (r.querySelector("[data-field='codigo']")?.value || "").trim(),
+                        nome: (r.querySelector("[data-field='nome']")?.value || "").trim(),
+                        item_codigo: (r.querySelector("[data-field='item_codigo']")?.value || "").trim(),
+                        item_nome: (r.querySelector("[data-field='item_nome']")?.value || "").trim(),
+                        tipos_doc: Array.from(r.querySelectorAll(".cascata-chip.active")).map(b => b.dataset.tipo),
+                    }));
+                    payloadInp.value = lista.length ? JSON.stringify(lista) : "";
+                });
+                syncUI();
+            }
+        });
+    </script>
+</body>
+</html>

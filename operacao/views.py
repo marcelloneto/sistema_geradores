@@ -4,16 +4,66 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse_lazy
 from django.views import View
 
-from cadastros.models import Cliente, Maquina, OrdemServico, Usinas
+from cadastros.models import Cliente, Maquina, OrdemServico, TipoAcionamento, TipoPlanta, Usinas
 from .forms import OrdemServicoForm, RegistroClienteForm, RegistroMaquinaForm
 
 
+def _formatar_localizacao_usina(localizacao: str, estado: str) -> str:
+    loc = (localizacao or "").strip()
+    uf = (estado or "").strip().upper()
+    if loc and uf:
+        if loc.upper().endswith(f"- {uf}") or loc.upper().endswith(f"/{uf}") or loc.upper().endswith(f" {uf}"):
+            return loc
+        return f"{loc} - {uf}"
+    return loc or uf
+
+
+def _sugerir_acionamento_usina(usina) -> str:
+    tipo = (usina.tipo or "").upper()
+    if tipo in ("UHE", "PCH", "CGH"):
+        return TipoAcionamento.HIDROGERADOR
+    turbinas = [
+        ug.tipo_turbina
+        for ug in usina.unidades_geradoras.all()
+        if ug.tipo_turbina
+    ]
+    if tipo == "IND":
+        if "motor_gas" in turbinas:
+            return TipoAcionamento.MOTOGERADOR_GAS
+        if "vapor" in turbinas:
+            return TipoAcionamento.TURBOGERADOR_VAPOR
+        return TipoAcionamento.MOTOGERADOR_DIESEL
+    if tipo == "UTE":
+        if "gas" in turbinas:
+            return TipoAcionamento.TURBOGERADOR_GAS
+        return TipoAcionamento.TURBOGERADOR_VAPOR
+    return ""
+
+
 def _catalogo_usinas_maquinas():
-    usinas = list(
+    usinas = []
+    for u in (
         Usinas.objects.select_related("operadora")
+        .prefetch_related("unidades_geradoras")
         .order_by("nome")
-        .values("id", "nome", "estado", "localizacao", "operadora_id")
-    )
+    ):
+        ugs = [ug.nome for ug in u.unidades_geradoras.all() if ug.nome]
+        usinas.append(
+            {
+                "id": u.id,
+                "nome": u.nome,
+                "tipo": u.tipo or "",
+                "tipo_display": u.get_tipo_display() if u.tipo else "",
+                "estado": u.estado or "",
+                "localizacao": u.localizacao or "",
+                "localizacao_completa": _formatar_localizacao_usina(u.localizacao, u.estado),
+                "operadora_id": u.operadora_id,
+                "operadora_nome": u.operadora.nome if u.operadora else "",
+                "tipo_acionamento_sugerido": _sugerir_acionamento_usina(u),
+                "unidades_geradoras": ugs,
+            }
+        )
+
     maquinas = [
         {
             "id": m.id,
@@ -34,6 +84,15 @@ def _catalogo_usinas_maquinas():
     return usinas, maquinas
 
 
+def _contexto_modal_usina():
+    return {
+        "tipos_usina_choices": Usinas.TipoUsina.choices,
+        "tipos_planta_choices": TipoPlanta.choices,
+        "tipos_acionamento_choices": TipoAcionamento.choices,
+        "clientes_modal": Cliente.objects.order_by("nome").values("id", "nome"),
+    }
+
+
 # 1. Página principal de Gestão de Ordens de Serviço
 class HomeOSView(View):
     def _render_home(self, request, ordem_selecionada, form):
@@ -50,6 +109,7 @@ class HomeOSView(View):
             "form": form,
             "usinas_catalogo": usinas_cat,
             "maquinas_catalogo": maquinas_cat,
+            **_contexto_modal_usina(),
         })
 
     def get(self, request):
@@ -101,6 +161,7 @@ class NovaOrdemView:
             "form": form,
             "usinas_catalogo": usinas_cat,
             "maquinas_catalogo": maquinas_cat,
+            **_contexto_modal_usina(),
         })
 
 

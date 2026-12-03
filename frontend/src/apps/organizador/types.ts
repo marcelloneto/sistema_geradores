@@ -29,22 +29,51 @@ export interface OrganizadorListaInitialData {
   }
 }
 
+export interface ArquivoAdicionalNode {
+  id: number
+  finalidade: string
+  finalidade_display: string
+  nome_arquivo: string
+  descricao: string
+  baixar_url: string
+}
+
 export interface DocumentoItemNode {
   id: number
   codigo_completo: string
   nome_completo_formatado: string
   tipo_documento: string
   tipo_documento_display: string
+  disciplina?: string
+  disciplina_display?: string
   revisao: string
   status: string
   responsavel: string
+  criado_por?: string
+  esconder_titulo_2?: boolean
+  esconder_titulo_3?: boolean
+  titulo_2_custom?: string
+  titulo_3_custom?: string
   data_emissao_inicial_br: string
+  data_emissao_inicial_iso?: string
   data_emissao_final_br: string
   data_emissao_final_iso: string
   alerta_prazo: 'green' | 'yellow' | 'red' | null
   tem_pdf: boolean
   tem_editavel: boolean
+  eh_desenho_tecnico?: boolean
+  tem_modelo_3d?: boolean
+  modelo_3d_nome?: string
+  modelo_3d_caminho?: string
+  tem_detalhamento_2d?: boolean
+  detalhamento_2d_nome?: string
+  detalhamento_2d_caminho?: string
+  abrir_modelo_3d_url?: string
+  atalho_modelo_3d_url?: string
+  abrir_detalhamento_2d_url?: string
+  atalho_detalhamento_2d_url?: string
   tem_adicional: boolean
+  adicionais?: ArquivoAdicionalNode[]
   visualizar_pdf_url: string
   baixar_pdf_url: string
   baixar_editavel_url: string
@@ -58,6 +87,8 @@ export interface ItemNode {
   id: number
   acronimo_tt: string
   titulo_3: string
+  criado_por?: string
+  subconjunto_id?: number
   documentos: DocumentoItemNode[]
   novo_documento_url: string
   editar_url: string
@@ -68,6 +99,7 @@ export interface SubconjuntoNode {
   id: number
   acronimo_uu: string
   titulo_2: string
+  criado_por?: string
   itens: ItemNode[]
   novo_item_url: string
   editar_url: string
@@ -81,6 +113,7 @@ export interface ConjuntoNode {
   acronimo_vv: string
   titulo_1: string
   disciplina: string
+  criado_por?: string
   subconjuntos: SubconjuntoNode[]
   novo_subconjunto_url: string
   novo_item_url?: string
@@ -92,6 +125,7 @@ export interface OrganizadorDetalheInitialData {
   os: {
     id: number
     numero_os: string
+    numero_doc?: string
     nome_os?: string
     descricao: string
     cliente: string
@@ -102,12 +136,17 @@ export interface OrganizadorDetalheInitialData {
     tipos_servico: string[]
     componentes: string[]
     criado_por: string
+    modelo_codigo?: 'modelo_1' | 'modelo_2'
+    modelo_codigo_display?: string
   }
   conjuntos: ConjuntoNode[]
   opcoes: {
     status: string[]
     tipos_documento: { codigo: string; nome: string }[]
+    disciplinas?: { value: string; label: string }[]
+    revisoes?: string[]
     responsaveis: string[]
+    componentes_sugeridos?: string[]
   }
   usuario_atual_nome: string
   filtros_iniciais: {

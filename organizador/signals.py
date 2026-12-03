@@ -3,7 +3,7 @@ from django.dispatch import receiver
 
 from cadastros.models import Cliente, OrdemServico as OrdemServicoCadastros, Usinas
 from .models import DocumentoItem, OrdemServico as OrdemServicoOrganizador
-from .sync_fs import mover_pasta_os, realocar_documentos_queryset
+from .sync_fs import mover_pasta_os, norm_caminho, realocar_documentos_queryset
 
 
 def _capturar_estado_orgs(orgs_qs) -> list[dict]:
@@ -23,7 +23,13 @@ def _capturar_estado_orgs(orgs_qs) -> list[dict]:
 
 
 def _aplicar_pos_alteracao_orgs(estados: list[dict]) -> None:
+    vistos: set[int] = set()
     for est in estados:
+        org_id = est["id"]
+        if org_id in vistos:
+            continue
+        vistos.add(org_id)
+
         org = (
             OrdemServicoOrganizador.objects.select_related(
                 "ordem_cadastros__cliente",
@@ -31,7 +37,7 @@ def _aplicar_pos_alteracao_orgs(estados: list[dict]) -> None:
                 "usina",
             )
             .prefetch_related("ordem_cadastros__usinas", "ordem_cadastros__maquinas__usina")
-            .filter(pk=est["id"])
+            .filter(pk=org_id)
             .first()
         )
         if not org:
@@ -53,7 +59,8 @@ def _aplicar_pos_alteracao_orgs(estados: list[dict]) -> None:
                 org.usina = escopo[0] if len(escopo) == 1 else None
                 OrdemServicoOrganizador.objects.filter(pk=org.pk).update(usina=org.usina)
 
-        mover_pasta_os(org, est["pasta_antiga"])
+        if norm_caminho(est["pasta_antiga"]) != norm_caminho(org.caminho_pasta):
+            mover_pasta_os(org, est["pasta_antiga"])
         if org.numero_doc != est["numero_doc_antigo"]:
             realocar_documentos_queryset(
                 DocumentoItem.objects.filter(item__subconjunto__conjunto__os=org)

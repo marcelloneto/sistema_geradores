@@ -2,6 +2,7 @@ from decimal import Decimal
 import math
 from calculos.calculos.roebel_ondulada import BarraRoebelOndulada
 from calculos.calculos.bobina_multiespira import BobinaMultiespira
+from calculos.services.parametros_service import obter_parametro_calculo
 
 
 class CompiladorCalculos:
@@ -38,7 +39,12 @@ class CompiladorCalculos:
             return self._compilar_roebel_ondulada(rotulo_tipo=rotulo)
 
         if tipo_bobina == "multiespiras":
-            return self._compilar_multiespira()
+            rotulo_map = {
+                "imbricado": "Bobina Multiespira (Imbricado)",
+                "ondulado": "Bobina Multiespira (Ondulado)",
+                "cavalete": "Bobina Multiespira (Cavalete)",
+            }
+            return self._compilar_multiespira(rotulo_tipo=rotulo_map.get(tipo_bobinado, "Bobina Multiespira"))
 
         return {
             "status": "incompleto",
@@ -166,16 +172,17 @@ class CompiladorCalculos:
         mat = ctx["materiais"]
         ov = self.overrides
 
-        coef = Decimal(str(ov.get("coeficiente_seguranca") or getattr(mat, "coeficiente_seguranca_bobinas", None) or "1.00"))
+        coef_padrao = obter_parametro_calculo("coeficiente_seguranca_padrao", Decimal("1.00"))
+        coef = Decimal(str(ov.get("coeficiente_seguranca") or getattr(mat, "coeficiente_seguranca_bobinas", None) or coef_padrao))
         margem_pct = max(Decimal("0"), (coef - Decimal("1")) * Decimal("100"))
 
         return {
             "folga_ranhura_mm": ctx["folga_ranhura_mm"],
             "margem_seguranca_pct": margem_pct,
-            "sobreposicao_iso_principal_pct": ov.get("sobreposicao_iso_principal_pct") or getattr(mat, "sobreposicao_iso_principal", Decimal("50")),
-            "sobreposicao_semicondutiva_pct": ov.get("sobreposicao_semicondutiva_pct") or getattr(mat, "sobreposicao_semicondutiva", Decimal("50")),
-            "comprimento_semicondutiva_cabeceira_mm": ov.get("comprimento_semicondutiva_cabeceira_mm") or getattr(mat, "comprimento_semicondutiva_cabeceira_mm", Decimal("200")),
-            "sobreposicao_fibra_vidro_pct": ov.get("sobreposicao_fibra_vidro_pct") or getattr(mat, "sobreposicao_fibra_vidro", Decimal("30")),
+            "sobreposicao_iso_principal_pct": ov.get("sobreposicao_iso_principal_pct") or getattr(mat, "sobreposicao_iso_principal", obter_parametro_calculo("sobreposicao_iso_principal_pct", Decimal("50"))),
+            "sobreposicao_semicondutiva_pct": ov.get("sobreposicao_semicondutiva_pct") or getattr(mat, "sobreposicao_semicondutiva", obter_parametro_calculo("sobreposicao_semicondutiva_roebel_pct", Decimal("50"))),
+            "comprimento_semicondutiva_cabeceira_mm": ov.get("comprimento_semicondutiva_cabeceira_mm") or getattr(mat, "comprimento_semicondutiva_cabeceira_mm", obter_parametro_calculo("comprimento_semicondutiva_cabeceira_mm", Decimal("200"))),
+            "sobreposicao_fibra_vidro_pct": ov.get("sobreposicao_fibra_vidro_pct") or getattr(mat, "sobreposicao_fibra_vidro", obter_parametro_calculo("sobreposicao_fibra_vidro_pct", Decimal("30"))),
         }
 
     def _instanciar_lado(self, ctx: dict, lado: str) -> BarraRoebelOndulada | None:
@@ -375,12 +382,12 @@ class CompiladorCalculos:
             "fita_condutiva_rolos_total": int(soma_attr("resultado_fita_condutiva.rolos_total_margem")),
         }
 
-    def _compilar_multiespira(self) -> dict:
+    def _compilar_multiespira(self, rotulo_tipo: str = "Bobina Multiespira") -> dict:
         if self.fonte != "maquina":
             return {
                 "status": "pendente",
-                "tipo": "Bobina Multiespira",
-                "mensagem": "Cálculo de Bobina Multiespira para Orçamento aguardando formulário específico.",
+                "tipo": rotulo_tipo,
+                "mensagem": f"Cálculo de {rotulo_tipo} para Orçamento aguardando formulário específico.",
             }
 
         estator = getattr(self.maquina, "dados_estator", None)
@@ -416,13 +423,15 @@ class CompiladorCalculos:
             ov.get("verniz_condutivo") if "verniz_condutivo" in ov else getattr(mat, "verniz_condutivo", None)
         )
 
+        folga_padrao = obter_parametro_calculo("folga_ranhura_padrao_mm", Decimal("0"))
         folga_mm = (
             ov.get("folga_ranhura_mm")
             if "folga_ranhura_mm" in ov
-            else (getattr(geom, "folga_ranhura", None) or Decimal("0"))
+            else (getattr(geom, "folga_ranhura", None) or folga_padrao)
         )
+        coef_padrao = obter_parametro_calculo("coeficiente_seguranca_padrao", Decimal("1.00"))
         coef = Decimal(
-            str(ov.get("coeficiente_seguranca") or getattr(mat, "coeficiente_seguranca_bobinas", None) or "1.00")
+            str(ov.get("coeficiente_seguranca") or getattr(mat, "coeficiente_seguranca_bobinas", None) or coef_padrao)
         )
         margem_pct = max(Decimal("0"), (coef - Decimal("1")) * Decimal("100"))
 
@@ -430,13 +439,13 @@ class CompiladorCalculos:
             "folga_ranhura_mm": folga_mm,
             "margem_seguranca_pct": margem_pct,
             "sobreposicao_iso_principal_pct": ov.get("sobreposicao_iso_principal_pct")
-            or getattr(mat, "sobreposicao_iso_principal", Decimal("50")),
+            or getattr(mat, "sobreposicao_iso_principal", obter_parametro_calculo("sobreposicao_iso_principal_pct", Decimal("50"))),
             "sobreposicao_semicondutiva_pct": ov.get("sobreposicao_semicondutiva_pct")
-            or getattr(mat, "sobreposicao_semicondutiva", Decimal("30")),
+            or getattr(mat, "sobreposicao_semicondutiva", obter_parametro_calculo("sobreposicao_semicondutiva_multiespira_pct", Decimal("30"))),
             "comprimento_semicondutiva_cabeceira_mm": ov.get("comprimento_semicondutiva_cabeceira_mm")
-            or getattr(mat, "comprimento_semicondutiva_cabeceira_mm", Decimal("200")),
+            or getattr(mat, "comprimento_semicondutiva_cabeceira_mm", obter_parametro_calculo("comprimento_semicondutiva_cabeceira_mm", Decimal("200"))),
             "sobreposicao_fibra_vidro_pct": ov.get("sobreposicao_fibra_vidro_pct")
-            or getattr(mat, "sobreposicao_fibra_vidro", Decimal("30")),
+            or getattr(mat, "sobreposicao_fibra_vidro", obter_parametro_calculo("sobreposicao_fibra_vidro_pct", Decimal("30"))),
         }
 
         calc = BobinaMultiespira(
@@ -487,7 +496,7 @@ class CompiladorCalculos:
 
         return {
             "status": "ok",
-            "tipo": "Bobina Multiespira",
+            "tipo": rotulo_tipo,
             "is_multiespira": True,
             "quantidade_barras_considerada": qtd_total,
             "barras_iguais": True,

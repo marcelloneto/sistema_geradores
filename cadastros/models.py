@@ -1,3 +1,6 @@
+from django.conf import settings
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group, Permission
 from django.db import models
 
 
@@ -120,12 +123,13 @@ class Usinas(models.Model):
         PCH = "PCH", "PCH - Pequena Central Hidrelétrica"
         CGH = "CGH", "CGH - Central Geradora Hidrelétrica"
         UTE = "UTE", "UTE - Usina Termelétrica"
-        OUTRO = "OUTRO", "Outro"
+        IND = "IND", "IND - Planta Fabril / Instalação Industrial"
+        OUTRO = "OUTRO", "Outro / Instalação Especial"
 
     nome = models.CharField("Nome", max_length=150, unique=True)
     codigo_ceg = models.CharField("Código CEG (ANEEL)", max_length=30, blank=True)
     tipo = models.CharField(
-        "Tipo de Usina",
+        "Tipo de Instalação",
         max_length=10,
         choices=TipoUsina.choices,
         default=TipoUsina.UHE,
@@ -150,8 +154,8 @@ class Usinas(models.Model):
         return self.nome
 
     class Meta:
-        verbose_name = "Usina"
-        verbose_name_plural = "Usinas"
+        verbose_name = "Usina / Instalação"
+        verbose_name_plural = "Usinas e Instalações"
 
 
 class UnidadeGeradora(models.Model):
@@ -162,6 +166,8 @@ class UnidadeGeradora(models.Model):
         BULBO = "bulbo", "Bulbo"
         VAPOR = "vapor", "Turbina a Vapor"
         GAS = "gas", "Turbina a Gás"
+        DIESEL = "diesel", "Motor Diesel (Motogerador)"
+        MOTOR_GAS = "motor_gas", "Motor a Gás / Biogás"
         OUTRO = "outro", "Outro"
 
     class StatusOperacional(models.TextChoices):
@@ -269,17 +275,20 @@ class Maquina(models.Model):
     unidade_fabril = models.CharField(
         "Unidade / Planta Fabril",
         max_length=150,
+        null=True,
         blank=True,
     )
     tag_equipamento = models.CharField(
         "TAG / Identificação do Equipamento",
         max_length=80,
+        null=True,
         blank=True,
     )
     tipo_acionamento = models.CharField(
         "Tipo de acionamento",
         max_length=30,
         choices=TipoAcionamento.choices,
+        null=True,
         blank=True,
     )
 
@@ -315,7 +324,7 @@ class Maquina(models.Model):
             self.usina = None
             self.unidade_geradora = None
         else:
-            self.unidade_fabril = ""
+            self.unidade_fabril = None
         super().save(*args, **kwargs)
 
     def __str__(self):
@@ -384,12 +393,14 @@ class OrdemServico(models.Model):
     unidade_fabril = models.CharField(
         "Unidade / Planta",
         max_length=150,
+        null=True,
         blank=True,
     )
 
     tag_equipamento = models.CharField(
         "TAG / Equipamento",
         max_length=120,
+        null=True,
         blank=True,
     )
 
@@ -397,6 +408,7 @@ class OrdemServico(models.Model):
         "Tipo de acionamento",
         max_length=30,
         choices=TipoAcionamento.choices,
+        null=True,
         blank=True,
     )
 
@@ -497,7 +509,8 @@ class DadosEstator(models.Model):
 
     TIPOS_BOBINADO = [
         ("ondulado", "Ondulado"),
-        ("imbricado", "Imbricado")
+        ("imbricado", "Imbricado"),
+        ("cavalete", "Cavalete"),
     ]
 
     maquina = models.OneToOneField(
@@ -898,3 +911,138 @@ class ResIsolamento(models.Model):
 
     def __str__(self):
         return f"Resistência de Isolamento - {self.maquina}"
+
+
+APPS_SISTEMA_PERMISSOES = (
+    "cadastros",
+    "operacao",
+    "orcamento",
+    "organizador",
+    "materiais",
+    "ensaios",
+    "maquinas",
+    "usinas",
+    "calculos",
+    "listagem",
+)
+
+
+class PerfilUsuario(models.Model):
+    class NivelAcesso(models.TextChoices):
+        TOTAL = "total", "Acesso Total"
+        GESTAO = "gestao", "Gestão / Coordenação"
+        OPERACAO = "operacao", "Operação / Engenharia"
+        LEITURA = "leitura", "Somente Leitura"
+
+    GRUPOS_POR_NIVEL = {
+        NivelAcesso.TOTAL: "Acesso Total",
+        NivelAcesso.GESTAO: "Gestão / Coordenação",
+        NivelAcesso.OPERACAO: "Operação / Engenharia",
+        NivelAcesso.LEITURA: "Somente Leitura",
+    }
+
+    usuario = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="perfil",
+        verbose_name="Usuário",
+    )
+    funcao = models.CharField("Função / Cargo", max_length=120, blank=True)
+    nivel_acesso = models.CharField(
+        "Nível de Acesso",
+        max_length=20,
+        choices=NivelAcesso.choices,
+        default=NivelAcesso.OPERACAO,
+    )
+    ativo_responsavel = models.BooleanField(
+        "Exibir como Responsável",
+        default=True,
+        help_text="Quando marcado, o usuário aparece como opção de responsável e criador nos módulos.",
+    )
+    criado_em = models.DateTimeField("Criado em", auto_now_add=True)
+    atualizado_em = models.DateTimeField("Atualizado em", auto_now=True)
+
+    class Meta:
+        verbose_name = "Perfil de Usuário"
+        verbose_name_plural = "Perfis de Usuários"
+        ordering = ["usuario__first_name", "usuario__username"]
+
+    def __str__(self):
+        nome = self.nome_exibicao
+        return f"{nome} ({self.funcao})" if self.funcao else nome
+
+    @property
+    def nome_exibicao(self) -> str:
+        if not self.usuario_id:
+            return ""
+        return self.usuario.get_full_name().strip() or self.usuario.username
+
+    @classmethod
+    def configurar_grupos_permissao(cls) -> dict[str, Group]:
+        """Garante a existência dos grupos padrão de permissão com suas permissões base."""
+        grupos: dict[str, Group] = {}
+        perms_sistema = Permission.objects.filter(
+            content_type__app_label__in=APPS_SISTEMA_PERMISSOES
+        )
+
+        for nivel, nome_grupo in cls.GRUPOS_POR_NIVEL.items():
+            grupo, _ = Group.objects.get_or_create(name=nome_grupo)
+            grupos[nivel] = grupo
+
+            if nivel == cls.NivelAcesso.TOTAL:
+                grupo.permissions.set(Permission.objects.all())
+            elif nivel == cls.NivelAcesso.GESTAO:
+                grupo.permissions.set(perms_sistema)
+            elif nivel == cls.NivelAcesso.OPERACAO:
+                grupo.permissions.set(
+                    perms_sistema.exclude(codename__startswith="delete_")
+                )
+            elif nivel == cls.NivelAcesso.LEITURA:
+                grupo.permissions.set(
+                    perms_sistema.filter(codename__startswith="view_")
+                )
+
+        return grupos
+
+    def sincronizar_permissoes(self) -> None:
+        """Sincroniza flags do User e vínculo de Group de acordo com o nível de acesso."""
+        if not self.usuario_id:
+            return
+        UserModel = get_user_model()
+        grupos_map = self.configurar_grupos_permissao()
+
+        nomes_grupos_gerenciados = list(self.GRUPOS_POR_NIVEL.values())
+        grupos_atuais_gerenciados = Group.objects.filter(name__in=nomes_grupos_gerenciados)
+        self.usuario.groups.remove(*grupos_atuais_gerenciados)
+
+        grupo_alvo = grupos_map.get(self.nivel_acesso)
+        if grupo_alvo:
+            self.usuario.groups.add(grupo_alvo)
+
+        if self.nivel_acesso == self.NivelAcesso.TOTAL:
+            UserModel.objects.filter(pk=self.usuario_id).update(
+                is_staff=True,
+                is_superuser=True,
+            )
+            self.usuario.is_staff = True
+            self.usuario.is_superuser = True
+        elif self.nivel_acesso == self.NivelAcesso.GESTAO:
+            UserModel.objects.filter(pk=self.usuario_id).update(
+                is_staff=True,
+                is_superuser=False,
+            )
+            self.usuario.is_staff = True
+            self.usuario.is_superuser = False
+        else:
+            UserModel.objects.filter(pk=self.usuario_id).update(
+                is_staff=False,
+                is_superuser=False,
+            )
+            self.usuario.is_staff = False
+            self.usuario.is_superuser = False
+
+    def save(self, *args, **kwargs):
+        sincronizar = kwargs.pop("sincronizar_permissoes", True)
+        super().save(*args, **kwargs)
+        if sincronizar:
+            self.sincronizar_permissoes()

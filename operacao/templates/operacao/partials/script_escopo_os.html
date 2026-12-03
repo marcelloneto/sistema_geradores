@@ -1,0 +1,903 @@
+{{ usinas_catalogo|json_script:"usinas-catalogo-json" }}
+{{ maquinas_catalogo|json_script:"maquinas-catalogo-json" }}
+
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+    const usinasScript = document.getElementById("usinas-catalogo-json");
+    const usinasLista = usinasScript ? JSON.parse(usinasScript.textContent || "[]") : [];
+    const usinasMapa = {};
+    usinasLista.forEach(u => { usinasMapa[String(u.id)] = u; });
+
+    const maqScript = document.getElementById("maquinas-catalogo-json");
+    const maquinasLista = maqScript ? JSON.parse(maqScript.textContent || "[]") : [];
+    const maquinasMapa = {};
+    maquinasLista.forEach(m => { maquinasMapa[String(m.id)] = m; });
+
+    const painelView = document.getElementById("painelVisualizacaoOs");
+    const painelEdit = document.getElementById("painelEdicaoOs");
+    const btnAbrir = document.getElementById("btnAbrirEdicaoOs");
+    const formEdicao = document.getElementById("formEdicaoOs");
+
+    const selectCliente = document.getElementById("id_cliente");
+    const selectTipoPlanta = document.getElementById("id_tipo_planta");
+    const colTipoPlanta = document.getElementById("colTipoPlanta");
+    const colUnidadeFabril = document.getElementById("colUnidadeFabril");
+    const colTagEquipamento = document.getElementById("colTagEquipamento");
+    const colTipoAcionamento = document.getElementById("colTipoAcionamento");
+    const lblUnidadeFabril = document.getElementById("lblUnidadeFabril");
+    const inputUnidadeFabril = document.getElementById("id_unidade_fabril");
+    const inputTagEquipamento = document.getElementById("id_tag_equipamento");
+    const selectTipoAcionamento = document.getElementById("id_tipo_acionamento");
+    const inputLocalizacao = document.getElementById("id_localizacao");
+    const badgeAutoFill = document.getElementById("badgeAutoFillInstalacao");
+
+    const colEscopoUsinas = document.getElementById("colEscopoUsinas");
+    const colEscopoMaquinas = document.getElementById("colEscopoMaquinas");
+    const listaUsinasContainer = document.getElementById("listaUsinasItens");
+    const listaMaquinasContainer = document.getElementById("listaMaquinasItens");
+    const emptyUsinaCreateBox = document.getElementById("emptyUsinaCreateBox");
+    const emptyUsinaTermoSpan = document.getElementById("emptyUsinaTermo");
+    const emptyMaquinasBox = document.getElementById("emptyMaquinasFilterBox");
+
+    const buscaUsina = document.getElementById("buscaUsina");
+    const buscaMaquina = document.getElementById("buscaMaquina");
+    const chkFiltrar = document.getElementById("chkFiltrarPorEscopo");
+    const badgeUsinas = document.getElementById("badgeQtdUsinas");
+    const badgeMaquinas = document.getElementById("badgeQtdMaquinas");
+    const boxChipsUsinas = document.getElementById("chipsUsinasSelecionadas");
+    const boxChipsMaquinas = document.getElementById("chipsMaquinasSelecionadas");
+
+    // Enriquece rótulos de usinas (UF / cidade na busca e no texto)
+    document.querySelectorAll(".usina-item").forEach(el => {
+        const id = el.dataset.usinaId;
+        const info = usinasMapa[id];
+        if (info) {
+            const labelCompleto = info.estado ? `${info.nome} (${info.estado})` : info.nome;
+            el.dataset.label = labelCompleto;
+            el.dataset.search = `${info.nome} ${info.estado || ""} ${info.localizacao || ""} ${info.operadora_nome || ""}`.toLowerCase();
+            const spanTxt = el.querySelector("span");
+            if (spanTxt && info.localizacao_completa) {
+                spanTxt.innerHTML = `<span class="fw-semibold">${info.nome}</span> <span class="text-muted small">• ${info.localizacao_completa}</span>`;
+            }
+        }
+    });
+
+    // Enriquece rótulos de máquinas
+    document.querySelectorAll(".maquina-item").forEach(el => {
+        const id = el.dataset.maquinaId;
+        const info = maquinasMapa[id];
+        if (info) {
+            const extras = [];
+            if (info.tipo_planta !== "usina" && info.unidade_fabril) extras.push(info.unidade_fabril);
+            else if (info.usina_nome) extras.push(info.usina_nome);
+            if (info.tag_equipamento) extras.push(info.tag_equipamento);
+            else if (info.unidade_geradora) extras.push(info.unidade_geradora);
+            if (info.potencia_kva) extras.push(`${info.potencia_kva} kVA`);
+            const labelSpan = el.querySelector(".maquina-label-text");
+            if (labelSpan && extras.length) {
+                labelSpan.innerHTML = `<span class="font-monospace fw-bold">${info.numero_serie}</span> <span class="text-muted small">• ${extras.join(" • ")}</span>`;
+            }
+            const locRef = info.tipo_planta !== "usina" ? info.unidade_fabril : info.usina_nome;
+            el.dataset.label = locRef ? `${info.numero_serie} (${locRef})` : info.numero_serie;
+            el.dataset.search = `${info.numero_serie} ${info.usina_nome || ""} ${info.unidade_fabril || ""} ${info.tag_equipamento || ""} ${info.cliente_nome || ""}`.toLowerCase();
+        }
+    });
+
+    function mostrarSeloAutoFill(visivel, texto) {
+        if (!badgeAutoFill) return;
+        if (visivel) {
+            badgeAutoFill.innerHTML = `<i class="bi bi-magic me-1"></i>${texto || "Preenchido automaticamente da instalação"}`;
+            badgeAutoFill.classList.remove("d-none");
+        } else {
+            badgeAutoFill.classList.add("d-none");
+        }
+    }
+
+    function autopreencherDaInstalacao(forcarAtualizacao) {
+        const tp = selectTipoPlanta ? selectTipoPlanta.value : "usina";
+        const usinasSel = Array.from(
+            document.querySelectorAll('#listaUsinasBox input[type="checkbox"]:checked')
+        )
+            .map(cb => usinasMapa[String(cb.value)])
+            .filter(Boolean);
+
+        const maquinasSel = Array.from(
+            document.querySelectorAll('#listaMaquinasBox input[type="checkbox"]:checked')
+        )
+            .map(cb => maquinasMapa[String(cb.value)])
+            .filter(Boolean);
+
+        let preencheuAlgo = false;
+
+        if (tp === "usina" && usinasSel.length > 0) {
+            // 1. Localização automática da(s) usina(s)
+            const locs = [];
+            usinasSel.forEach(u => {
+                if (u.localizacao_completa && !locs.includes(u.localizacao_completa)) {
+                    locs.push(u.localizacao_completa);
+                }
+            });
+            if (inputLocalizacao && locs.length > 0 && (forcarAtualizacao || !inputLocalizacao.value.trim())) {
+                inputLocalizacao.value = locs.join("; ");
+                preencheuAlgo = true;
+            }
+
+            // 2. Tipo de acionamento sugerido pela instalação (ou máquina selecionada)
+            const acionMaq = maquinasSel.find(m => m.tipo_acionamento)?.tipo_acionamento || "";
+            const acionUsina = usinasSel.find(u => u.tipo_acionamento_sugerido)?.tipo_acionamento_sugerido || "";
+            const acionAlvo = acionMaq || acionUsina;
+            if (selectTipoAcionamento && acionAlvo && (forcarAtualizacao || !selectTipoAcionamento.value)) {
+                selectTipoAcionamento.value = acionAlvo;
+                preencheuAlgo = true;
+            }
+
+            // 3. TAG / Equipamento a partir da(s) máquina(s) selecionadas ou UG única da usina
+            const tagsMaq = maquinasSel
+                .map(m => m.tag_equipamento || m.unidade_geradora || "")
+                .filter(Boolean);
+            const tagsUnicas = Array.from(new Set(tagsMaq));
+            if (inputTagEquipamento) {
+                if (tagsUnicas.length > 0 && (forcarAtualizacao || !inputTagEquipamento.value.trim())) {
+                    inputTagEquipamento.value = tagsUnicas.join(", ");
+                    preencheuAlgo = true;
+                } else if (
+                    usinasSel.length === 1 &&
+                    usinasSel[0].unidades_geradoras &&
+                    usinasSel[0].unidades_geradoras.length === 1 &&
+                    (forcarAtualizacao || !inputTagEquipamento.value.trim())
+                ) {
+                    inputTagEquipamento.value = usinasSel[0].unidades_geradoras[0];
+                    preencheuAlgo = true;
+                }
+            }
+
+            // 4. Se Cliente ainda estiver vazio e a usina tiver operadora, seleciona automaticamente
+            if (selectCliente && !selectCliente.value && usinasSel[0].operadora_id) {
+                selectCliente.value = String(usinasSel[0].operadora_id);
+            }
+
+            if (preencheuAlgo) {
+                mostrarSeloAutoFill(true, "Preenchido automaticamente da instalação selecionada");
+            }
+        } else if (tp !== "usina" && maquinasSel.length > 0) {
+            const primMaq = maquinasSel[0];
+            if (primMaq.unidade_fabril && inputUnidadeFabril && (forcarAtualizacao || !inputUnidadeFabril.value.trim())) {
+                inputUnidadeFabril.value = primMaq.unidade_fabril;
+                preencheuAlgo = true;
+            }
+            const tagsMaq = Array.from(new Set(maquinasSel.map(m => m.tag_equipamento).filter(Boolean)));
+            if (tagsMaq.length > 0 && inputTagEquipamento && (forcarAtualizacao || !inputTagEquipamento.value.trim())) {
+                inputTagEquipamento.value = tagsMaq.join(", ");
+                preencheuAlgo = true;
+            }
+            if (primMaq.tipo_acionamento && selectTipoAcionamento && (forcarAtualizacao || !selectTipoAcionamento.value)) {
+                selectTipoAcionamento.value = primMaq.tipo_acionamento;
+                preencheuAlgo = true;
+            }
+            if (preencheuAlgo) {
+                mostrarSeloAutoFill(true, "Preenchido automaticamente da máquina selecionada");
+            }
+        }
+    }
+
+    function renderizarChipsForaDoScroll(container, selectorItens, iconeClasse, textoVazio, onAfterUncheck) {
+        if (!container) return;
+        const selecionados = [];
+        document.querySelectorAll(selectorItens).forEach(lbl => {
+            const cb = lbl.querySelector('input[type="checkbox"]');
+            if (cb && cb.checked) {
+                selecionados.push({ cb, texto: lbl.dataset.label || lbl.textContent.trim() });
+            }
+        });
+
+        container.innerHTML = "";
+        if (selecionados.length === 0) {
+            container.classList.remove("has-items");
+            container.innerHTML = `<span class="text-muted small"><i class="bi bi-pin-angle me-1"></i>${textoVazio}</span>`;
+            return;
+        }
+
+        container.classList.add("has-items");
+        selecionados.forEach(item => {
+            const chip = document.createElement("span");
+            chip.className = "selected-chip";
+
+            const icone = document.createElement("i");
+            icone.className = `bi ${iconeClasse}`;
+            chip.appendChild(icone);
+
+            const spanTxt = document.createElement("span");
+            spanTxt.textContent = item.texto;
+            chip.appendChild(spanTxt);
+
+            const btnRem = document.createElement("button");
+            btnRem.type = "button";
+            btnRem.className = "chip-remove";
+            btnRem.title = "Remover seleção";
+            btnRem.textContent = "×";
+            btnRem.addEventListener("click", function () {
+                item.cb.checked = false;
+                onAfterUncheck(item.cb);
+            });
+            chip.appendChild(btnRem);
+
+            container.appendChild(chip);
+        });
+    }
+
+    function desmarcarMaquinasForaDasUsinas(usinaDesmarcadaId) {
+        if (!usinaDesmarcadaId) return;
+        const usinasRestantes = new Set(
+            Array.from(document.querySelectorAll('#listaUsinasBox input[type="checkbox"]:checked')).map(cb => String(cb.value))
+        );
+        document.querySelectorAll('#listaMaquinasBox input[type="checkbox"]:checked').forEach(cb => {
+            const info = maquinasMapa[String(cb.value)];
+            if (info && String(info.usina_id || "") === String(usinaDesmarcadaId) && !usinasRestantes.has(String(info.usina_id))) {
+                cb.checked = false;
+            }
+        });
+    }
+
+    function atualizarDestaquesEContadores() {
+        const qtdU = document.querySelectorAll('#listaUsinasBox input[type="checkbox"]:checked').length;
+        const qtdM = document.querySelectorAll('#listaMaquinasBox input[type="checkbox"]:checked').length;
+        if (badgeUsinas) badgeUsinas.textContent = qtdU > 0 ? "1 / 1 selecionada" : "Nenhuma";
+        if (badgeMaquinas) badgeMaquinas.textContent = `${qtdM} selecionada(s)`;
+
+        renderizarChipsForaDoScroll(
+            boxChipsUsinas,
+            ".usina-item",
+            "bi-water",
+            "Nenhuma usina selecionada",
+            (cbRemovida) => {
+                desmarcarMaquinasForaDasUsinas(cbRemovida.value);
+                atualizarDestaquesEContadores();
+                autopreencherDaInstalacao(true);
+                filtrarMaquinas();
+            }
+        );
+        renderizarChipsForaDoScroll(
+            boxChipsMaquinas,
+            ".maquina-item",
+            "bi-cpu-fill",
+            "Nenhuma máquina selecionada",
+            () => {
+                atualizarDestaquesEContadores();
+                autopreencherDaInstalacao(true);
+                filtrarMaquinas();
+            }
+        );
+    }
+
+    function filtrarUsinas() {
+        const termoBruto = (buscaUsina && buscaUsina.value || "").trim();
+        const termo = termoBruto.toLowerCase();
+        let visiveis = 0;
+
+        document.querySelectorAll(".usina-item").forEach(el => {
+            const match = !termo || (el.dataset.search || "").includes(termo);
+            el.style.display = match ? "" : "none";
+            if (match) visiveis += 1;
+        });
+
+        if (emptyUsinaCreateBox) {
+            if (visiveis === 0 && termoBruto) {
+                if (emptyUsinaTermoSpan) emptyUsinaTermoSpan.textContent = termoBruto;
+                emptyUsinaCreateBox.classList.remove("d-none");
+            } else {
+                emptyUsinaCreateBox.classList.add("d-none");
+            }
+        }
+    }
+
+    function filtrarMaquinas() {
+        const termo = (buscaMaquina && buscaMaquina.value || "").trim().toLowerCase();
+        const clienteId = selectCliente ? selectCliente.value : "";
+        const tp = selectTipoPlanta ? selectTipoPlanta.value : "usina";
+        const usinasMarcadas = new Set(
+            Array.from(document.querySelectorAll('#listaUsinasBox input[type="checkbox"]:checked')).map(cb => String(cb.value))
+        );
+        const restringir = chkFiltrar && chkFiltrar.checked;
+        let visiveis = 0;
+
+        document.querySelectorAll(".maquina-item").forEach(el => {
+            const id = el.dataset.maquinaId;
+            const info = maquinasMapa[id];
+            let visivel = !termo || (el.dataset.search || "").includes(termo);
+
+            if (visivel && restringir && info) {
+                if (tp === "usina") {
+                    if (usinasMarcadas.size > 0) {
+                        visivel = Boolean(info.usina_id && usinasMarcadas.has(String(info.usina_id)));
+                    } else if (clienteId) {
+                        visivel = String(info.cliente_id || "") === String(clienteId);
+                    }
+                } else {
+                    const ehFabrilOuSemUsina = (info.tipo_planta || "usina") !== "usina" || !info.usina_id;
+                    visivel = ehFabrilOuSemUsina;
+                    if (visivel && clienteId) {
+                        visivel = String(info.cliente_id || "") === String(clienteId);
+                    }
+                }
+            }
+            el.style.display = visivel ? "" : "none";
+            if (visivel) visiveis += 1;
+        });
+
+        if (emptyMaquinasBox) {
+            if (visiveis === 0) {
+                emptyMaquinasBox.classList.remove("d-none");
+            } else {
+                emptyMaquinasBox.classList.add("d-none");
+            }
+        }
+    }
+
+    function atualizarModoTipoPlanta() {
+        const tp = selectTipoPlanta ? selectTipoPlanta.value : "usina";
+        const ehUsina = tp === "usina";
+
+        if (ehUsina) {
+            if (colUnidadeFabril) colUnidadeFabril.classList.add("d-none");
+            if (colTipoPlanta) colTipoPlanta.className = "col-md-4";
+            if (colTagEquipamento) colTagEquipamento.className = "col-md-4";
+            if (colTipoAcionamento) colTipoAcionamento.className = "col-md-4";
+            if (colEscopoUsinas) colEscopoUsinas.classList.remove("d-none");
+            if (colEscopoMaquinas) colEscopoMaquinas.className = "col-md-6";
+            if (inputTagEquipamento) inputTagEquipamento.placeholder = "Preenchido da instalação / UG (ex.: UG-05)";
+        } else {
+            if (colUnidadeFabril) colUnidadeFabril.classList.remove("d-none");
+            if (colTipoPlanta) colTipoPlanta.className = "col-md-3";
+            if (colUnidadeFabril) colUnidadeFabril.className = "col-md-3";
+            if (colTagEquipamento) colTagEquipamento.className = "col-md-3";
+            if (colTipoAcionamento) colTipoAcionamento.className = "col-md-3";
+            if (colEscopoUsinas) colEscopoUsinas.classList.add("d-none");
+            if (colEscopoMaquinas) colEscopoMaquinas.className = "col-12";
+            document.querySelectorAll('#listaUsinasBox input[type="checkbox"]:checked').forEach(cb => {
+                cb.checked = false;
+            });
+            if (lblUnidadeFabril) {
+                lblUnidadeFabril.textContent = tp === "planta_fabril"
+                    ? "Unidade / Planta Fabril"
+                    : "Local / Instalação";
+            }
+            if (inputUnidadeFabril) {
+                inputUnidadeFabril.placeholder = tp === "planta_fabril"
+                    ? "Ex.: Unidade Mucuri - BA"
+                    : "Ex.: Plataforma / Subestação";
+            }
+            if (inputTagEquipamento) {
+                inputTagEquipamento.placeholder = "Ex.: GMG-01, TG-02";
+            }
+        }
+        atualizarDestaquesEContadores();
+        filtrarMaquinas();
+    }
+
+    function selecionarApenasEstaUsina(usinaId) {
+        document.querySelectorAll('#listaUsinasBox input[type="checkbox"]:checked').forEach(outroCb => {
+            if (String(outroCb.value) !== String(usinaId)) {
+                outroCb.checked = false;
+                desmarcarMaquinasForaDasUsinas(outroCb.value);
+            }
+        });
+    }
+
+    function vincularEventoCheckboxUsina(cb) {
+        cb.addEventListener("change", function () {
+            if (this.checked) {
+                selecionarApenasEstaUsina(this.value);
+            } else {
+                desmarcarMaquinasForaDasUsinas(this.value);
+            }
+            atualizarDestaquesEContadores();
+            autopreencherDaInstalacao(true);
+            filtrarMaquinas();
+        });
+    }
+
+    function vincularEventoCheckboxMaquina(cb) {
+        cb.addEventListener("change", function () {
+            if (this.checked) {
+                const info = maquinasMapa[String(this.value)];
+                const tp = selectTipoPlanta ? selectTipoPlanta.value : "usina";
+                if (info && tp === "usina" && info.usina_id) {
+                    selecionarApenasEstaUsina(info.usina_id);
+                    const usinaCb = document.querySelector(`#listaUsinasBox input[type="checkbox"][value="${info.usina_id}"]`);
+                    if (usinaCb && !usinaCb.checked) {
+                        usinaCb.checked = true;
+                    }
+                }
+            }
+            atualizarDestaquesEContadores();
+            autopreencherDaInstalacao(true);
+            filtrarMaquinas();
+        });
+    }
+
+    document.querySelectorAll('#listaUsinasBox input[type="checkbox"]').forEach(vincularEventoCheckboxUsina);
+    document.querySelectorAll('#listaMaquinasBox input[type="checkbox"]').forEach(vincularEventoCheckboxMaquina);
+
+    if (selectTipoPlanta) selectTipoPlanta.addEventListener("change", atualizarModoTipoPlanta);
+    if (buscaUsina) buscaUsina.addEventListener("input", filtrarUsinas);
+    if (buscaMaquina) buscaMaquina.addEventListener("input", filtrarMaquinas);
+    if (chkFiltrar) chkFiltrar.addEventListener("change", filtrarMaquinas);
+    if (selectCliente) selectCliente.addEventListener("change", filtrarMaquinas);
+
+    // Controle de modo visualização vs edição (presente em home.html)
+    function abrirModoEdicao() {
+        if (painelView) painelView.classList.add("d-none");
+        if (painelEdit) painelEdit.classList.remove("d-none");
+        if (btnAbrir) btnAbrir.classList.add("d-none");
+        atualizarModoTipoPlanta();
+    }
+
+    function fecharModoEdicao() {
+        if (formEdicao) formEdicao.reset();
+        if (buscaUsina) buscaUsina.value = "";
+        if (buscaMaquina) buscaMaquina.value = "";
+        if (chkFiltrar) chkFiltrar.checked = true;
+        filtrarUsinas();
+        atualizarModoTipoPlanta();
+        if (painelEdit) painelEdit.classList.add("d-none");
+        if (painelView) painelView.classList.remove("d-none");
+        if (btnAbrir) btnAbrir.classList.remove("d-none");
+    }
+
+    if (btnAbrir) btnAbrir.addEventListener("click", abrirModoEdicao);
+    document.querySelectorAll(".btn-abrir-edicao-extra").forEach(b => b.addEventListener("click", abrirModoEdicao));
+    document.querySelectorAll(".btn-cancelar-edicao").forEach(b => b.addEventListener("click", fecharModoEdicao));
+
+    // ================= MODAL DE NOVA USINA / INSTALAÇÃO =================
+    const modalEl = document.getElementById("modalNovaUsinaOs");
+    const formModalUsina = document.getElementById("formNovaUsinaOs");
+    const erroGeralModal = document.getElementById("erroGeralModalUsina");
+    const btnSalvarModal = document.getElementById("btnSalvarNovaUsinaOs");
+    const btnAbrirModalUsina = document.getElementById("btnAbrirModalNovaUsina");
+    const btnCriarUsinaBusca = document.getElementById("btnCriarUsinaDaBusca");
+
+    function abrirModalNovaUsina(nomeInicial) {
+        if (!modalEl || !formModalUsina) return;
+        formModalUsina.reset();
+        limparErrosModalUsina();
+        const inpNome = document.getElementById("modUsinaNome");
+        const selOperadora = document.getElementById("modUsinaOperadora");
+        const selTipoMod = document.getElementById("modUsinaTipo");
+        if (inpNome && nomeInicial) inpNome.value = nomeInicial;
+        if (selOperadora && selectCliente && selectCliente.value) {
+            selOperadora.value = selectCliente.value;
+        }
+        if (selTipoMod && selectTipoPlanta) {
+            if (selectTipoPlanta.value === "planta_fabril") {
+                selTipoMod.value = "IND";
+            } else if (selectTipoPlanta.value === "outros") {
+                selTipoMod.value = "OUTRO";
+            }
+        }
+        const modalInstance = bootstrap.Modal.getOrCreateInstance(modalEl);
+        modalInstance.show();
+        setTimeout(() => { if (inpNome) inpNome.focus(); }, 200);
+    }
+
+    function limparErrosModalUsina() {
+        if (erroGeralModal) {
+            erroGeralModal.classList.add("d-none");
+            erroGeralModal.textContent = "";
+        }
+        if (!formModalUsina) return;
+        formModalUsina.querySelectorAll(".is-invalid").forEach(el => el.classList.remove("is-invalid"));
+        formModalUsina.querySelectorAll("[data-err]").forEach(el => { el.textContent = ""; });
+    }
+
+    if (btnAbrirModalUsina) {
+        btnAbrirModalUsina.addEventListener("click", () => {
+            abrirModalNovaUsina((buscaUsina && buscaUsina.value || "").trim());
+        });
+    }
+    if (btnCriarUsinaBusca) {
+        btnCriarUsinaBusca.addEventListener("click", () => {
+            abrirModalNovaUsina((buscaUsina && buscaUsina.value || "").trim());
+        });
+    }
+
+    if (formModalUsina) {
+        formModalUsina.addEventListener("submit", async function (e) {
+            e.preventDefault();
+            limparErrosModalUsina();
+
+            const csrfInput = document.querySelector('input[name="csrfmiddlewaretoken"]');
+            const csrfToken = csrfInput ? csrfInput.value : "";
+
+            const payload = {};
+            new FormData(formModalUsina).forEach((val, key) => {
+                payload[key] = typeof val === "string" ? val.trim() : val;
+            });
+
+            if (btnSalvarModal) {
+                btnSalvarModal.disabled = true;
+                btnSalvarModal.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Salvando...';
+            }
+
+            try {
+                const resp = await fetch("{% url 'usinas:api_usina_criar' %}", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "X-CSRFToken": csrfToken,
+                    },
+                    credentials: "same-origin",
+                    body: JSON.stringify(payload),
+                });
+                const data = await resp.json();
+
+                if (!resp.ok) {
+                    const errs = data.errors || {};
+                    let temErroCampo = false;
+                    Object.keys(errs).forEach(campo => {
+                        const msgs = Array.isArray(errs[campo]) ? errs[campo].join(" ") : String(errs[campo]);
+                        const inputEl = formModalUsina.querySelector(`[name="${campo}"]`);
+                        const errEl = formModalUsina.querySelector(`[data-err="${campo}"]`);
+                        if (inputEl) inputEl.classList.add("is-invalid");
+                        if (errEl) {
+                            errEl.textContent = msgs;
+                            temErroCampo = true;
+                        }
+                    });
+                    if (!temErroCampo && erroGeralModal) {
+                        erroGeralModal.textContent = errs.__all__
+                            ? errs.__all__.join(" ")
+                            : "Não foi possível cadastrar a instalação. Verifique os campos.";
+                        erroGeralModal.classList.remove("d-none");
+                    }
+                    return;
+                }
+
+                const nova = data.usina;
+                if (nova && nova.id) {
+                    const uf = (nova.estado || "").toUpperCase();
+                    const loc = (nova.localizacao || "").trim();
+                    const locCompleta = (loc && uf)
+                        ? (loc.toUpperCase().endsWith(`- ${uf}`) ? loc : `${loc} - ${uf}`)
+                        : (loc || uf);
+                    const tipoUpper = (nova.tipo || "").toUpperCase();
+                    let acionSug = "";
+                    if (["UHE", "PCH", "CGH"].includes(tipoUpper)) acionSug = "hidrogerador";
+                    else if (tipoUpper === "UTE") acionSug = "turbogerador_vapor";
+                    else if (tipoUpper === "IND") acionSug = "motogerador_diesel";
+
+                    const infoNova = {
+                        id: nova.id,
+                        nome: nova.nome,
+                        tipo: nova.tipo || "",
+                        tipo_display: nova.tipo_display || "",
+                        estado: uf,
+                        localizacao: loc,
+                        localizacao_completa: locCompleta,
+                        operadora_id: nova.operadora_id || null,
+                        operadora_nome: nova.operadora_nome || "",
+                        tipo_acionamento_sugerido: acionSug,
+                        unidades_geradoras: [],
+                    };
+                    usinasMapa[String(nova.id)] = infoNova;
+
+                    if (listaUsinasContainer) {
+                        selecionarApenasEstaUsina(nova.id);
+
+                        const lbl = document.createElement("label");
+                        lbl.className = "scope-pill usina-item";
+                        lbl.dataset.usinaId = String(nova.id);
+                        lbl.dataset.label = uf ? `${nova.nome} (${uf})` : nova.nome;
+                        lbl.dataset.search = `${nova.nome} ${uf} ${loc} ${nova.operadora_nome || ""}`.toLowerCase();
+
+                        const cb = document.createElement("input");
+                        cb.type = "checkbox";
+                        cb.name = "usinas";
+                        cb.value = String(nova.id);
+                        cb.checked = true;
+
+                        const span = document.createElement("span");
+                        span.innerHTML = locCompleta
+                            ? `<span class="fw-semibold">${nova.nome}</span> <span class="text-muted small">• ${locCompleta}</span>`
+                            : `<span class="fw-semibold">${nova.nome}</span>`;
+
+                        lbl.appendChild(cb);
+                        lbl.appendChild(span);
+                        listaUsinasContainer.prepend(lbl);
+                        vincularEventoCheckboxUsina(cb);
+                    }
+
+                    // Também disponibiliza a nova usina no select do modal de Nova Máquina
+                    const selModMaqUsina = document.getElementById("modMaqUsina");
+                    if (selModMaqUsina) {
+                        const opt = document.createElement("option");
+                        opt.value = String(nova.id);
+                        opt.textContent = uf ? `${nova.nome} (${uf})` : nova.nome;
+                        selModMaqUsina.appendChild(opt);
+                    }
+
+                    if (buscaUsina) buscaUsina.value = "";
+                    filtrarUsinas();
+                    atualizarDestaquesEContadores();
+                    autopreencherDaInstalacao(true);
+                    filtrarMaquinas();
+
+                    const modalInstance = bootstrap.Modal.getInstance(modalEl);
+                    if (modalInstance) modalInstance.hide();
+                }
+            } catch (err) {
+                if (erroGeralModal) {
+                    erroGeralModal.textContent = "Erro de comunicação ao salvar a instalação.";
+                    erroGeralModal.classList.remove("d-none");
+                }
+            } finally {
+                if (btnSalvarModal) {
+                    btnSalvarModal.disabled = false;
+                    btnSalvarModal.innerHTML = '<i class="bi bi-check-lg me-1"></i> Cadastrar e Selecionar';
+                }
+            }
+        });
+    }
+
+    // ================= MODAL DE NOVA MÁQUINA VINCULADA À INSTALAÇÃO =================
+    const modalMaqEl = document.getElementById("modalNovaMaquinaOs");
+    const formModalMaq = document.getElementById("formNovaMaquinaOs");
+    const erroGeralModalMaq = document.getElementById("erroGeralModalMaquina");
+    const btnSalvarModalMaq = document.getElementById("btnSalvarNovaMaquinaOs");
+    const btnAbrirModalMaq = document.getElementById("btnAbrirModalNovaMaquina");
+    const btnCriarMaqBusca = document.getElementById("btnCriarMaquinaDaBusca");
+    const selModMaqTipoPlanta = document.getElementById("modMaqTipoPlanta");
+    const wrapModMaqUsina = document.getElementById("wrapModMaqUsina");
+    const wrapModMaqFabril = document.getElementById("wrapModMaqUnidadeFabril");
+    const lblModMaqFabril = document.getElementById("lblModMaqUnidadeFabril");
+    const selModMaqUsina = document.getElementById("modMaqUsina");
+    const inpModMaqFabril = document.getElementById("modMaqUnidadeFabril");
+    const bannerVinculoMaq = document.getElementById("bannerVinculoMaquina");
+    const textoVinculoMaq = document.getElementById("textoVinculoMaquina");
+
+    function atualizarVisibilidadeModalMaq() {
+        const tp = selModMaqTipoPlanta ? selModMaqTipoPlanta.value : "usina";
+        const ehUsina = tp === "usina";
+        if (wrapModMaqUsina) wrapModMaqUsina.classList.toggle("d-none", !ehUsina);
+        if (wrapModMaqFabril) wrapModMaqFabril.classList.toggle("d-none", ehUsina);
+        if (!ehUsina && lblModMaqFabril) {
+            lblModMaqFabril.textContent = tp === "outros" ? "Local / Instalação" : "Unidade / Planta Fabril";
+        }
+        atualizarBannerVinculoMaq();
+    }
+
+    function atualizarBannerVinculoMaq() {
+        if (!bannerVinculoMaq || !textoVinculoMaq) return;
+        const tp = selModMaqTipoPlanta ? selModMaqTipoPlanta.value : "usina";
+        if (tp === "usina") {
+            const usinaId = selModMaqUsina ? selModMaqUsina.value : "";
+            const infoU = usinaId ? usinasMapa[String(usinaId)] : null;
+            if (infoU) {
+                bannerVinculoMaq.className = "alert alert-success small d-flex align-items-center gap-2 py-2 px-3 mb-3";
+                textoVinculoMaq.innerHTML = `Máquina será vinculada à instalação: <strong>${infoU.nome}</strong>${infoU.localizacao_completa ? ` (${infoU.localizacao_completa})` : ""}.`;
+            } else {
+                bannerVinculoMaq.className = "alert alert-warning small d-flex align-items-center gap-2 py-2 px-3 mb-3";
+                textoVinculoMaq.textContent = "Nenhuma usina selecionada na OS ainda — escolha uma instalação abaixo ou feche para selecionar na OS.";
+            }
+        } else {
+            const nomePlanta = (inpModMaqFabril && inpModMaqFabril.value || "").trim();
+            bannerVinculoMaq.className = "alert alert-info small d-flex align-items-center gap-2 py-2 px-3 mb-3";
+            textoVinculoMaq.innerHTML = nomePlanta
+                ? `Máquina será vinculada à instalação: <strong>${nomePlanta}</strong>.`
+                : "Informe o nome da unidade/instalação abaixo (opcional).";
+        }
+    }
+
+    function limparErrosModalMaquina() {
+        if (erroGeralModalMaq) {
+            erroGeralModalMaq.classList.add("d-none");
+            erroGeralModalMaq.textContent = "";
+        }
+        if (!formModalMaq) return;
+        formModalMaq.querySelectorAll(".is-invalid").forEach(el => el.classList.remove("is-invalid"));
+        formModalMaq.querySelectorAll("[data-err]").forEach(el => { el.textContent = ""; });
+    }
+
+    function abrirModalNovaMaquina(serieInicial) {
+        if (!modalMaqEl || !formModalMaq) return;
+        formModalMaq.reset();
+        limparErrosModalMaquina();
+
+        const inpSerie = document.getElementById("modMaqNumeroSerie");
+        const selCli = document.getElementById("modMaqCliente");
+        const inpTag = document.getElementById("modMaqTag");
+        const selAcion = document.getElementById("modMaqAcionamento");
+
+        if (inpSerie && serieInicial) inpSerie.value = serieInicial;
+        if (selCli && selectCliente && selectCliente.value) selCli.value = selectCliente.value;
+
+        const tpOs = selectTipoPlanta ? selectTipoPlanta.value : "usina";
+        if (selModMaqTipoPlanta) selModMaqTipoPlanta.value = tpOs;
+
+        const usinaMarcada = document.querySelector('#listaUsinasBox input[type="checkbox"]:checked');
+        if (tpOs === "usina" && selModMaqUsina) {
+            selModMaqUsina.value = usinaMarcada ? String(usinaMarcada.value) : "";
+        } else if (tpOs !== "usina" && inpModMaqFabril && inputUnidadeFabril) {
+            inpModMaqFabril.value = inputUnidadeFabril.value || "";
+        }
+
+        if (inpTag && inputTagEquipamento && inputTagEquipamento.value.trim()) {
+            inpTag.value = inputTagEquipamento.value.trim();
+        }
+        if (selAcion) {
+            const acionOs = selectTipoAcionamento ? selectTipoAcionamento.value : "";
+            const acionUsina = usinaMarcada && usinasMapa[String(usinaMarcada.value)]
+                ? usinasMapa[String(usinaMarcada.value)].tipo_acionamento_sugerido
+                : "";
+            selAcion.value = acionOs || acionUsina || "";
+        }
+
+        atualizarVisibilidadeModalMaq();
+        const modalInstance = bootstrap.Modal.getOrCreateInstance(modalMaqEl);
+        modalInstance.show();
+        setTimeout(() => { if (inpSerie) inpSerie.focus(); }, 200);
+    }
+
+    if (selModMaqTipoPlanta) selModMaqTipoPlanta.addEventListener("change", atualizarVisibilidadeModalMaq);
+    if (selModMaqUsina) selModMaqUsina.addEventListener("change", atualizarBannerVinculoMaq);
+    if (inpModMaqFabril) inpModMaqFabril.addEventListener("input", atualizarBannerVinculoMaq);
+
+    if (btnAbrirModalMaq) {
+        btnAbrirModalMaq.addEventListener("click", () => {
+            abrirModalNovaMaquina((buscaMaquina && buscaMaquina.value || "").trim());
+        });
+    }
+    if (btnCriarMaqBusca) {
+        btnCriarMaqBusca.addEventListener("click", () => {
+            abrirModalNovaMaquina((buscaMaquina && buscaMaquina.value || "").trim());
+        });
+    }
+
+    if (formModalMaq) {
+        formModalMaq.addEventListener("submit", async function (e) {
+            e.preventDefault();
+            limparErrosModalMaquina();
+
+            const csrfInput = document.querySelector('input[name="csrfmiddlewaretoken"]');
+            const csrfToken = csrfInput ? csrfInput.value : "";
+
+            const payload = {};
+            new FormData(formModalMaq).forEach((val, key) => {
+                payload[key] = typeof val === "string" ? val.trim() : val;
+            });
+
+            if (btnSalvarModalMaq) {
+                btnSalvarModalMaq.disabled = true;
+                btnSalvarModalMaq.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Salvando...';
+            }
+
+            try {
+                const resp = await fetch("{% url 'maquinas:api_nova_maquina' %}", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "X-CSRFToken": csrfToken,
+                    },
+                    credentials: "same-origin",
+                    body: JSON.stringify(payload),
+                });
+                const data = await resp.json();
+
+                if (!resp.ok) {
+                    const errs = data.errors || {};
+                    let temErroCampo = false;
+                    Object.keys(errs).forEach(campo => {
+                        const msgs = Array.isArray(errs[campo]) ? errs[campo].join(" ") : String(errs[campo]);
+                        const inputEl = formModalMaq.querySelector(`[name="${campo}"]`);
+                        const errEl = formModalMaq.querySelector(`[data-err="${campo}"]`);
+                        if (inputEl) inputEl.classList.add("is-invalid");
+                        if (errEl) {
+                            errEl.textContent = msgs;
+                            temErroCampo = true;
+                        }
+                    });
+                    if (!temErroCampo && erroGeralModalMaq) {
+                        erroGeralModalMaq.textContent = errs.__all__
+                            ? errs.__all__.join(" ")
+                            : "Não foi possível cadastrar a máquina. Verifique os campos.";
+                        erroGeralModalMaq.classList.remove("d-none");
+                    }
+                    return;
+                }
+
+                const novaM = data.maquina;
+                if (novaM && novaM.id) {
+                    const usinaIdSel = payload.tipo_planta === "usina" && payload.usina ? Number(payload.usina) : null;
+                    const infoM = {
+                        id: novaM.id,
+                        numero_serie: novaM.numero_serie,
+                        cliente_id: novaM.cliente_id || null,
+                        cliente_nome: novaM.cliente_nome || "",
+                        tipo_planta: novaM.tipo_planta || "usina",
+                        usina_id: usinaIdSel,
+                        usina_nome: novaM.usina_nome || "",
+                        unidade_geradora: novaM.unidade_geradora || "",
+                        unidade_fabril: novaM.unidade_fabril || "",
+                        tag_equipamento: novaM.tag_equipamento || "",
+                        tipo_acionamento: novaM.tipo_acionamento || "",
+                        potencia_kva: novaM.potencia_kva,
+                    };
+                    maquinasMapa[String(novaM.id)] = infoM;
+
+                    // Se a máquina foi vinculada a uma usina, garante que ela esteja marcada (única) na OS
+                    if (infoM.tipo_planta === "usina" && infoM.usina_id) {
+                        selecionarApenasEstaUsina(infoM.usina_id);
+                        const usinaCb = document.querySelector(`#listaUsinasBox input[type="checkbox"][value="${infoM.usina_id}"]`);
+                        if (usinaCb) usinaCb.checked = true;
+                    }
+
+                    if (listaMaquinasContainer) {
+                        const extras = [];
+                        if (infoM.tipo_planta !== "usina" && infoM.unidade_fabril) extras.push(infoM.unidade_fabril);
+                        else if (infoM.usina_nome) extras.push(infoM.usina_nome);
+                        if (infoM.tag_equipamento) extras.push(infoM.tag_equipamento);
+                        if (infoM.potencia_kva) extras.push(`${infoM.potencia_kva} kVA`);
+
+                        const lbl = document.createElement("label");
+                        lbl.className = "scope-pill maquina-item";
+                        lbl.dataset.maquinaId = String(novaM.id);
+                        const locRef = infoM.tipo_planta !== "usina" ? infoM.unidade_fabril : infoM.usina_nome;
+                        lbl.dataset.label = locRef ? `${infoM.numero_serie} (${locRef})` : infoM.numero_serie;
+                        lbl.dataset.search = `${infoM.numero_serie} ${infoM.usina_nome} ${infoM.unidade_fabril} ${infoM.tag_equipamento} ${infoM.cliente_nome}`.toLowerCase();
+
+                        const cb = document.createElement("input");
+                        cb.type = "checkbox";
+                        cb.name = "maquinas";
+                        cb.value = String(novaM.id);
+                        cb.checked = true;
+
+                        const span = document.createElement("span");
+                        span.className = "maquina-label-text";
+                        span.innerHTML = extras.length
+                            ? `<span class="font-monospace fw-bold">${infoM.numero_serie}</span> <span class="text-muted small">• ${extras.join(" • ")}</span>`
+                            : `<span class="font-monospace fw-bold">${infoM.numero_serie}</span>`;
+
+                        lbl.appendChild(cb);
+                        lbl.appendChild(span);
+                        listaMaquinasContainer.prepend(lbl);
+                        vincularEventoCheckboxMaquina(cb);
+                    }
+
+                    if (buscaMaquina) buscaMaquina.value = "";
+                    atualizarDestaquesEContadores();
+                    autopreencherDaInstalacao(true);
+                    filtrarMaquinas();
+
+                    const modalInstance = bootstrap.Modal.getInstance(modalMaqEl);
+                    if (modalInstance) modalInstance.hide();
+                }
+            } catch (err) {
+                if (erroGeralModalMaq) {
+                    erroGeralModalMaq.textContent = "Erro de comunicação ao salvar a máquina.";
+                    erroGeralModalMaq.classList.remove("d-none");
+                }
+            } finally {
+                if (btnSalvarModalMaq) {
+                    btnSalvarModalMaq.disabled = false;
+                    btnSalvarModalMaq.innerHTML = '<i class="bi bi-check-lg me-1"></i> Cadastrar e Vincular à OS';
+                }
+            }
+        });
+    }
+
+    // Inicialização
+    atualizarModoTipoPlanta();
+    filtrarUsinas();
+});
+
+function alternarComponentes(marcar) {
+    document.querySelectorAll('#componentesGrid input[type="checkbox"]').forEach(cb => {
+        cb.checked = marcar;
+    });
+}
+
+function alternarComponentesEdicao(marcar) {
+    document.querySelectorAll('#componentesGridEdicao input[type="checkbox"]').forEach(cb => {
+        cb.checked = marcar;
+    });
+}
+</script>

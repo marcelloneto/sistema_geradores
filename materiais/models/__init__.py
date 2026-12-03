@@ -1,0 +1,73 @@
+"""Pacote modular de modelos do catálogo de materiais."""
+
+from .base import (
+    ClasseTermica,
+    DENSIDADE_POR_LIGA_KG_M3,
+    LigaMetalica,
+    Material,
+    MultiFinalidadesMixin,
+    PrecoFornecedorMaterial,
+    obter_densidade_padrao_liga,
+)
+from .configuracoes import (
+    BitolaComercial,
+    LigaMetalicaConfig,
+    NormaTecnica,
+    OpcaoTecnicaMaterial,
+    RegraCodificacaoMaterial,
+)
+from .eletricos import (
+    Calco,
+    ComponenteMistura,
+    Condutor,
+    CordaoPavio,
+    Cunha,
+    Fita,
+    Isolacao,
+    MaterialAuxiliar,
+    MaterialSolda,
+    ResinaVerniz,
+    SensorTemperatura,
+    Termorretratil,
+)
+from .mecanicos import (
+    BarraChata,
+    Cantoneira,
+    Chapa,
+    Fixador,
+    TransmissaoMovimentacao,
+    TuboPerfil,
+)
+
+__all__ = [
+    "ClasseTermica",
+    "DENSIDADE_POR_LIGA_KG_M3",
+    "LigaMetalica",
+    "Material",
+    "MultiFinalidadesMixin",
+    "PrecoFornecedorMaterial",
+    "obter_densidade_padrao_liga",
+    "BitolaComercial",
+    "LigaMetalicaConfig",
+    "NormaTecnica",
+    "OpcaoTecnicaMaterial",
+    "RegraCodificacaoMaterial",
+    "Calco",
+    "ComponenteMistura",
+    "Condutor",
+    "CordaoPavio",
+    "Cunha",
+    "Fita",
+    "Isolacao",
+    "MaterialAuxiliar",
+    "MaterialSolda",
+    "ResinaVerniz",
+    "SensorTemperatura",
+    "Termorretratil",
+    "BarraChata",
+    "Cantoneira",
+    "Chapa",
+    "Fixador",
+    "TransmissaoMovimentacao",
+    "TuboPerfil",
+]

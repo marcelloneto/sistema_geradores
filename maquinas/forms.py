@@ -387,8 +387,11 @@ class DadosMaquinaForm(forms.ModelForm):
         if tipo_planta != Maquina.TipoPlanta.USINA:
             cleaned_data["usina"] = None
             cleaned_data["unidade_geradora"] = None
+            cleaned_data["unidade_fabril"] = (cleaned_data.get("unidade_fabril") or "").strip() or None
         else:
-            cleaned_data["unidade_fabril"] = ""
+            cleaned_data["unidade_fabril"] = None
+        cleaned_data["tag_equipamento"] = (cleaned_data.get("tag_equipamento") or "").strip() or None
+        cleaned_data["tipo_acionamento"] = (cleaned_data.get("tipo_acionamento") or "").strip() or None
         return cleaned_data
 
     def obter_identificacao(self):
@@ -736,6 +739,9 @@ class NovaMaquinaForm(forms.ModelForm):
         tipo_planta = cleaned_data.get("tipo_planta") or Maquina.TipoPlanta.USINA
         if tipo_planta != Maquina.TipoPlanta.USINA:
             cleaned_data["usina"] = None
+            cleaned_data["unidade_fabril"] = (cleaned_data.get("unidade_fabril") or "").strip() or None
         else:
-            cleaned_data["unidade_fabril"] = ""
+            cleaned_data["unidade_fabril"] = None
+        cleaned_data["tag_equipamento"] = (cleaned_data.get("tag_equipamento") or "").strip() or None
+        cleaned_data["tipo_acionamento"] = (cleaned_data.get("tipo_acionamento") or "").strip() or None
         return cleaned_data

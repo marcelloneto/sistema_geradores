@@ -114,14 +114,14 @@ class CalculosMaquinaService:
             "folga_ran": overrides.get("folga_ranhura_mm", Decimal("0")),
             "sobreposicao": overrides.get("sobreposicao_iso_principal_pct") or getattr(mat, "sobreposicao_iso_principal", Decimal("50")),
             # Catálogos para os selects de simulação
-            "opcoes_condutor": Condutor.objects.filter(ativo=True).order_by("prioridade", "nome"),
-            "opcoes_isolacao": Isolacao.objects.filter(ativo=True).order_by("prioridade", "nome"),
-            "opcoes_fitas": Fita.objects.filter(ativo=True).order_by("prioridade", "nome"),
+            "opcoes_condutor": Condutor.objects.filter(ativo=True).order_by("nome"),
+            "opcoes_isolacao": Isolacao.objects.filter(ativo=True).order_by("nome"),
+            "opcoes_fitas": Fita.objects.filter(ativo=True).order_by("nome"),
             "opcoes_vernizes": ResinaVerniz.objects.filter(ativo=True).exclude(
                 sistema_componentes=ResinaVerniz.SistemaComponentes.PARTE_SISTEMA
-            ).order_by("prioridade", "nome"),
-            "opcoes_termoretratil": Termorretratil.objects.filter(ativo=True).order_by("prioridade", "nome"),
-            "opcoes_solda": MaterialSolda.objects.filter(ativo=True).order_by("prioridade", "nome"),
+            ).order_by("nome"),
+            "opcoes_termoretratil": Termorretratil.objects.filter(ativo=True).order_by("nome"),
+            "opcoes_solda": MaterialSolda.objects.filter(ativo=True).order_by("nome"),
         }
 
     @staticmethod

@@ -70,9 +70,17 @@ function getTipoBadgeClass(tipo: string): string {
       return 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/80'
     case 'UTE':
       return 'bg-amber-50 text-amber-700 ring-1 ring-amber-200/80'
+    case 'IND':
+      return 'bg-purple-50 text-purple-700 ring-1 ring-purple-200/80'
     default:
       return 'bg-slate-100 text-slate-700 ring-1 ring-slate-200'
   }
+}
+
+function getTipoCurtoLabel(codigo: string): string {
+  if (codigo === 'IND') return 'Industrial'
+  if (codigo === 'OUTRO') return 'Outros'
+  return codigo
 }
 
 interface Props {
@@ -372,14 +380,14 @@ export function UsinasApp({ initialData }: Props) {
             <div>
               <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-teal-400/30 bg-teal-500/15 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-teal-300">
                 <span className="h-2 w-2 rounded-full bg-teal-400 shadow-[0_0_8px_#2dd4bf]" />
-                Parque Gerador &amp; ANEEL • React
+                Usinas Geradoras &amp; Instalações Industriais • React
               </div>
               <h1 className="flex items-center gap-3 text-2xl font-bold tracking-tight sm:text-3xl">
                 <Factory className="h-7 w-7 text-teal-400" />
-                Usinas Cadastradas
+                Usinas &amp; Instalações
               </h1>
               <p className="mt-1 text-sm text-slate-300">
-                Consulte códigos CEG, operadoras, potência instalada, ponte rolante e gerencie unidades geradoras.
+                Gerencie usinas (UHE, PCH, CGH, UTE) e instalações industriais / plantas fabris, operadoras, potência, ponte rolante e unidades.
               </p>
             </div>
 
@@ -390,7 +398,7 @@ export function UsinasApp({ initialData }: Props) {
                 className="inline-flex items-center gap-2 rounded-xl bg-teal-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-500"
               >
                 <Plus className="h-4 w-4" />
-                Nova Usina
+                Nova Instalação
               </button>
               <a
                 href={initialData.urls.portal_home}
@@ -410,7 +418,7 @@ export function UsinasApp({ initialData }: Props) {
         <section className="mb-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
           <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm">
             <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wide text-slate-500">
-              <span>Usinas Exibidas</span>
+              <span>Instalações Exibidas</span>
               <Factory className="h-4 w-4 text-teal-600" />
             </div>
             <div className="mt-2 flex items-baseline gap-2">
@@ -462,7 +470,7 @@ export function UsinasApp({ initialData }: Props) {
             <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm lg:sticky lg:top-4">
               <div className="mb-2.5 flex items-center justify-between px-2">
                 <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                  Tipo de Usina
+                  Tipo de Instalação
                 </span>
                 <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600">
                   {intFmt.format(usinas.length)}
@@ -479,7 +487,7 @@ export function UsinasApp({ initialData }: Props) {
                       : 'text-slate-600 hover:bg-slate-100'
                   }`}
                 >
-                  <span>Todas as usinas</span>
+                  <span>Todas as instalações</span>
                   <span
                     className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
                       !tipoFiltro ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'
@@ -496,13 +504,14 @@ export function UsinasApp({ initialData }: Props) {
                       key={item.codigo}
                       type="button"
                       onClick={() => setTipoFiltro(ativo ? '' : item.codigo)}
+                      title={item.label}
                       className={`flex shrink-0 items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs font-semibold transition ${
                         ativo
                           ? 'bg-teal-600 text-white shadow-xs'
                           : 'text-slate-600 hover:bg-slate-100'
                       }`}
                     >
-                      <span className="truncate">{item.codigo}</span>
+                      <span className="truncate">{getTipoCurtoLabel(item.codigo)}</span>
                       <span
                         className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
                           ativo ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'
@@ -524,7 +533,7 @@ export function UsinasApp({ initialData }: Props) {
               <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
                 <div className="md:col-span-5">
                   <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">
-                    Buscar usina, CEG, município ou operadora
+                    Buscar usina, planta industrial, CEG, município ou cliente
                   </label>
                   <div className="relative">
                     <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -533,7 +542,7 @@ export function UsinasApp({ initialData }: Props) {
                       type="text"
                       value={busca}
                       onChange={(e) => setBusca(e.target.value)}
-                      placeholder="Ex.: UHE Salto, CEG, Copel... (atalho /)"
+                      placeholder="Ex.: UHE Salto, Planta Suzano, CEG, Copel... (atalho /)"
                       className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-8 text-sm text-slate-900 transition placeholder:text-slate-400 focus:border-teal-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/20"
                     />
                     {busca && (
@@ -732,12 +741,12 @@ export function UsinasApp({ initialData }: Props) {
                 <div className="px-6 py-16 text-center">
                   <Factory className="mx-auto h-10 w-10 text-slate-300" />
                   <h3 className="mt-3 text-base font-semibold text-slate-800">
-                    Nenhuma usina encontrada
+                    Nenhuma instalação encontrada
                   </h3>
                   <p className="mt-1 text-sm text-slate-500">
                     {temFiltroAtivo
-                      ? 'Nenhuma usina corresponde aos filtros aplicados.'
-                      : 'Cadastre a primeira usina clicando em "Nova Usina".'}
+                      ? 'Nenhuma usina ou instalação industrial corresponde aos filtros aplicados.'
+                      : 'Cadastre a primeira usina ou planta industrial clicando em "Nova Instalação".'}
                   </p>
                   {temFiltroAtivo && (
                     <button
@@ -761,7 +770,7 @@ export function UsinasApp({ initialData }: Props) {
                               onClick={() => handleSort('codigo_ceg')}
                               className="inline-flex items-center gap-1 hover:text-slate-900"
                             >
-                              Código CEG {renderSortIcon('codigo_ceg')}
+                              Código CEG / Ref. {renderSortIcon('codigo_ceg')}
                             </button>
                           </th>
                           <th className="px-4 py-3.5">
@@ -770,7 +779,7 @@ export function UsinasApp({ initialData }: Props) {
                               onClick={() => handleSort('nome')}
                               className="inline-flex items-center gap-1 hover:text-slate-900"
                             >
-                              Usina {renderSortIcon('nome')}
+                              Usina / Instalação {renderSortIcon('nome')}
                             </button>
                           </th>
                           <th className="px-4 py-3.5">
@@ -797,7 +806,7 @@ export function UsinasApp({ initialData }: Props) {
                               onClick={() => handleSort('operadora_nome')}
                               className="inline-flex items-center gap-1 hover:text-slate-900"
                             >
-                              Operadora {renderSortIcon('operadora_nome')}
+                              Operadora / Cliente {renderSortIcon('operadora_nome')}
                             </button>
                           </th>
                           <th className="px-4 py-3.5 text-center">
@@ -848,11 +857,12 @@ export function UsinasApp({ initialData }: Props) {
                               <td className="whitespace-nowrap px-4 py-3">
                                 {u.tipo ? (
                                   <span
+                                    title={u.tipo_display}
                                     className={`inline-flex rounded-md px-2 py-0.5 text-xs font-bold ${getTipoBadgeClass(
                                       u.tipo
                                     )}`}
                                   >
-                                    {u.tipo}
+                                    {getTipoCurtoLabel(u.tipo)}
                                   </span>
                                 ) : (
                                   <span className="text-slate-400">—</span>
@@ -869,7 +879,9 @@ export function UsinasApp({ initialData }: Props) {
                               </td>
                               <td className="whitespace-nowrap px-4 py-3 text-center">
                                 <span className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs font-semibold text-slate-700">
-                                  {qtdUgs} UG
+                                  {u.tipo === 'IND' || u.tipo === 'OUTRO'
+                                    ? `${qtdUgs} un.`
+                                    : `${qtdUgs} UG`}
                                 </span>
                               </td>
                               <td className="whitespace-nowrap px-4 py-3 text-right font-mono text-xs text-slate-700">
@@ -899,7 +911,7 @@ export function UsinasApp({ initialData }: Props) {
                                     type="button"
                                     onClick={() => abrirPainelUsina(u.id, 'editar')}
                                     className="rounded-lg border border-teal-200 bg-teal-50 p-1.5 text-teal-700 transition hover:bg-teal-600 hover:text-white"
-                                    title="Editar usina"
+                                    title="Editar instalação"
                                   >
                                     <Pencil className="h-3.5 w-3.5" />
                                   </button>
@@ -922,7 +934,7 @@ export function UsinasApp({ initialData }: Props) {
                           {Math.min(paginaSegura * pageSize, usinasFiltradas.length)}
                         </strong>{' '}
                         de <strong className="text-slate-700">{intFmt.format(usinasFiltradas.length)}</strong>{' '}
-                        usina(s)
+                        instalação(ões)
                       </span>
 
                       <label className="inline-flex items-center gap-1.5">

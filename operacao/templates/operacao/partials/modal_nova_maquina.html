@@ -1,0 +1,118 @@
+<!-- Modal de Cadastro Rápido de Máquina vinculada à Usina / Instalação da OS -->
+<div class="modal fade" id="modalNovaMaquinaOs" tabindex="-1" aria-labelledby="modalNovaMaquinaOsLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+            <div class="modal-header bg-success text-white border-0 py-3">
+                <div>
+                    <h5 class="modal-title fw-bold mb-0" id="modalNovaMaquinaOsLabel">
+                        <i class="bi bi-cpu me-2"></i>Cadastrar Nova Máquina
+                    </h5>
+                    <div class="small text-white-50">
+                        Cria a máquina já vinculada à instalação da OS e inicializa seu prontuário técnico.
+                    </div>
+                </div>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Fechar"></button>
+            </div>
+
+            <form id="formNovaMaquinaOs" novalidate>
+                <div class="modal-body p-4">
+                    <div id="erroGeralModalMaquina" class="alert alert-danger small d-none mb-3"></div>
+
+                    <!-- Banner de vínculo automático com a instalação selecionada na OS -->
+                    <div id="bannerVinculoMaquina" class="alert alert-info small d-flex align-items-center gap-2 py-2 px-3 mb-3">
+                        <i class="bi bi-link-45deg fs-5"></i>
+                        <span id="textoVinculoMaquina">Selecione os dados abaixo para cadastrar a máquina.</span>
+                    </div>
+
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold small" for="modMaqNumeroSerie">Número de Série *</label>
+                            <input type="text" id="modMaqNumeroSerie" name="numero_serie" class="form-control font-monospace" required placeholder="Ex.: GER-2026-001">
+                            <div class="invalid-feedback" data-err="numero_serie"></div>
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold small" for="modMaqCliente">Cliente Proprietário</label>
+                            <select id="modMaqCliente" name="cliente" class="form-select">
+                                <option value="">Não vinculado</option>
+                                {% for c in clientes_modal %}
+                                    <option value="{{ c.id }}">{{ c.nome }}</option>
+                                {% endfor %}
+                            </select>
+                            <div class="invalid-feedback" data-err="cliente"></div>
+                        </div>
+
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold small" for="modMaqTipoPlanta">Tipo de Planta</label>
+                            <select id="modMaqTipoPlanta" name="tipo_planta" class="form-select">
+                                {% for cod, label in tipos_planta_choices %}
+                                    <option value="{{ cod }}">{{ label }}</option>
+                                {% endfor %}
+                            </select>
+                            <div class="invalid-feedback" data-err="tipo_planta"></div>
+                        </div>
+
+                        <div class="col-md-4" id="wrapModMaqUsina">
+                            <label class="form-label fw-semibold small" for="modMaqUsina">Usina / Instalação</label>
+                            <select id="modMaqUsina" name="usina" class="form-select">
+                                <option value="">Nenhuma usina selecionada</option>
+                                {% for u in usinas_catalogo %}
+                                    <option value="{{ u.id }}">{{ u.nome }}{% if u.estado %} ({{ u.estado }}){% endif %}</option>
+                                {% endfor %}
+                            </select>
+                            <div class="invalid-feedback" data-err="usina"></div>
+                        </div>
+
+                        <div class="col-md-4 d-none" id="wrapModMaqUnidadeFabril">
+                            <label class="form-label fw-semibold small" id="lblModMaqUnidadeFabril" for="modMaqUnidadeFabril">Unidade / Planta Fabril</label>
+                            <input type="text" id="modMaqUnidadeFabril" name="unidade_fabril" class="form-control" placeholder="Ex.: Unidade Mucuri - BA">
+                            <div class="invalid-feedback" data-err="unidade_fabril"></div>
+                        </div>
+
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold small" for="modMaqTag">TAG / Equipamento</label>
+                            <input type="text" id="modMaqTag" name="tag_equipamento" class="form-control" placeholder="Ex.: UG-05, GMG-01">
+                            <div class="invalid-feedback" data-err="tag_equipamento"></div>
+                        </div>
+
+                        <div class="col-md-12">
+                            <label class="form-label fw-semibold small" for="modMaqAcionamento">Tipo de Acionamento</label>
+                            <select id="modMaqAcionamento" name="tipo_acionamento" class="form-select">
+                                <option value="">Selecione o acionamento...</option>
+                                {% for cod, label in tipos_acionamento_choices %}
+                                    <option value="{{ cod }}">{{ label }}</option>
+                                {% endfor %}
+                            </select>
+                            <div class="invalid-feedback" data-err="tipo_acionamento"></div>
+                        </div>
+
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold small" for="modMaqPotencia">Potência (kVA)</label>
+                            <input type="number" step="0.01" min="0" id="modMaqPotencia" name="potencia_kva" class="form-control font-monospace" placeholder="Ex.: 60000">
+                            <div class="invalid-feedback" data-err="potencia_kva"></div>
+                        </div>
+
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold small" for="modMaqPolos">Nº de Polos</label>
+                            <input type="number" step="1" min="0" id="modMaqPolos" name="numero_polos" class="form-control font-monospace" placeholder="Ex.: 56">
+                            <div class="invalid-feedback" data-err="numero_polos"></div>
+                        </div>
+
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold small" for="modMaqRotacao">Rotação (rpm)</label>
+                            <input type="number" step="0.01" min="0" id="modMaqRotacao" name="rotacao_rpm" class="form-control font-monospace" placeholder="Ex.: 128.6">
+                            <div class="invalid-feedback" data-err="rotacao_rpm"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="modal-footer bg-light border-top py-3">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" id="btnSalvarNovaMaquinaOs" class="btn btn-success fw-semibold px-4">
+                        <i class="bi bi-check-lg me-1"></i> Cadastrar e Vincular à OS
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>

@@ -17,9 +17,10 @@ export interface MaterialItem {
   id: number
   codigo_material: string
   ncm?: string
-  grupo_sankhya?: string
-  grupo_sankhya_display?: string
+  grupo_material?: string
+  grupo_material_display?: string
   codigo_fornecedor: string
+  referencias_fornecedores?: string[]
   nome: string
   descricao: string
   tipo_material: string
@@ -27,9 +28,15 @@ export interface MaterialItem {
   resumo_tecnico: string
   fornecedor_id: number | null
   fornecedor_nome: string
+  fornecedores_ids?: number[]
+  fornecedores_nomes?: string[]
+  total_fornecedores?: number
+  total_cotacoes?: number
   preco: number | null
   unidade_preco: string
+  data_cotacao?: string
   prioridade: number
+  preferencial?: boolean
   ativo: boolean
   painel_url: string
   editar_painel_url: string
@@ -40,7 +47,7 @@ export interface MateriaisInitialData {
   materiais: MaterialItem[]
   fornecedores: FornecedorOption[]
   familias: FamiliaOption[]
-  grupos_sankhya?: FamiliaOption[]
+  grupos_materiais?: FamiliaOption[]
   filtros_iniciais: {
     tipo: string
     fornecedor: string
@@ -52,6 +59,7 @@ export interface MateriaisInitialData {
     novo_painel: string
     api_lista: string
     api_lote: string
+    api_configuracoes?: string
   }
   mensagens: FlashMessage[]
   csrf_token: string

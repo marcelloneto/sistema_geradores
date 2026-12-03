@@ -173,3 +173,9 @@ SESSION_COOKIE_SECURE = _env_bool("SESSION_COOKIE_SECURE", default=not DEBUG)
 
 # Diretório base para organização física de documentos (app organizador)
 CAMINHO_BASE_PROJETOS = os.getenv("CAMINHO_BASE_PROJETOS", str(BASE_DIR / "projetos"))
+
+# Limites para upload em lote de desenhos/documentos técnicos
+DATA_UPLOAD_MAX_NUMBER_FILES = 1000
+DATA_UPLOAD_MAX_NUMBER_FIELDS = 5000
+DATA_UPLOAD_MAX_MEMORY_SIZE = 50 * 1024 * 1024  # 50 MB
+

@@ -94,6 +94,8 @@ export default defineConfig({
         ensaios: resolve(__dirname, 'src/entries/ensaios.tsx'),
         organizador_lista: resolve(__dirname, 'src/entries/organizador_lista.tsx'),
         organizador_detalhe: resolve(__dirname, 'src/entries/organizador_detalhe.tsx'),
+        organizador_gerenciar: resolve(__dirname, 'src/entries/organizador_gerenciar.tsx'),
+        organizador_form_os: resolve(__dirname, 'src/entries/organizador_form_os.tsx'),
         calculos: resolve(__dirname, 'src/entries/calculos.tsx'),
       },
       output: {

@@ -28,16 +28,20 @@ def editar_orcamento(request, pk):
                 else None
             )
             orcamento.unidade_fabril = (
-                ""
+                None
                 if tipo_planta == Orcamento.TipoPlanta.USINA
-                else (request.POST.get("unidade_fabril") or "").strip()
+                else ((request.POST.get("unidade_fabril") or "").strip() or None)
             )
-            orcamento.tag_equipamento = (request.POST.get("tag_equipamento") or "").strip()
-            orcamento.tipo_acionamento = (request.POST.get("tipo_acionamento") or "").strip()
+            orcamento.tag_equipamento = (request.POST.get("tag_equipamento") or "").strip() or None
+            orcamento.tipo_acionamento = (request.POST.get("tipo_acionamento") or "").strip() or None
             orcamento.quantidade_barras = _to_int(request.POST.get("quantidade_barras")) or 1
             orcamento.tipo_bobina = request.POST.get("tipo_bobina")
             tipo_bobinado = request.POST.get("tipo_bobinado", "")
-            orcamento.tipo_bobinado = tipo_bobinado if orcamento.tipo_bobina == "barra_roebel" else ""
+            orcamento.tipo_bobinado = (
+                tipo_bobinado
+                if (orcamento.tipo_bobina == "multiespiras" or tipo_bobinado in ("imbricado", "ondulado"))
+                else ""
+            )
             orcamento.status = request.POST.get("status", orcamento.status)
             orcamento.data_validade = request.POST.get("data_validade") or orcamento.data_validade
             orcamento.observacoes = request.POST.get("observacoes", "")

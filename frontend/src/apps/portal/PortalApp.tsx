@@ -107,14 +107,15 @@ export function PortalApp({ initialData }: Props) {
       },
       {
         id: 'usinas',
-        titulo: 'Usinas',
+        titulo: 'Usinas & Instalações',
         descricao:
-          'Consulte dados cadastrais de usinas, códigos CEG (ANEEL), potência instalada, unidades geradoras e ponte rolante.',
+          'Cadastre e consulte usinas geradoras (UHE, PCH, CGH, UTE) e instalações industriais / plantas fabris, códigos CEG, unidades e infraestrutura.',
         tag: `${intFmt.format(stats.usinas)} cadastrada${stats.usinas === 1 ? '' : 's'}`,
-        cta: 'Explorar usinas',
+        cta: 'Explorar instalações',
         href: urls.usinas,
         categoria: 'cadastros',
-        keywords: 'usinas hidreletricas termeletricas uhe pch cgh ute ceg aneel ug',
+        keywords:
+          'usinas instalacoes industriais planta fabril motogerador hidreletricas termeletricas uhe pch cgh ute ind ceg aneel ug',
         accentTop: 'bg-teal-600',
         iconBg: 'bg-teal-50',
         iconColor: 'text-teal-600',
@@ -301,7 +302,7 @@ export function PortalApp({ initialData }: Props) {
         <section className="mb-8 grid grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-5">
           {[
             { label: 'Máquinas Cadastradas', value: stats.maquinas, href: urls.maquinas },
-            { label: 'Usinas Mapeadas', value: stats.usinas, href: urls.usinas },
+            { label: 'Usinas e Instalações', value: stats.usinas, href: urls.usinas },
             { label: 'Orçamentos Ativos', value: stats.orcamentos_ativos, href: urls.orcamento },
             { label: 'Matérias-Primas', value: stats.materiais, href: urls.materiais },
             { label: 'Ordens de Serviço', value: stats.ordens_servico, href: urls.listagem },

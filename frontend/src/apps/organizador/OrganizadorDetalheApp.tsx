@@ -3,12 +3,15 @@ import {
   AlertTriangle,
   Archive,
   ArrowLeft,
+  Box,
   Calendar,
   CheckCircle2,
   CheckSquare,
   ChevronDown,
   ChevronRight,
+  Copy,
   Download,
+  ExternalLink,
   Eye,
   FileCode2,
   FileSpreadsheet,
@@ -20,6 +23,7 @@ import {
   Paperclip,
   Pencil,
   Plus,
+  Ruler,
   Search,
   Settings,
   SlidersHorizontal,
@@ -33,8 +37,20 @@ import type {
   DocumentoItemNode,
   OrganizadorDetalheInitialData,
 } from './types'
+import { correspondeBusca, type ModoBusca } from '../../utils/busca'
+import { ArvoreEntityModal, type ArvoreModalSpec } from './modals/ArvoreEntityModal'
+import { StatusArquivosModal } from './modals/StatusArquivosModal'
 
 type AlertaFiltro = '' | 'green' | 'yellow' | 'red'
+type ArquivoFiltro = '' | 'sem_arquivo' | 'com_arquivo'
+
+function documentoTemAlgumArquivo(d: DocumentoItemNode): boolean {
+  const temAdendo = Boolean((d.adicionais && d.adicionais.length > 0) || d.tem_adicional)
+  const temCadOuEdit = d.eh_desenho_tecnico
+    ? Boolean(d.tem_modelo_3d || d.tem_detalhamento_2d)
+    : Boolean(d.tem_editavel)
+  return Boolean(d.tem_pdf || temCadOuEdit || temAdendo)
+}
 
 interface Props {
   initialData: OrganizadorDetalheInitialData
@@ -83,10 +99,13 @@ export function OrganizadorDetalheApp({ initialData }: Props) {
 
   // Estado mutável da árvore (permite refletir atualizações em lote instantaneamente)
   const [conjuntosState, setConjuntosState] = useState<ConjuntoNode[]>(initialData.conjuntos)
+  const [arvoreModal, setArvoreModal] = useState<ArvoreModalSpec | null>(null)
+  const [statusModalUrl, setStatusModalUrl] = useState<string | null>(null)
 
   // Filtros
   const storageKeyArvore = `organizador_arvore_os_${os.id}`
   const [busca, setBusca] = useState(initialData.filtros_iniciais.q || '')
+  const [modoBusca, setModoBusca] = useState<ModoBusca>('palavras')
   const [dataEntrega, setDataEntrega] = useState(initialData.filtros_iniciais.data_entrega || '')
   const [conjuntosSel, setConjuntosSel] = useState<Set<string>>(
     () => new Set(initialData.filtros_iniciais.conjuntos)
@@ -101,6 +120,7 @@ export function OrganizadorDetalheApp({ initialData }: Props) {
     () => new Set(initialData.filtros_iniciais.etapas)
   )
   const [prazoFiltro, setPrazoFiltro] = useState<AlertaFiltro>('')
+  const [arquivoFiltro, setArquivoFiltro] = useState<ArquivoFiltro>('')
 
   // Controle de nós abertos/recolhidos na árvore (persistido na sessão)
   const [nosAbertos, setNosAbertos] = useState<Set<string>>(() => {
@@ -140,6 +160,11 @@ export function OrganizadorDetalheApp({ initialData }: Props) {
   )
 
   const [toast, setToast] = useState<{ tipo: 'ok' | 'erro'; texto: string } | null>(null)
+  const [menuArquivosAberto, setMenuArquivosAberto] = useState<{
+    doc: DocumentoItemNode
+    top: number
+    left: number
+  } | null>(null)
   const searchRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -156,6 +181,17 @@ export function OrganizadorDetalheApp({ initialData }: Props) {
     }
   }, [nosAbertos, storageKeyArvore])
 
+  const [menuHeaderAberto, setMenuHeaderAberto] = useState<'relatorios' | 'lote' | null>(null)
+
+  useEffect(() => {
+    if (!menuHeaderAberto) return
+    function fecharMenuHeader() {
+      setMenuHeaderAberto(null)
+    }
+    window.addEventListener('click', fecharMenuHeader)
+    return () => window.removeEventListener('click', fecharMenuHeader)
+  }, [menuHeaderAberto])
+
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       if (
@@ -169,17 +205,103 @@ export function OrganizadorDetalheApp({ initialData }: Props) {
       if (e.key === 'Escape') {
         setModalLoteAberto(false)
         setModalZipAberto(false)
+        setMenuArquivosAberto(null)
+        setMenuHeaderAberto(null)
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [])
 
+  useEffect(() => {
+    if (!menuArquivosAberto) return
+    function fecharMenu() {
+      setMenuArquivosAberto(null)
+    }
+    window.addEventListener('click', fecharMenu)
+    window.addEventListener('scroll', fecharMenu, true)
+    window.addEventListener('resize', fecharMenu)
+    return () => {
+      window.removeEventListener('click', fecharMenu)
+      window.removeEventListener('scroll', fecharMenu, true)
+      window.removeEventListener('resize', fecharMenu)
+    }
+  }, [menuArquivosAberto])
+
+  async function copiarCaminhoTexto(caminho: string, rotulo: string) {
+    if (!caminho) return
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(caminho)
+      } else {
+        const ta = document.createElement('textarea')
+        ta.value = caminho
+        ta.style.position = 'fixed'
+        ta.style.opacity = '0'
+        document.body.appendChild(ta)
+        ta.select()
+        document.execCommand('copy')
+        ta.remove()
+      }
+      setToast({ tipo: 'ok', texto: `Caminho de ${rotulo} copiado para a área de transferência.` })
+    } catch {
+      setToast({ tipo: 'erro', texto: `Não foi possível copiar o caminho: ${caminho}` })
+    }
+  }
+
+  async function abrirCadNoSolidWorks(
+    urlAbrir: string | undefined,
+    _atalhoUrl: string | undefined,
+    caminho: string | undefined,
+    rotulo: string
+  ) {
+    setMenuArquivosAberto(null)
+    if (caminho) {
+      window.location.href = `sgcad://open?path=${encodeURIComponent(caminho)}`
+      setToast({
+        tipo: 'ok',
+        texto: `Solicitando abertura de ${rotulo} no SolidWorks da sua máquina...`,
+      })
+      return
+    }
+    if (!urlAbrir) return
+    try {
+      const resp = await fetch(urlAbrir, { credentials: 'same-origin' })
+      const data = await resp.json()
+      if (!resp.ok || !data.success) {
+        setToast({ tipo: 'erro', texto: data.error || `Não foi possível abrir ${rotulo}.` })
+        return
+      }
+      if (data.protocolo_url) {
+        window.location.href = data.protocolo_url
+        setToast({ tipo: 'ok', texto: data.mensagem || `Abrindo ${rotulo} no SolidWorks...` })
+      }
+    } catch {
+      setToast({ tipo: 'erro', texto: `Erro ao preparar abertura de ${rotulo}.` })
+    }
+  }
+
+  function alternarMenuArquivos(e: React.MouseEvent<HTMLButtonElement>, doc: DocumentoItemNode) {
+    e.stopPropagation()
+    if (menuArquivosAberto?.doc.id === doc.id) {
+      setMenuArquivosAberto(null)
+      return
+    }
+    const rect = e.currentTarget.getBoundingClientRect()
+    const menuWidth = 304
+    const left = Math.max(12, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 12))
+    const espacoAbaixo = window.innerHeight - rect.bottom
+    const top = espacoAbaixo < 260 ? Math.max(12, rect.top - 240) : rect.bottom + 6
+    setMenuArquivosAberto({ doc, top, left })
+  }
+
   // Opções dinâmicas de filtro com contadores
   const opcoesFiltros = useMemo(() => {
     const tipos = new Map<string, number>()
     const responsaveis = new Map<string, number>()
     const etapas = new Map<string, number>()
+    let semArquivo = 0
+    let comArquivo = 0
 
     conjuntosState.forEach((c) => {
       c.subconjuntos.forEach((s) => {
@@ -194,6 +316,8 @@ export function OrganizadorDetalheApp({ initialData }: Props) {
             if (d.status) {
               etapas.set(d.status, (etapas.get(d.status) || 0) + 1)
             }
+            if (documentoTemAlgumArquivo(d)) comArquivo += 1
+            else semArquivo += 1
           })
         })
       })
@@ -205,6 +329,8 @@ export function OrganizadorDetalheApp({ initialData }: Props) {
         a[0].localeCompare(b[0], 'pt-BR')
       ),
       etapas: Array.from(etapas.entries()).sort((a, b) => a[0].localeCompare(b[0], 'pt-BR')),
+      semArquivo,
+      comArquivo,
     }
   }, [conjuntosState])
 
@@ -214,7 +340,8 @@ export function OrganizadorDetalheApp({ initialData }: Props) {
       tiposSel.size > 0 ||
       respSel.size > 0 ||
       etapasSel.size > 0 ||
-      prazoFiltro
+      prazoFiltro ||
+      arquivoFiltro
   )
   const temAlgumFiltro = temFiltroDoc || conjuntosSel.size > 0
 
@@ -234,26 +361,36 @@ export function OrganizadorDetalheApp({ initialData }: Props) {
                   if (respSel.size > 0 && !respSel.has(d.responsavel)) return false
                   if (etapasSel.size > 0 && !etapasSel.has(d.status)) return false
                   if (prazoFiltro && d.alerta_prazo !== prazoFiltro) return false
+                  if (arquivoFiltro === 'sem_arquivo' && documentoTemAlgumArquivo(d)) return false
+                  if (arquivoFiltro === 'com_arquivo' && !documentoTemAlgumArquivo(d)) return false
                   if (dataEntrega) {
                     if (!d.data_emissao_final_iso || d.data_emissao_final_iso > dataEntrega) {
                       return false
                     }
                   }
                   if (!termo) return true
-                  return [
+                  const textoPesquisavel = [
                     d.codigo_completo,
                     d.nome_completo_formatado,
                     d.tipo_documento,
+                    d.tipo_documento_display,
                     d.revisao,
                     d.status,
                     d.responsavel,
+                    d.modelo_3d_nome,
+                    d.detalhamento_2d_nome,
+                    ...(d.adicionais || []).flatMap((ad) => [
+                      ad.finalidade_display,
+                      ad.nome_arquivo,
+                      ad.descricao,
+                    ]),
                     it.titulo_3,
                     s.titulo_2,
                     c.titulo_1,
                   ]
+                    .filter(Boolean)
                     .join(' ')
-                    .toLowerCase()
-                    .includes(termo)
+                  return correspondeBusca(textoPesquisavel, termo, modoBusca)
                 })
                 return { ...it, documentos: docsFiltrados }
               })
@@ -273,8 +410,10 @@ export function OrganizadorDetalheApp({ initialData }: Props) {
     respSel,
     etapasSel,
     prazoFiltro,
+    arquivoFiltro,
     dataEntrega,
     busca,
+    modoBusca,
     temFiltroDoc,
   ])
 
@@ -299,7 +438,9 @@ export function OrganizadorDetalheApp({ initialData }: Props) {
           i.documentos.forEach((d) => {
             totalDocs += 1
             if (d.tem_pdf) comPdf += 1
-            if (d.tem_editavel) comEditavel += 1
+            if (d.eh_desenho_tecnico ? (d.tem_modelo_3d || d.tem_detalhamento_2d) : d.tem_editavel) {
+              comEditavel += 1
+            }
             if (d.alerta_prazo === 'red') criticos += 1
           })
         })
@@ -336,6 +477,7 @@ export function OrganizadorDetalheApp({ initialData }: Props) {
     setRespSel(new Set())
     setEtapasSel(new Set())
     setPrazoFiltro('')
+    setArquivoFiltro('')
   }
 
   function filtrarMeusItens() {
@@ -445,6 +587,24 @@ export function OrganizadorDetalheApp({ initialData }: Props) {
 
   const noEstaAberto = (chave: string) => temFiltroDoc || nosAbertos.has(chave)
 
+  const atualizarArvoreAposModal = (
+    novosConjuntos: ConjuntoNode[],
+    msg?: string,
+    abrirNoChave?: string,
+  ) => {
+    setConjuntosState(novosConjuntos)
+    if (abrirNoChave) {
+      setNosAbertos((prev) => {
+        const next = new Set(prev)
+        next.add(abrirNoChave)
+        return next
+      })
+    }
+    if (msg) {
+      setToast({ tipo: 'ok', texto: msg })
+    }
+  }
+
   function renderItemCard(item: ConjuntoNode['subconjuntos'][number]['itens'][number], isModelo2: boolean) {
     const itemOpen = noEstaAberto(`i-${item.id}`)
     return (
@@ -472,18 +632,44 @@ export function OrganizadorDetalheApp({ initialData }: Props) {
             </span>
           </div>
           <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
-            <a
-              href={item.novo_documento_url}
-              className="rounded-lg bg-emerald-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-emerald-500"
+            <button
+              type="button"
+              onClick={() =>
+                setArvoreModal({
+                  kind: 'documento',
+                  mode: 'create',
+                  url: item.novo_documento_url,
+                  title: `Novo Documento — Item ${item.acronimo_tt}`,
+                  itemId: item.id,
+                  ehModelo2: isModelo2,
+                })
+              }
+              className="rounded-lg bg-emerald-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-emerald-500 cursor-pointer"
             >
               + Documento
-            </a>
-            <a
-              href={item.editar_url}
-              className="rounded-lg border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800"
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setArvoreModal({
+                  kind: 'item',
+                  mode: 'edit',
+                  url: item.editar_url,
+                  title: `Editar Item: ${item.acronimo_tt}`,
+                  ehModelo2: isModelo2,
+                  subconjuntoId: item.subconjunto_id,
+                  initial: {
+                    subconjunto: item.subconjunto_id || 0,
+                    acronimo_tt: item.acronimo_tt,
+                    titulo_3: item.titulo_3,
+                    criado_por: item.criado_por || usuario_atual_nome,
+                  },
+                })
+              }
+              className="rounded-lg border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 hover:bg-amber-100 cursor-pointer"
             >
               Editar
-            </a>
+            </button>
             <a
               href={item.excluir_url}
               className="rounded-lg border border-rose-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-rose-600 hover:bg-rose-600 hover:text-white"
@@ -551,55 +737,89 @@ export function OrganizadorDetalheApp({ initialData }: Props) {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5">
-                      {doc.tem_pdf && (
-                        <>
-                          <a
-                            href={doc.visualizar_pdf_url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1 rounded-lg bg-cyan-50 px-2 py-1 text-[11px] font-semibold text-cyan-700 ring-1 ring-cyan-200 hover:bg-cyan-600 hover:text-white"
+                      {(() => {
+                        const qtdAdendos = doc.adicionais?.length || (doc.tem_adicional ? 1 : 0)
+                        const totalArquivos =
+                          (doc.tem_pdf ? 1 : 0) +
+                          (doc.eh_desenho_tecnico
+                            ? (doc.tem_modelo_3d ? 1 : 0) + (doc.tem_detalhamento_2d ? 1 : 0)
+                            : doc.tem_editavel
+                            ? 1
+                            : 0) +
+                          qtdAdendos
+                        const aberto = menuArquivosAberto?.doc.id === doc.id
+
+                        if (totalArquivos === 0) {
+                          return (
+                            <span className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-400">
+                              <Folder className="h-3 w-3" /> Sem arquivos
+                            </span>
+                          )
+                        }
+
+                        return (
+                          <button
+                            type="button"
+                            onClick={(e) => alternarMenuArquivos(e, doc)}
+                            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
+                              aberto
+                                ? 'border-cyan-500 bg-cyan-600 text-white shadow-xs'
+                                : 'border-cyan-200 bg-cyan-50 text-cyan-800 hover:bg-cyan-100'
+                            }`}
                           >
-                            <Eye className="h-3 w-3" /> PDF
-                          </a>
-                          <a
-                            href={doc.baixar_pdf_url}
-                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-200"
-                          >
-                            <Download className="h-3 w-3" /> PDF
-                          </a>
-                        </>
-                      )}
-                      {doc.tem_editavel && (
-                        <a
-                          href={doc.baixar_editavel_url}
-                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-600 hover:text-white"
-                        >
-                          <Download className="h-3 w-3" /> Editável
-                        </a>
-                      )}
-                      {doc.tem_adicional && (
-                        <a
-                          href={doc.baixar_adicional_url}
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-200"
-                        >
-                          <Paperclip className="h-3 w-3" /> Adicional
-                        </a>
-                      )}
-                      <a
-                        href={doc.gerenciar_url}
-                        className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-blue-500"
+                            <FolderOpen className="h-3 w-3" />
+                            <span>Arquivos</span>
+                            <span
+                              className={`rounded-full px-1.5 py-0 text-[10px] font-bold ${
+                                aberto ? 'bg-white/20 text-white' : 'bg-cyan-200/80 text-cyan-900'
+                              }`}
+                            >
+                              {totalArquivos}
+                            </span>
+                            <ChevronDown className="h-3 w-3" />
+                          </button>
+                        )
+                      })()}
+                      <button
+                        type="button"
+                        onClick={() => setStatusModalUrl(doc.gerenciar_url)}
+                        className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-blue-500 cursor-pointer"
                       >
-                        <Settings className="h-3 w-3" /> Status & Arquivos
-                      </a>
-                      <a
-                        href={doc.editar_url}
-                        className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-100"
+                        <Settings className="h-3 w-3" /> Status &amp; Arquivos
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setArvoreModal({
+                            kind: 'documento',
+                            mode: 'edit',
+                            url: doc.editar_url,
+                            title: `Informações do Documento: ${doc.codigo_completo}`,
+                            itemId: item.id,
+                            ehModelo2: isModelo2,
+                            codigoAtual: doc.codigo_completo,
+                            initial: {
+                              tipo_documento: doc.tipo_documento,
+                              disciplina: doc.disciplina || 'MEC',
+                              responsavel: doc.responsavel || '',
+                              data_emissao_inicial: doc.data_emissao_inicial_iso || '',
+                              data_emissao_final: doc.data_emissao_final_iso || '',
+                              esconder_titulo_2: Boolean(doc.esconder_titulo_2),
+                              esconder_titulo_3: Boolean(doc.esconder_titulo_3),
+                              titulo_2_custom: doc.titulo_2_custom || '',
+                              titulo_3_custom: doc.titulo_3_custom || '',
+                              criado_por: doc.criado_por || usuario_atual_nome,
+                            },
+                          })
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-100 cursor-pointer"
                       >
                         <Pencil className="h-3 w-3" /> Info
-                      </a>
+                      </button>
                       <a
                         href={doc.excluir_url}
                         className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2 py-1 text-[11px] font-semibold text-rose-600 hover:bg-rose-600 hover:text-white"
+                        title="Excluir documento"
                       >
                         <Trash2 className="h-3 w-3" />
                       </a>
@@ -617,17 +837,27 @@ export function OrganizadorDetalheApp({ initialData }: Props) {
   return (
     <div className="min-h-screen bg-slate-100 text-slate-900">
       {/* Hero */}
-      <header className="relative overflow-hidden bg-gradient-to-br from-slate-900 via-slate-800 to-slate-700 text-white">
+      <header className="relative bg-gradient-to-br from-slate-900 via-slate-800 to-slate-700 text-white">
         <div className="mx-auto max-w-[1440px] px-4 pb-16 pt-7 sm:px-6 lg:px-8">
           <div className="flex flex-wrap items-center justify-between gap-4">
-            <div>
+            <div className="min-w-0 flex-1">
               <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-sky-400/30 bg-sky-500/15 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-sky-200">
                 <span className="h-2 w-2 rounded-full bg-sky-400" />
                 Árvore Documental • React
               </div>
-              <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
-                {os.numero_os} {(os.nome_os || os.descricao) ? `— ${os.nome_os || os.descricao}` : ''}
-              </h1>
+              <div className="flex flex-wrap items-center gap-3">
+                <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
+                  {os.numero_os} {(os.nome_os || os.descricao) ? `— ${os.nome_os || os.descricao}` : ''}
+                </h1>
+                <a
+                  href={urls.editar_os}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300/30 bg-amber-500/20 px-3 py-1.5 text-xs font-semibold text-amber-100 transition hover:bg-amber-500/30"
+                  title="Editar dados da OS"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  Editar OS
+                </a>
+              </div>
               <p className="mt-1 text-sm text-slate-300">
                 {os.cliente ? `${os.cliente} • ` : ''}
                 {os.usina_pasta ? `Pasta Usina: ${os.usina_pasta} • ` : ''}
@@ -663,66 +893,101 @@ export function OrganizadorDetalheApp({ initialData }: Props) {
                   ))}
                 </div>
               )}
+
+              {/* Ações agrupadas em dropdowns abaixo dos metadados */}
+              <div className="mt-4 flex flex-wrap items-center gap-2">
+                {/* Dropdown: Relatórios (Excel + Relatório PDF) */}
+                <div className="relative" onClick={(e) => e.stopPropagation()}>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setMenuHeaderAberto((prev) => (prev === 'relatorios' ? null : 'relatorios'))
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300/30 bg-emerald-500/20 px-3.5 py-2 text-xs font-semibold text-emerald-100 transition hover:bg-emerald-500/30"
+                  >
+                    <FileSpreadsheet className="h-3.5 w-3.5" />
+                    Relatórios
+                    <ChevronDown className="h-3.5 w-3.5 opacity-80" />
+                  </button>
+                  {menuHeaderAberto === 'relatorios' && (
+                    <div className="absolute left-0 z-50 mt-1.5 w-52 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 text-slate-800 shadow-xl">
+                      <a
+                        href={urls.exportar_excel}
+                        onClick={() => setMenuHeaderAberto(null)}
+                        className="flex items-center gap-2.5 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-emerald-50 hover:text-emerald-700"
+                      >
+                        <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
+                        Exportar Excel
+                      </a>
+                      <a
+                        href={urls.exportar_pdf}
+                        onClick={() => setMenuHeaderAberto(null)}
+                        className="flex items-center gap-2.5 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-rose-50 hover:text-rose-700"
+                      >
+                        <FileText className="h-4 w-4 text-rose-600" />
+                        Relatório PDF
+                      </a>
+                    </div>
+                  )}
+                </div>
+
+                {/* Dropdown: Arquivos / Lote (Importar Excel + Baixar ZIP + Upload em Lote) */}
+                <div className="relative" onClick={(e) => e.stopPropagation()}>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setMenuHeaderAberto((prev) => (prev === 'lote' ? null : 'lote'))
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-blue-500"
+                  >
+                    <UploadCloud className="h-3.5 w-3.5" />
+                    Arquivos / Lote
+                    <ChevronDown className="h-3.5 w-3.5 opacity-80" />
+                  </button>
+                  {menuHeaderAberto === 'lote' && (
+                    <div className="absolute left-0 z-50 mt-1.5 w-56 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 text-slate-800 shadow-xl">
+                      {urls.importar_excel && (
+                        <a
+                          href={urls.importar_excel}
+                          onClick={() => setMenuHeaderAberto(null)}
+                          className="flex items-center gap-2.5 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-teal-50 hover:text-teal-700"
+                        >
+                          <FileSpreadsheet className="h-4 w-4 text-teal-600" />
+                          Importar Excel
+                        </a>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuHeaderAberto(null)
+                          setModalZipAberto(true)
+                        }}
+                        className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-sky-50 hover:text-sky-700"
+                      >
+                        <Archive className="h-4 w-4 text-sky-600" />
+                        Baixar ZIP
+                      </button>
+                      <a
+                        href={urls.upload_lote}
+                        onClick={() => setMenuHeaderAberto(null)}
+                        className="flex items-center gap-2.5 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-blue-50 hover:text-blue-700"
+                      >
+                        <UploadCloud className="h-4 w-4 text-blue-600" />
+                        Upload em Lote
+                      </a>
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <a
-                href={urls.novo_conjunto}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-500"
-              >
-                <Plus className="h-4 w-4" />
-                Conjunto (VV)
-              </a>
-              <a
-                href={urls.exportar_excel}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300/30 bg-emerald-500/20 px-3 py-2 text-xs font-semibold text-emerald-100 hover:bg-emerald-500/30"
-              >
-                <FileSpreadsheet className="h-3.5 w-3.5" />
-                Excel
-              </a>
-              {urls.importar_excel && (
-                <a
-                  href={urls.importar_excel}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-teal-300/30 bg-teal-500/25 px-3 py-2 text-xs font-semibold text-teal-100 hover:bg-teal-500/35"
-                >
-                  <FileSpreadsheet className="h-3.5 w-3.5" />
-                  Importar Excel
-                </a>
-              )}
-              <a
-                href={urls.exportar_pdf}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300/30 bg-rose-500/20 px-3 py-2 text-xs font-semibold text-rose-100 hover:bg-rose-500/30"
-              >
-                <FileText className="h-3.5 w-3.5" />
-                Relatório PDF
-              </a>
-              <button
-                type="button"
-                onClick={() => setModalZipAberto(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-sky-300/30 bg-sky-500/20 px-3 py-2 text-xs font-semibold text-sky-100 hover:bg-sky-500/30"
-              >
-                <Archive className="h-3.5 w-3.5" />
-                Baixar ZIP
-              </button>
-              <a
-                href={urls.upload_lote}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-500"
-              >
-                <UploadCloud className="h-3.5 w-3.5" />
-                Upload em Lote
-              </a>
-              <a
-                href={urls.editar_os}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300/30 bg-amber-500/20 px-3 py-2 text-xs font-semibold text-amber-100 hover:bg-amber-500/30"
-              >
-                <Pencil className="h-3.5 w-3.5" />
-                Editar OS
-              </a>
+            {/* Canto direito centralizado verticalmente: Voltar para Lista de OS */}
+            <div className="flex shrink-0 items-center self-center">
               <a
                 href={urls.lista_os}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-xs font-semibold text-white hover:bg-white/15"
+                className="inline-flex items-center gap-2 rounded-xl border border-white/25 bg-white/10 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-white/20"
               >
-                <ArrowLeft className="h-3.5 w-3.5" />
+                <ArrowLeft className="h-4 w-4" />
                 Lista de OS
               </a>
             </div>
@@ -782,25 +1047,65 @@ export function OrganizadorDetalheApp({ initialData }: Props) {
               </div>
 
               {/* Busca */}
-              <div className="relative">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                <input
-                  ref={searchRef}
-                  type="text"
-                  value={busca}
-                  onChange={(e) => setBusca(e.target.value)}
-                  placeholder="Código, título, R00... (/)"
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-8 text-xs text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20"
-                />
-                {busca && (
-                  <button
-                    type="button"
-                    onClick={() => setBusca('')}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                )}
+              <div className="space-y-1.5">
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  <input
+                    ref={searchRef}
+                    type="text"
+                    value={busca}
+                    onChange={(e) => setBusca(e.target.value)}
+                    placeholder={
+                      modoBusca === 'palavras'
+                        ? 'Ex.: estator R01; rotor... (/)'
+                        : 'Frase exata... (/)'
+                    }
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-8 text-xs text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                  />
+                  {busca && (
+                    <button
+                      type="button"
+                      onClick={() => setBusca('')}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+                <div className="flex items-center justify-between gap-1">
+                  <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[10px] font-semibold">
+                    <button
+                      type="button"
+                      onClick={() => setModoBusca('palavras')}
+                      className={`rounded-md px-2 py-0.5 transition ${
+                        modoBusca === 'palavras'
+                          ? 'bg-slate-900 text-white shadow-2xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Palavras-chave
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setModoBusca('frase')}
+                      className={`rounded-md px-2 py-0.5 transition ${
+                        modoBusca === 'frase'
+                          ? 'bg-slate-900 text-white shadow-2xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Frase exata
+                    </button>
+                  </div>
+                  {modoBusca === 'palavras' && (
+                    <span
+                      className="text-[10px] text-slate-400"
+                      title='Espaço = E (todas as palavras) | ";" ou "," = OU (grupos) | "..." = trecho exato'
+                    >
+                      espaço=E • ;=OU
+                    </span>
+                  )}
+                </div>
               </div>
 
               {/* Entrega Final (Até) */}
@@ -826,6 +1131,63 @@ export function OrganizadorDetalheApp({ initialData }: Props) {
                   onChange={(e) => setDataEntrega(e.target.value)}
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none"
                 />
+              </div>
+
+              {/* Filtro de Arquivos Anexados */}
+              <div>
+                <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  Arquivos Anexados
+                </div>
+                <div className="space-y-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setArquivoFiltro((prev) => (prev === 'sem_arquivo' ? '' : 'sem_arquivo'))
+                    }
+                    className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
+                      arquivoFiltro === 'sem_arquivo'
+                        ? 'bg-rose-600 text-white shadow-xs'
+                        : 'border border-rose-200 bg-rose-50/70 text-rose-700 hover:bg-rose-100'
+                    }`}
+                  >
+                    <span>Sem nenhum arquivo</span>
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                        arquivoFiltro === 'sem_arquivo'
+                          ? 'bg-white/20 text-white'
+                          : 'bg-rose-200/70 text-rose-800'
+                      }`}
+                    >
+                      {opcoesFiltros.semArquivo}
+                    </span>
+                  </button>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setArquivoFiltro('')}
+                      className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
+                        arquivoFiltro === ''
+                          ? 'bg-slate-900 text-white'
+                          : 'border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      Todos
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setArquivoFiltro((prev) => (prev === 'com_arquivo' ? '' : 'com_arquivo'))
+                      }
+                      className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
+                        arquivoFiltro === 'com_arquivo'
+                          ? 'bg-emerald-600 text-white'
+                          : 'border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      Com arquivo ({opcoesFiltros.comArquivo})
+                    </button>
+                  </div>
+                </div>
               </div>
 
               {/* Filtro de Prazo */}
@@ -1005,6 +1367,29 @@ export function OrganizadorDetalheApp({ initialData }: Props) {
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
+                  onClick={() =>
+                    setArvoreModal({
+                      kind: 'conjunto',
+                      mode: 'create',
+                      url: urls.novo_conjunto,
+                      title:
+                        os.modelo_codigo === 'modelo_2'
+                          ? `Novo Componente (OS: ${os.numero_os})`
+                          : `Novo Conjunto (OS: ${os.numero_os})`,
+                      osId: os.id,
+                      ehModelo2: os.modelo_codigo === 'modelo_2',
+                      numeroDoc: os.numero_doc || 'YYYY',
+                      nomeOs: os.nome_os || os.descricao || 'OS',
+                      modeloDisplay: os.modelo_codigo_display || '',
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-emerald-500 cursor-pointer"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  {os.modelo_codigo === 'modelo_2' ? 'Componente (VVV)' : 'Conjunto (VV)'}
+                </button>
+                <button
+                  type="button"
                   onClick={() => expandirTodos(true)}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
                 >
@@ -1111,7 +1496,7 @@ export function OrganizadorDetalheApp({ initialData }: Props) {
                                 : 'bg-slate-200/70 text-slate-600'
                             }`}
                           >
-                            {ehModelo2 ? 'Modelo 2 • VVV.TTT' : 'Modelo 1 • VV.TT.UU'}
+                            {ehModelo2 ? 'Modelo 2 • VVV.TTT' : 'Modelo 1 • VV.UU.TT'}
                           </span>
                         </div>
 
@@ -1120,26 +1505,65 @@ export function OrganizadorDetalheApp({ initialData }: Props) {
                           onClick={(e) => e.stopPropagation()}
                         >
                           {ehModelo2 && conj.novo_item_url ? (
-                            <a
-                              href={conj.novo_item_url}
-                              className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-indigo-500"
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const sub000 = conj.subconjuntos.find((s) => s.acronimo_uu === '000')
+                                setArvoreModal({
+                                  kind: 'item',
+                                  mode: 'create',
+                                  url: conj.novo_item_url!,
+                                  title: `Novo Item (TTT) — Componente ${conj.acronimo_vv}`,
+                                  ehModelo2: true,
+                                  conjuntoId: conj.id,
+                                  subconjuntoId: sub000?.id,
+                                })
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-indigo-500 cursor-pointer"
                             >
                               <Plus className="h-3 w-3" /> Item (TTT)
-                            </a>
+                            </button>
                           ) : (
-                            <a
-                              href={conj.novo_subconjunto_url}
-                              className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-500"
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setArvoreModal({
+                                  kind: 'subconjunto',
+                                  mode: 'create',
+                                  url: conj.novo_subconjunto_url,
+                                  title: `Novo Subconjunto (Conjunto: ${conj.acronimo_vv})`,
+                                  conjuntoId: conj.id,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-500 cursor-pointer"
                             >
                               <Plus className="h-3 w-3" /> Subconjunto
-                            </a>
+                            </button>
                           )}
-                          <a
-                            href={conj.editar_url}
-                            className="rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-100"
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setArvoreModal({
+                                kind: 'conjunto',
+                                mode: 'edit',
+                                url: conj.editar_url,
+                                title: `Editar ${ehModelo2 ? 'Componente' : 'Conjunto'}: ${conj.acronimo_vv}`,
+                                osId: os.id,
+                                ehModelo2,
+                                numeroDoc: os.numero_doc || 'YYYY',
+                                nomeOs: os.nome_os || os.descricao || 'OS',
+                                modeloDisplay: os.modelo_codigo_display || '',
+                                initial: {
+                                  acronimo_vv: conj.acronimo_vv,
+                                  titulo_1: conj.titulo_1,
+                                  criado_por: conj.criado_por || usuario_atual_nome,
+                                },
+                              })
+                            }
+                            className="rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-100 cursor-pointer"
                           >
                             Editar
-                          </a>
+                          </button>
                           <a
                             href={conj.excluir_url}
                             className="rounded-lg border border-rose-200 bg-white px-2 py-1 text-[11px] font-semibold text-rose-600 hover:bg-rose-600 hover:text-white"
@@ -1200,18 +1624,42 @@ export function OrganizadorDetalheApp({ initialData }: Props) {
                                       className="flex items-center gap-1"
                                       onClick={(e) => e.stopPropagation()}
                                     >
-                                      <a
-                                        href={sub.novo_item_url}
-                                        className="rounded-lg bg-emerald-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-emerald-500"
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setArvoreModal({
+                                            kind: 'item',
+                                            mode: 'create',
+                                            url: sub.novo_item_url,
+                                            title: `Novo Item (Subconjunto: ${sub.acronimo_uu})`,
+                                            ehModelo2: false,
+                                            subconjuntoId: sub.id,
+                                          })
+                                        }
+                                        className="rounded-lg bg-emerald-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-emerald-500 cursor-pointer"
                                       >
                                         + Item
-                                      </a>
-                                      <a
-                                        href={sub.editar_url}
-                                        className="rounded-lg border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800"
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setArvoreModal({
+                                            kind: 'subconjunto',
+                                            mode: 'edit',
+                                            url: sub.editar_url,
+                                            title: `Editar Subconjunto: ${sub.acronimo_uu}`,
+                                            conjuntoId: conj.id,
+                                            initial: {
+                                              acronimo_uu: sub.acronimo_uu,
+                                              titulo_2: sub.titulo_2,
+                                              criado_por: sub.criado_por || usuario_atual_nome,
+                                            },
+                                          })
+                                        }
+                                        className="rounded-lg border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 hover:bg-amber-100 cursor-pointer"
                                       >
                                         Editar
-                                      </a>
+                                      </button>
                                       <a
                                         href={sub.excluir_url}
                                         className="rounded-lg border border-rose-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-rose-600 hover:bg-rose-600 hover:text-white"
@@ -1577,6 +2025,262 @@ export function OrganizadorDetalheApp({ initialData }: Props) {
           </div>
         </div>
       )}
+
+      {menuArquivosAberto && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          style={{ top: menuArquivosAberto.top, left: menuArquivosAberto.left }}
+          className="fixed z-50 w-[304px] rounded-xl border border-slate-200 bg-white p-2 shadow-xl ring-1 ring-slate-900/5"
+        >
+          <div className="mb-1.5 flex items-center justify-between border-b border-slate-100 px-2 pb-1.5">
+            <div className="min-w-0">
+              <div className="truncate font-mono text-[11px] font-bold text-slate-900">
+                {menuArquivosAberto.doc.codigo_completo}
+              </div>
+              <div className="text-[10px] text-slate-400">
+                Revisão {menuArquivosAberto.doc.revisao}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setMenuArquivosAberto(null)}
+              className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              title="Fechar"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          <div className="max-h-72 space-y-1 overflow-y-auto">
+            {menuArquivosAberto.doc.tem_pdf && (
+              <>
+                <div className="px-2 pt-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  PDF
+                </div>
+                <a
+                  href={menuArquivosAberto.doc.visualizar_pdf_url}
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={() => setMenuArquivosAberto(null)}
+                  className="flex items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-semibold text-cyan-800 hover:bg-cyan-50"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Eye className="h-3.5 w-3.5 text-cyan-600" /> Ver PDF
+                  </span>
+                  <ExternalLink className="h-3 w-3 text-cyan-500" />
+                </a>
+                <a
+                  href={menuArquivosAberto.doc.baixar_pdf_url}
+                  onClick={() => setMenuArquivosAberto(null)}
+                  className="flex items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Download className="h-3.5 w-3.5 text-slate-500" /> Baixar PDF
+                  </span>
+                </a>
+              </>
+            )}
+
+            {menuArquivosAberto.doc.eh_desenho_tecnico ? (
+              (menuArquivosAberto.doc.tem_modelo_3d || menuArquivosAberto.doc.tem_detalhamento_2d) && (
+                <>
+                  <div className="border-t border-slate-100 px-2 pt-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    SolidWorks
+                  </div>
+                  {menuArquivosAberto.doc.tem_modelo_3d && (
+                    <div className="rounded-lg border border-indigo-100 bg-indigo-50/40 p-2">
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-indigo-900">
+                        <Box className="h-3.5 w-3.5 shrink-0 text-indigo-600" />
+                        <span>Modelo 3D</span>
+                      </div>
+                      {menuArquivosAberto.doc.modelo_3d_nome && (
+                        <div
+                          className="mt-0.5 truncate font-mono text-[10px] text-slate-500"
+                          title={menuArquivosAberto.doc.modelo_3d_caminho}
+                        >
+                          {menuArquivosAberto.doc.modelo_3d_nome}
+                        </div>
+                      )}
+                      <div className="mt-1.5 flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            abrirCadNoSolidWorks(
+                              menuArquivosAberto.doc.abrir_modelo_3d_url,
+                              menuArquivosAberto.doc.atalho_modelo_3d_url,
+                              menuArquivosAberto.doc.modelo_3d_caminho,
+                              'Modelo 3D'
+                            )
+                          }
+                          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-md bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-indigo-700"
+                        >
+                          <ExternalLink className="h-3 w-3" /> Abrir no SolidWorks
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            copiarCaminhoTexto(
+                              menuArquivosAberto.doc.modelo_3d_caminho || '',
+                              'Modelo 3D'
+                            )
+                          }
+                          className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-100"
+                          title="Copiar caminho do Modelo 3D"
+                        >
+                          <Copy className="h-3 w-3" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {menuArquivosAberto.doc.tem_detalhamento_2d && (
+                    <div className="rounded-lg border border-indigo-100 bg-indigo-50/40 p-2">
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-indigo-900">
+                        <Ruler className="h-3.5 w-3.5 shrink-0 text-indigo-600" />
+                        <span>Detalhamento 2D</span>
+                      </div>
+                      {menuArquivosAberto.doc.detalhamento_2d_nome && (
+                        <div
+                          className="mt-0.5 truncate font-mono text-[10px] text-slate-500"
+                          title={menuArquivosAberto.doc.detalhamento_2d_caminho}
+                        >
+                          {menuArquivosAberto.doc.detalhamento_2d_nome}
+                        </div>
+                      )}
+                      <div className="mt-1.5 flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            abrirCadNoSolidWorks(
+                              menuArquivosAberto.doc.abrir_detalhamento_2d_url,
+                              menuArquivosAberto.doc.atalho_detalhamento_2d_url,
+                              menuArquivosAberto.doc.detalhamento_2d_caminho,
+                              'Detalhamento 2D'
+                            )
+                          }
+                          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-md bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-indigo-700"
+                        >
+                          <ExternalLink className="h-3 w-3" /> Abrir no SolidWorks
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            copiarCaminhoTexto(
+                              menuArquivosAberto.doc.detalhamento_2d_caminho || '',
+                              'Detalhamento 2D'
+                            )
+                          }
+                          className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 transition hover:bg-slate-100"
+                          title="Copiar caminho do Detalhamento 2D"
+                        >
+                          <Copy className="h-3 w-3" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  <div className="px-1 pt-0.5 text-right">
+                    <a
+                      href="/organizador/baixar-instalador-solidworks/"
+                      className="text-[10px] font-medium text-slate-400 underline hover:text-indigo-600"
+                    >
+                      1ª vez neste PC? Baixar instalador (.bat)
+                    </a>
+                  </div>
+                </>
+              )
+            ) : (
+              menuArquivosAberto.doc.tem_editavel && (
+                <>
+                  <div className="border-t border-slate-100 px-2 pt-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Editável
+                  </div>
+                  <a
+                    href={menuArquivosAberto.doc.baixar_editavel_url}
+                    onClick={() => setMenuArquivosAberto(null)}
+                    className="flex items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-50"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Download className="h-3.5 w-3.5 text-emerald-600" /> Baixar Editável
+                    </span>
+                  </a>
+                </>
+              )
+            )}
+
+            {menuArquivosAberto.doc.adicionais && menuArquivosAberto.doc.adicionais.length > 0 ? (
+              <>
+                <div className="border-t border-slate-100 px-2 pt-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Adendos ({menuArquivosAberto.doc.adicionais.length})
+                </div>
+                {menuArquivosAberto.doc.adicionais.map((ad) => (
+                  <a
+                    key={ad.id}
+                    href={ad.baixar_url}
+                    onClick={() => setMenuArquivosAberto(null)}
+                    className="flex items-start justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs hover:bg-slate-50"
+                  >
+                    <div className="min-w-0">
+                      <span className="inline-block rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700">
+                        {ad.finalidade_display}
+                      </span>
+                      <div className="mt-0.5 truncate font-medium text-slate-800" title={ad.nome_arquivo}>
+                        {ad.nome_arquivo}
+                      </div>
+                      {ad.descricao && (
+                        <div className="truncate text-[10px] text-slate-400">{ad.descricao}</div>
+                      )}
+                    </div>
+                    <Download className="mt-1 h-3.5 w-3.5 shrink-0 text-slate-400" />
+                  </a>
+                ))}
+              </>
+            ) : menuArquivosAberto.doc.tem_adicional ? (
+              <>
+                <div className="border-t border-slate-100 px-2 pt-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Adicional
+                </div>
+                <a
+                  href={menuArquivosAberto.doc.baixar_adicional_url}
+                  onClick={() => setMenuArquivosAberto(null)}
+                  className="flex items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Paperclip className="h-3.5 w-3.5 text-slate-500" /> Baixar Adicional
+                  </span>
+                </a>
+              </>
+            ) : null}
+          </div>
+        </div>
+      )}
+
+      <ArvoreEntityModal
+        spec={arvoreModal}
+        csrfToken={csrfToken}
+        usuarioAtual={usuario_atual_nome}
+        opcoes={{
+          status: opcoes.status,
+          tipos_documento: opcoes.tipos_documento,
+          disciplinas: opcoes.disciplinas || [
+            { value: 'MEC', label: 'Mecânica' },
+            { value: 'ELE', label: 'Elétrica' },
+            { value: 'GER', label: 'Geral' },
+          ],
+          revisoes: opcoes.revisoes || ['R00', 'R01', 'R02', 'R03', 'R04', 'R05', 'R06', 'R07', 'R08', 'R09'],
+          responsaveis: opcoes.responsaveis,
+          componentes_sugeridos: opcoes.componentes_sugeridos || [],
+        }}
+        onFechar={() => setArvoreModal(null)}
+        onSucesso={atualizarArvoreAposModal}
+      />
+
+      <StatusArquivosModal
+        gerenciarUrl={statusModalUrl}
+        csrfToken={csrfToken}
+        onFechar={() => setStatusModalUrl(null)}
+        onAtualizarArvore={(novosConjuntos, msg) => atualizarArvoreAposModal(novosConjuntos, msg)}
+        onNavegarDocumento={(novaUrl) => setStatusModalUrl(novaUrl)}
+      />
 
       {toast && (
         <div className="fixed bottom-5 right-5 z-50">

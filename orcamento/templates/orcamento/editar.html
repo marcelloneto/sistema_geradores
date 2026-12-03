@@ -217,10 +217,12 @@
                 </div>
 
                 <div class="field" id="wrapper_tipo_bobinado">
-                    <label for="tipo_bobinado">Tipo de Bobinado (Roebel)</label>
+                    <label for="tipo_bobinado" id="label_tipo_bobinado">Tipo de Bobinado</label>
                     <select name="tipo_bobinado" id="tipo_bobinado">
+                        <option value="" {% if not orcamento.tipo_bobinado %}selected{% endif %}>Selecione...</option>
                         <option value="imbricado" {% if orcamento.tipo_bobinado == "imbricado" %}selected{% endif %}>Imbricado</option>
                         <option value="ondulado" {% if orcamento.tipo_bobinado == "ondulado" %}selected{% endif %}>Ondulado</option>
+                        <option value="cavalete" {% if orcamento.tipo_bobinado == "cavalete" %}selected{% endif %}>Cavalete</option>
                     </select>
                 </div>
             </div>
@@ -253,12 +255,12 @@
                         <label for="unidade_fabril" id="lbl_edit_unidade_fabril">
                             {% if orcamento.tipo_planta == "outros" %}Local / Instalação (opcional){% else %}Unidade / Planta Fabril (opcional){% endif %}
                         </label>
-                        <input type="text" name="unidade_fabril" id="unidade_fabril" value="{{ orcamento.unidade_fabril }}" placeholder="Ex.: Unidade Mucuri - BA">
+                        <input type="text" name="unidade_fabril" id="unidade_fabril" value="{{ orcamento.unidade_fabril|default_if_none:'' }}" placeholder="Ex.: Unidade Mucuri - BA">
                     </div>
 
                     <div class="field">
                         <label for="tag_equipamento">TAG / Equipamento (opcional)</label>
-                        <input type="text" name="tag_equipamento" id="tag_equipamento" value="{{ orcamento.tag_equipamento }}" placeholder="Ex.: UG-01 ou GMG-01">
+                        <input type="text" name="tag_equipamento" id="tag_equipamento" value="{{ orcamento.tag_equipamento|default_if_none:'' }}" placeholder="Ex.: UG-01 ou GMG-01">
                     </div>
 
                     <div class="field">
@@ -1026,11 +1028,26 @@
 
     // 2. Controle de exibição conforme Tipo de Bobina (Roebel vs Multiespiras)
     const tipoBobinaSel = document.getElementById("tipo_bobina");
-    const wrapperBobinado = document.getElementById("wrapper_tipo_bobinado");
+    const tipoBobinadoSel = document.getElementById("tipo_bobinado");
+    const labelTipoBobinado = document.getElementById("label_tipo_bobinado");
 
     function syncTipoBobinaUI() {
         const isRoebel = tipoBobinaSel.value === "barra_roebel";
-        wrapperBobinado.style.display = isRoebel ? "block" : "none";
+        if (labelTipoBobinado) {
+            labelTipoBobinado.textContent = isRoebel
+                ? "Tipo de Bobinado (Roebel)"
+                : "Tipo de Bobinado (Multiespira)";
+        }
+        if (tipoBobinadoSel) {
+            const optCavalete = tipoBobinadoSel.querySelector('option[value="cavalete"]');
+            if (optCavalete) {
+                optCavalete.hidden = isRoebel;
+                optCavalete.disabled = isRoebel;
+            }
+            if (isRoebel && tipoBobinadoSel.value === "cavalete") {
+                tipoBobinadoSel.value = "imbricado";
+            }
+        }
         document.querySelectorAll(".roebel-only").forEach(el => {
             el.style.display = isRoebel ? "inline-block" : "none";
         });

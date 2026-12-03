@@ -236,7 +236,9 @@ class BarraRoebelOndulada:
             self.resultado_cobre = {"calculavel": False, "motivo_indisponivel": erro}
             return
 
-        densidade = self._dec(self._get_attr(self.condutor, "densidade_kg_m3"), "8960")
+        from calculos.services.parametros_service import obter_parametro_calculo
+        dens_padrao = obter_parametro_calculo("densidade_cobre_padrao_kg_m3", Decimal("8960"))
+        densidade = self._dec(self._get_attr(self.condutor, "densidade_kg_m3"), dens_padrao)
         if forma == "redondo":
             d = self._dec(self._get_attr(self.condutor, "diametro_mm"))
             area_cond_mm2 = Decimal(str(math.pi)) * ((d / Decimal("2")) ** 2)

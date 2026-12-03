@@ -181,7 +181,7 @@ class UsinaApiCriarView(View):
                 {
                     "usina": resumo,
                     "detalhe": detalhe,
-                    "mensagem": f"Usina '{usina.nome}' cadastrada com sucesso.",
+                    "mensagem": f"Instalação '{usina.nome}' cadastrada com sucesso.",
                 },
                 status=201,
             )
@@ -200,7 +200,7 @@ class UsinaApiEditarView(View):
                 {
                     "usina": resumo,
                     "detalhe": detalhe,
-                    "mensagem": "Dados da usina atualizados com sucesso.",
+                    "mensagem": "Dados da instalação atualizados com sucesso.",
                 }
             )
         return JsonResponse({"errors": _formatar_erros_form(form)}, status=400)

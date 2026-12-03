@@ -331,9 +331,18 @@
             const inputExcel = document.getElementById("inputExcel");
             const lblNome = document.getElementById("lblArquivoNome");
 
+            function escapeHtml(str) {
+                return String(str ?? "")
+                    .replace(/&/g, "&amp;")
+                    .replace(/</g, "&lt;")
+                    .replace(/>/g, "&gt;")
+                    .replace(/"/g, "&quot;")
+                    .replace(/'/g, "&#39;");
+            }
+
             function mostrarNome(file) {
                 if (!file || !lblNome) return;
-                lblNome.innerHTML = `Arquivo selecionado: <span class="text-success">${file.name}</span>`;
+                lblNome.innerHTML = `Arquivo selecionado: <span class="text-success">${escapeHtml(file.name)}</span>`;
             }
 
             if (inputExcel) {

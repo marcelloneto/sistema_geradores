@@ -56,4 +56,27 @@
     </div>
 </form>
 
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+    const selBobina = document.getElementById("id_tipo_bobina");
+    const selBobinado = document.getElementById("id_tipo_bobinado");
+    if (!selBobina || !selBobinado) return;
+
+    function syncBobinadoEstator() {
+        const ehRoebel = selBobina.value === "barra_roebel";
+        const optCavalete = selBobinado.querySelector('option[value="cavalete"]');
+        if (optCavalete) {
+            optCavalete.hidden = ehRoebel;
+            optCavalete.disabled = ehRoebel;
+        }
+        if (ehRoebel && selBobinado.value === "cavalete") {
+            selBobinado.value = "";
+        }
+    }
+
+    selBobina.addEventListener("change", syncBobinadoEstator);
+    syncBobinadoEstator();
+});
+</script>
+
 {% endblock %}

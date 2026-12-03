@@ -1,0 +1,166 @@
+{% load static %}{% if react_os_initial_data %}<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ titulo }}</title>
+    <link rel="stylesheet" href="{% static 'react/styles.css' %}?v=18">
+</head>
+<body>
+    <div id="react-organizador-form-os-root"></div>
+
+    {{ react_os_initial_data|json_script:"organizador-form-os-initial-data" }}
+    <script type="module" src="{% static 'react/organizador_form_os.js' %}?v=3"></script>
+</body>
+</html>
+{% else %}<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ titulo }}</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <style>
+        body { background: #f1f5f9; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; min-height: 100vh; color: #0f172a; }
+        .hero-band { background: linear-gradient(135deg, #0f172a 0%, #1e293b 55%, #334155 100%); padding: 2rem 1rem 5rem; color: #fff; }
+        .form-shell { max-width: 820px; margin: -3.5rem auto 3rem; padding: 0 1rem; }
+        .form-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 1rem; box-shadow: 0 10px 30px rgba(15, 23, 42, 0.08); overflow: hidden; }
+        .form-label-custom { font-size: 0.8rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; color: #475569; margin-bottom: 0.4rem; }
+        .form-control, .form-select { border-radius: 0.65rem; border-color: #cbd5e1; padding: 0.6rem 0.85rem; font-size: 0.92rem; background-color: #f8fafc; }
+        .form-control:focus, .form-select:focus { background-color: #fff; border-color: #2563eb; box-shadow: 0 0 0 0.2rem rgba(37, 99, 235, 0.15); }
+        .os-preview-box { background: linear-gradient(180deg, #f8fafc 0%, #eff6ff 100%); border: 1px solid #bfdbfe; border-radius: 0.85rem; padding: 1rem 1.15rem; margin-top: 0.75rem; }
+        .os-metric { background: #fff; border: 1px solid #e2e8f0; border-radius: 0.65rem; padding: 0.6rem 0.8rem; height: 100%; }
+        .os-metric-label { font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: #64748b; display: block; }
+        .os-metric-value { font-size: 0.88rem; font-weight: 700; color: #0f172a; margin-top: 0.15rem; display: block; word-break: break-word; }
+    </style>
+</head>
+<body>
+    <header class="hero-band">
+        <div class="mx-auto d-flex flex-wrap justify-content-between align-items-center gap-3" style="max-width: 820px; padding: 0 1rem;">
+            <div>
+                <div class="d-inline-flex align-items-center gap-2 rounded-pill px-3 py-1 mb-2 small fw-semibold" style="background: rgba(56, 189, 248, 0.15); border: 1px solid rgba(56, 189, 248, 0.35); color: #bae6fd; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em;">
+                    <i class="bi bi-folder2-open"></i> Ordem de Serviço
+                </div>
+                <h1 class="h3 fw-bold mb-1">{{ titulo }}</h1>
+                {% if subtitulo %}<p class="mb-0 small" style="color: #cbd5e1;">{{ subtitulo }}</p>{% endif %}
+            </div>
+            <a href="{{ voltar_url|default:'javascript:history.back()' }}" class="btn btn-sm btn-outline-light rounded-3 px-3 py-2 fw-semibold">
+                <i class="bi bi-arrow-left me-1"></i> Voltar
+            </a>
+        </div>
+    </header>
+
+    <main class="form-shell">
+        <div class="form-card">
+            <form method="post" class="p-4 p-md-5" novalidate>
+                {% csrf_token %}
+                {% if form.non_field_errors %}
+                    <div class="alert alert-danger rounded-3 small mb-4">
+                        <i class="bi bi-exclamation-triangle-fill me-1"></i>
+                        {% for err in form.non_field_errors %}<div>{{ err }}</div>{% endfor %}
+                    </div>
+                {% endif %}
+
+                {% for field in form %}
+                    <div class="mb-4">
+                        <label class="form-label-custom d-block" for="{{ field.id_for_label }}">
+                            {{ field.label }}{% if field.field.required %} <span class="text-danger">*</span>{% endif %}
+                        </label>
+                        {{ field }}
+                        {% if field.help_text %}<div class="form-text small">{{ field.help_text }}</div>{% endif %}
+                        {% if field.errors %}<div class="text-danger small mt-1"><i class="bi bi-exclamation-circle me-1"></i>{{ field.errors|striptags }}</div>{% endif %}
+
+                        {% if field.name == 'modelo_codigo' %}
+                            <div id="modeloOsPreviewBox" class="os-preview-box mt-2">
+                                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">
+                                    <span class="small fw-bold text-primary"><i class="bi bi-diagram-3-fill me-1"></i>Padrão de Estruturação</span>
+                                    {% if field.field.disabled %}
+                                        <span class="badge bg-secondary-subtle text-secondary-emphasis border border-secondary-subtle"><i class="bi bi-lock-fill me-1"></i>Bloqueado (OS com itens)</span>
+                                    {% endif %}
+                                </div>
+                                <div class="small text-dark"><strong>Formato do Código:</strong> <code id="pvOsModeloCodigo" class="bg-white px-2 py-0.5 rounded border text-primary"></code></div>
+                                <div class="small text-dark mt-1"><strong>Hierarquia:</strong> <span id="pvOsModeloHierarquia" class="fw-semibold"></span></div>
+                                <div class="small text-muted mt-1" id="pvOsModeloObs" style="font-size: 0.75rem;"></div>
+                            </div>
+                        {% endif %}
+
+                        {% if field.name == 'ordem_cadastros' and os_cadastros_info %}
+                            <div id="osPreviewCard" class="os-preview-box d-none">
+                                <div class="row g-2">
+                                    <div class="col-sm-4"><div class="os-metric"><span class="os-metric-label">Número da OS</span><span class="os-metric-value font-monospace text-primary" id="pvNumero">—</span></div></div>
+                                    <div class="col-sm-4"><div class="os-metric"><span class="os-metric-label">Nome da OS</span><span class="os-metric-value" id="pvNomeOs">—</span></div></div>
+                                    <div class="col-sm-4"><div class="os-metric"><span class="os-metric-label">Cliente</span><span class="os-metric-value" id="pvCliente">—</span></div></div>
+                                    <div class="col-12"><div class="os-metric bg-light"><span class="os-metric-label"><i class="bi bi-folder-symlink me-1 text-primary"></i>Estrutura de Pastas</span><span class="os-metric-value font-monospace text-primary small" id="pvCaminhoPasta">—</span></div></div>
+                                </div>
+                            </div>
+                        {% endif %}
+                    </div>
+                {% endfor %}
+
+                <div class="d-flex flex-wrap justify-content-end align-items-center gap-2 pt-3 mt-4 border-top">
+                    <a href="{{ voltar_url|default:'javascript:history.back()' }}" class="btn btn-outline-secondary rounded-3 px-4 fw-semibold">Cancelar</a>
+                    <button type="submit" class="btn btn-success rounded-3 px-4 fw-bold shadow-sm"><i class="bi bi-check2-circle me-1"></i> Salvar OS</button>
+                </div>
+            </form>
+        </div>
+    </main>
+
+    {% if os_cadastros_info %}{{ os_cadastros_info|json_script:"os-cadastros-info" }}{% endif %}
+    <script>
+        document.addEventListener("DOMContentLoaded", function () {
+            document.querySelectorAll("form select").forEach(el => el.classList.add("form-select"));
+            document.querySelectorAll("form input:not([type='checkbox']):not([type='radio']):not([type='hidden']), form textarea").forEach(el => el.classList.add("form-control"));
+
+            const selMod = document.getElementById("id_modelo_codigo");
+            const pvCod = document.getElementById("pvOsModeloCodigo");
+            const pvHier = document.getElementById("pvOsModeloHierarquia");
+            const pvObs = document.getElementById("pvOsModeloObs");
+            if (selMod && pvCod) {
+                const atualizarMod = () => {
+                    const m2 = selMod.value === "modelo_2";
+                    pvCod.textContent = m2 ? "XX.YYYY.VVV.TTT  (ex.: DT.2788.001.001)" : "XX.YYYY.VV.UU.TT  (ex.: DT.2788.01.01.01)";
+                    if (pvHier) pvHier.textContent = m2 ? "OS → Componente (001, 002...) → Item (001, 002...) → Documentos" : "OS → Conjunto (01, 02...) → Subconjunto (01, 02...) → Item (01, 02...) → Documentos";
+                    if (pvObs) pvObs.textContent = m2 ? "Estrutura direta em 2 níveis (Componente/Item)." : "Estrutura clássica em 3 níveis (Conjunto/Subconjunto/Item).";
+                };
+                selMod.addEventListener("change", atualizarMod);
+                atualizarMod();
+            }
+
+            const infoScript = document.getElementById("os-cadastros-info");
+            const selectOs = document.getElementById("id_ordem_cadastros");
+            const selectUsina = document.getElementById("id_usina");
+            const previewCard = document.getElementById("osPreviewCard");
+            if (infoScript && selectOs && previewCard) {
+                const catalogo = JSON.parse(infoScript.textContent || "{}");
+                const sanitizar = (t, p) => (String(t || "").replace(/[<>:"/\\|?*]+/g, "-").trim().replace(/\.+$/, "") || p);
+                const atualizar = () => {
+                    const d = catalogo[selectOs.value];
+                    if (!d) { previewCard.classList.add("d-none"); return; }
+                    document.getElementById("pvNumero").textContent = d.numero || "—";
+                    document.getElementById("pvNomeOs").textContent = d.nome || "—";
+                    document.getElementById("pvCliente").textContent = d.cliente || "Não informado";
+                    const cliSeg = sanitizar(d.cliente, "SEM CLIENTE").toUpperCase();
+                    let sub = "";
+                    if ((d.tipo_planta || "usina") !== "usina") sub = d.unidade_fabril || "";
+                    else if (selectUsina && selectUsina.value) {
+                        const u = (d.usinas || []).find(x => String(x.id) === String(selectUsina.value));
+                        sub = u ? u.nome : "";
+                    } else if (d.usinas && d.usinas.length) sub = d.usinas[0].nome;
+                    const subSeg = sub ? sanitizar(sub, "").toUpperCase() : "";
+                    const numSeg = sanitizar(d.numero, "OS");
+                    const nomSeg = sanitizar(d.nome, "Projeto");
+                    const pastaOs = numSeg.toLowerCase().includes(nomSeg.toLowerCase()) ? numSeg : `${numSeg} - ${nomSeg}`;
+                    document.getElementById("pvCaminhoPasta").textContent = subSeg
+                        ? `base / ${cliSeg} / ${subSeg} / ${pastaOs} / Projetos`
+                        : `base / ${cliSeg} / ${pastaOs} / Projetos`;
+                    previewCard.classList.remove("d-none");
+                };
+                selectOs.addEventListener("change", atualizar);
+                if (selectUsina) selectUsina.addEventListener("change", atualizar);
+                atualizar();
+            }
+        });
+    </script>
+</body>
+</html>{% endif %}

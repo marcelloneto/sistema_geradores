@@ -298,17 +298,22 @@
 
             <div id="subtipo-roebel">
                 <div class="field">
-                    <label>Tipo de Bobinado (Roebel) *</label>
-                    <div class="option-grid">
-                        <label class="option-card" data-group="tipo_bobinado">
+                    <label id="label-tipo-bobinado">Tipo de Bobinado *</label>
+                    <div class="option-grid" id="grid-tipo-bobinado">
+                        <label class="option-card" data-group="tipo_bobinado" data-bobina="barra_roebel multiespiras">
                             <input type="radio" name="tipo_bobinado" value="imbricado">
                             <span class="option-title">Imbricado</span>
                             <span class="option-desc">Configuração de enrolamento imbricado.</span>
                         </label>
-                        <label class="option-card" data-group="tipo_bobinado">
+                        <label class="option-card" data-group="tipo_bobinado" data-bobina="barra_roebel multiespiras">
                             <input type="radio" name="tipo_bobinado" value="ondulado">
                             <span class="option-title">Ondulado</span>
                             <span class="option-desc">Configuração de enrolamento ondulado.</span>
+                        </label>
+                        <label class="option-card" data-group="tipo_bobinado" data-bobina="multiespiras" id="card-bobinado-cavalete" style="display: none;">
+                            <input type="radio" name="tipo_bobinado" value="cavalete">
+                            <span class="option-title">Cavalete</span>
+                            <span class="option-desc">Configuração de enrolamento cavalete (multiespiras).</span>
                         </label>
                     </div>
                 </div>
@@ -1065,13 +1070,33 @@
 
             if (group === "tipo_bobina") {
                 const isRoebel = input.value === "barra_roebel";
-                subtipoRoebel.style.display = isRoebel ? "block" : "none";
+                const isMulti = input.value === "multiespiras";
+                subtipoRoebel.style.display = "block";
+
+                const lblBobinado = document.getElementById("label-tipo-bobinado");
+                const gridBobinado = document.getElementById("grid-tipo-bobinado");
+                const cardCavalete = document.getElementById("card-bobinado-cavalete");
+
+                if (lblBobinado) {
+                    lblBobinado.textContent = isRoebel
+                        ? "Tipo de Bobinado (Roebel) *"
+                        : "Tipo de Bobinado (Multiespira) *";
+                }
+                if (gridBobinado) {
+                    gridBobinado.style.gridTemplateColumns = isMulti ? "repeat(3, 1fr)" : "1fr 1fr";
+                }
+                if (cardCavalete) {
+                    cardCavalete.style.display = isMulti ? "flex" : "none";
+                }
 
                 document.querySelectorAll('input[name="tipo_bobinado"]').forEach(r => {
-                    r.required = isRoebel;
-                    if (!isRoebel) {
+                    const card = r.closest(".option-card");
+                    const permitido = (card?.dataset.bobina || "").split(" ").includes(input.value);
+                    r.disabled = !permitido;
+                    r.required = permitido;
+                    if (!permitido && r.checked) {
                         r.checked = false;
-                        r.closest(".option-card").classList.remove("selected");
+                        card?.classList.remove("selected");
                     }
                 });
 
@@ -1144,7 +1169,7 @@
         let html = `
             <div class="summary-box" style="grid-column: span 2;">
                 <h4>Dados Gerais</h4>
-                <p><strong>Cliente:</strong> ${clienteNome} | <strong>Quantidade:</strong> ${val("quantidade_barras")} barras/bobinas | <strong>Tipo:</strong> ${tipoBobina === "barra_roebel" ? "Barra Roebel (" + tipoBobinado + ")" : "Bobina Multiespira"}</p>
+                <p><strong>Cliente:</strong> ${clienteNome} | <strong>Quantidade:</strong> ${val("quantidade_barras")} barras/bobinas | <strong>Tipo:</strong> ${tipoBobina === "barra_roebel" ? "Barra Roebel" : "Bobina Multiespira"}${tipoBobinado && tipoBobinado !== "—" ? " (" + tipoBobinado + ")" : ""}</p>
                 <p><strong>Tipo de Planta:</strong> ${tipoPlantaLabel} | <strong>Usina / Planta:</strong> ${localTexto} | <strong>TAG:</strong> ${tagTexto} | <strong>Acionamento:</strong> ${acionTexto}</p>
             </div>
         `;

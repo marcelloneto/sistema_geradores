@@ -11,7 +11,15 @@ from django.template.loader import get_template
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from xhtml2pdf import pisa  # type: ignore
 
-from .models import DocumentoItem, HistoricoDocumento, TIPO_DOCUMENTO_CHOICES, sanitizar_segmento_pasta
+from .models import (
+    ArquivoAdicionalDocumento,
+    DocumentoItem,
+    HistoricoDocumento,
+    REVISOES_VALIDAS,
+    TIPO_DOCUMENTO_CHOICES,
+    extrair_revisao_nome_arquivo,
+    sanitizar_segmento_pasta,
+)
 
 
 def criar_pasta_se_nao_existir(caminho):
@@ -403,40 +411,108 @@ def processar_upload_lote(os_obj, metadata, arquivos, user=None):
         if doc:
             status_antigo = doc.status
             responsavel_antigo = doc.responsavel
+            revisao_antiga = doc.revisao
 
-            status_novo = item.get('status')
-            resp_novo = item.get('responsavel')
+            status_novo = (item.get('status') or '').strip()
+            resp_novo = (item.get('responsavel') or '').strip()
+
+            pdf_filename = item.get('pdf_file')
+            pdf_key = item.get('pdf_key') or pdf_filename
+            pdfs_anteriores_meta = item.get('pdfs_anteriores') or []
+            editavel_filename = item.get('editavel_file')
+            editavel_key = item.get('editavel_key') or editavel_filename
+            adicional_filename = item.get('adicional_file')
+            adicionais_meta = item.get('adicionais') or []
+
+            # Detecta revisão: prioridade para metadata explícita; fallback para nome do PDF/arquivo enviado
+            revisao_nova = (item.get('revisao') or '').strip().upper()
+            if not revisao_nova and pdf_filename:
+                revisao_nova = extrair_revisao_nome_arquivo(pdf_filename) or ""
+            if not revisao_nova and adicional_filename:
+                revisao_nova = extrair_revisao_nome_arquivo(adicional_filename) or ""
+            if not revisao_nova:
+                for ad_info in adicionais_meta:
+                    fn_ad = ad_info.get('file_name') or ad_info.get('file_key') or ''
+                    rev_ad = extrair_revisao_nome_arquivo(fn_ad)
+                    if rev_ad:
+                        revisao_nova = rev_ad
+                        break
+
+            if revisao_nova and revisao_nova not in REVISOES_VALIDAS:
+                # Se o arquivo antigo tiver revisão > R09 e o usuário não fixou outra, normaliza para o teto R09
+                revisao_nova = "R09"
+
+            # Valida também revisões de PDFs anteriores enviados no mesmo lote
+            rev_ant_invalida = None
+            for pdf_ant in pdfs_anteriores_meta:
+                rev_a = (pdf_ant.get('revisao') or '').strip().upper()
+                if not rev_a:
+                    rev_a = extrair_revisao_nome_arquivo(pdf_ant.get('file_name') or pdf_ant.get('file_key') or '') or ''
+                if rev_a and rev_a not in REVISOES_VALIDAS:
+                    rev_ant_invalida = rev_a
+                    break
+            if rev_ant_invalida:
+                erros.append(
+                    f"Erro em {codigo}: revisão anterior '{rev_ant_invalida}' fora do limite permitido (R00 até R09)."
+                )
+                continue
 
             status_alterado = bool(status_novo and status_novo != status_antigo)
             resp_alterado = bool(resp_novo and resp_novo != responsavel_antigo)
+            revisao_alterada = bool(revisao_nova and revisao_nova != revisao_antiga)
 
             if status_alterado:
                 doc.status = status_novo
             if resp_alterado:
                 doc.responsavel = resp_novo
-
-            pdf_filename = item.get('pdf_file')
-            editavel_filename = item.get('editavel_file')
-            adicional_filename = item.get('adicional_file')
+            if revisao_alterada:
+                doc.revisao = revisao_nova
 
             try:
+                # Valida finalidades de todos os adendos antes de gravar qualquer arquivo
+                finalidades_validas = dict(ArquivoAdicionalDocumento.Finalidade.choices)
+                for ad_info in adicionais_meta:
+                    f_key = ad_info.get('file_key')
+                    fin = (ad_info.get('finalidade') or '').strip()
+                    if f_key and f_key in arquivos and (not fin or fin not in finalidades_validas):
+                        raise ValueError(
+                            f"É obrigatório selecionar a finalidade para o arquivo adicional '{arquivos[f_key].name}'."
+                        )
+
                 acoes_realizadas = ["Realizou upload em lote"]
 
                 if status_alterado:
                     acoes_realizadas.append(f"Alterou a etapa de '{status_antigo}' para '{doc.status}'")
+                if revisao_alterada:
+                    acoes_realizadas.append(f"Alterou a revisão de '{revisao_antiga}' para '{doc.revisao}'")
                 if resp_alterado:
                     acoes_realizadas.append(
                         f"Alterou o responsável de '{responsavel_antigo or 'Nenhum'}' para '{doc.responsavel or 'Nenhum'}'"
                     )
 
-                if pdf_filename and pdf_filename in arquivos:
-                    caminho = doc.tratar_upload_arquivo(arquivos[pdf_filename], tipo_campo='pdf')
+                # Arquiva revisões anteriores do mesmo PDF na subpasta OBSOLETO (ordenadas da menor para a maior)
+                for pdf_ant in sorted(
+                    pdfs_anteriores_meta,
+                    key=lambda x: (x.get('revisao') or ''),
+                ):
+                    f_key = pdf_ant.get('file_key')
+                    rev_a = (pdf_ant.get('revisao') or '').strip().upper()
+                    if f_key and f_key in arquivos:
+                        doc.salvar_pdf_revisao_obsoleta(arquivos[f_key], revisao_arq=rev_a)
+                        acoes_realizadas.append(
+                            f"Arquivou revisão anterior do PDF em OBSOLETO ({rev_a or 'anterior'})"
+                        )
+
+                pdf_upload = arquivos.get(pdf_key) if pdf_key else None
+                if pdf_upload is not None:
+                    caminho = doc.tratar_upload_arquivo(pdf_upload, tipo_campo='pdf')
                     if caminho:
                         doc.caminho_pdf = caminho
-                        acoes_realizadas.append("Fez upload de um novo arquivo PDF")
+                        acoes_realizadas.append(f"Fez upload de um novo arquivo PDF ({doc.revisao})")
 
-                if editavel_filename and editavel_filename in arquivos:
-                    caminho = doc.tratar_upload_arquivo(arquivos[editavel_filename], tipo_campo='editavel')
+                editavel_upload = arquivos.get(editavel_key) if editavel_key else None
+                if not doc.eh_desenho_tecnico and editavel_upload is not None:
+                    caminho = doc.tratar_upload_arquivo(editavel_upload, tipo_campo='editavel')
                     if caminho:
                         doc.caminho_editavel = caminho
                         acoes_realizadas.append("Fez upload de um novo arquivo Editável")
@@ -448,6 +524,19 @@ def processar_upload_lote(os_obj, metadata, arquivos, user=None):
                         acoes_realizadas.append("Fez upload de um novo arquivo Adicional")
 
                 doc.save()
+
+                for ad_info in adicionais_meta:
+                    f_key = ad_info.get('file_key')
+                    fin = (ad_info.get('finalidade') or '').strip()
+                    desc = (ad_info.get('descricao') or '').strip()
+                    if f_key and f_key in arquivos:
+                        ad_obj = doc.adicionar_arquivo_adicional(
+                            arquivos[f_key], finalidade=fin, descricao=desc, user=user
+                        )
+                        if ad_obj:
+                            acoes_realizadas.append(
+                                f"Anexou adendo [{ad_obj.get_finalidade_display()}]: {ad_obj.nome_arquivo}"
+                            )
 
                 HistoricoDocumento.objects.create(
                     documento=doc,
@@ -474,7 +563,7 @@ def gerar_zip_documentos(
 ):
     documentos = DocumentoItem.objects.filter(
         item__subconjunto__conjunto__os=os_obj
-    ).select_related('item__subconjunto__conjunto')
+    ).select_related('item__subconjunto__conjunto').prefetch_related('arquivos_adicionais')
 
     docs_para_baixar = documentos.filter(
         Q(item__subconjunto__conjunto_id__in=conjuntos_ids)
@@ -516,6 +605,16 @@ def gerar_zip_documentos(
                 zip_file.write(doc.caminho_adicional, f"Projetos/{pasta_tipo}/{os.path.basename(doc.caminho_adicional)}")
                 arquivos_adicionados += 1
                 adicionou_doc = True
+
+            if baixar_adicional:
+                for ad in doc.arquivos_adicionais.all():
+                    if ad.caminho_arquivo and os.path.isfile(ad.caminho_arquivo):
+                        zip_file.write(
+                            ad.caminho_arquivo,
+                            f"Projetos/{pasta_tipo}/{ad.pasta_finalidade_nome}/{os.path.basename(ad.caminho_arquivo)}",
+                        )
+                        arquivos_adicionados += 1
+                        adicionou_doc = True
 
             if adicionou_doc:
                 docs_incluidos.append(doc)

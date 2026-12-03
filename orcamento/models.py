@@ -27,6 +27,7 @@ class Orcamento(models.Model):
     class TipoBobinado(models.TextChoices):
         IMBRICADO = "imbricado", "Imbricado"
         ONDULADO = "ondulado", "Ondulado"
+        CAVALETE = "cavalete", "Cavalete"
 
     class Status(models.TextChoices):
         ATIVO = "ativo", "Ativo"
@@ -63,12 +64,14 @@ class Orcamento(models.Model):
     unidade_fabril = models.CharField(
         "Unidade / Planta",
         max_length=150,
+        null=True,
         blank=True,
     )
 
     tag_equipamento = models.CharField(
         "TAG / Equipamento",
         max_length=120,
+        null=True,
         blank=True,
     )
 
@@ -76,6 +79,7 @@ class Orcamento(models.Model):
         "Tipo de acionamento",
         max_length=30,
         choices=TipoAcionamento.choices,
+        null=True,
         blank=True,
     )
 

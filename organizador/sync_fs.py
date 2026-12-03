@@ -71,6 +71,10 @@ def _coletar_arquivos_fisicos_do_doc(doc) -> list[str]:
     for campo in ("caminho_editavel", "caminho_pdf", "caminho_adicional"):
         _adicionar(getattr(doc, campo, None))
 
+    if hasattr(doc, "arquivos_adicionais"):
+        for ad in doc.arquivos_adicionais.all():
+            _adicionar(ad.caminho_arquivo)
+
     codigo_up = (doc.codigo_completo or "").upper()
     pasta_tipo = doc.caminho_pasta
     if codigo_up and pasta_tipo and os.path.isdir(pasta_tipo):
@@ -162,7 +166,12 @@ def backup_e_excluir_pasta_os(os_obj) -> str | None:
 
 
 def mover_pasta_os(os_obj, pasta_antiga: str) -> None:
-    """Move/mescla a pasta física da OS quando cliente, usina, número ou nome são alterados."""
+    """
+    Move/mescla a pasta física da OS quando cliente, usina, número ou nome são alterados.
+
+    Arquivos CAD em rede (`caminho_modelo_3d` e `caminho_detalhamento_2d`) são referências
+    externas e não sofrem realocação física.
+    """
     pasta_nova = os_obj.caminho_pasta
     if not pasta_antiga or not pasta_nova:
         return
@@ -201,8 +210,8 @@ def mover_pasta_os(os_obj, pasta_antiga: str) -> None:
     os.makedirs(os_obj.caminho_projetos, exist_ok=True)
     os.makedirs(os_obj.caminho_backups, exist_ok=True)
 
-    # Atualiza prefixos salvos em DocumentoItem
-    from organizador.models import DocumentoItem
+    # Atualiza prefixos salvos em DocumentoItem e ArquivoAdicionalDocumento
+    from organizador.models import ArquivoAdicionalDocumento, DocumentoItem
 
     norm_antiga = norm_caminho(pasta_antiga)
     docs = DocumentoItem.objects.filter(item__subconjunto__conjunto__os=os_obj)
@@ -216,13 +225,27 @@ def mover_pasta_os(os_obj, pasta_antiga: str) -> None:
         if updates:
             DocumentoItem.objects.filter(pk=doc.pk).update(**updates)
 
+    adendos = ArquivoAdicionalDocumento.objects.filter(
+        documento__item__subconjunto__conjunto__os=os_obj
+    )
+    for ad in adendos:
+        val = ad.caminho_arquivo
+        if val and norm_caminho(val).startswith(norm_antiga + os.sep):
+            rel = os.path.relpath(val, pasta_antiga)
+            ArquivoAdicionalDocumento.objects.filter(pk=ad.pk).update(
+                caminho_arquivo=os.path.join(pasta_nova, rel)
+            )
+
 
 def realocar_arquivos_documento(doc) -> None:
     """
-    Renomeia e/ou move os arquivos físicos de `doc` para refletir alterações em
+    Renomeia e/ou move os arquivos físicos de `doc` (e seus adendos) para refletir alterações em
     `codigo_completo`, `revisao` ou `tipo_documento`, limpando pastas antigas vazias.
+
+    Arquivos CAD em rede (`caminho_modelo_3d` e `caminho_detalhamento_2d`) são mantidos como
+    referências externas e não sofrem realocação física.
     """
-    from organizador.models import DocumentoItem
+    from organizador.models import ArquivoAdicionalDocumento, DocumentoItem
 
     os_obj = doc.item.subconjunto.conjunto.os
     pasta_projetos = os_obj.caminho_projetos
@@ -254,6 +277,24 @@ def realocar_arquivos_documento(doc) -> None:
         DocumentoItem.objects.filter(pk=doc.pk).update(**updates)
         for k, v in updates.items():
             setattr(doc, k, v)
+
+    # Realoca adendos se a pasta do tipo de documento mudou
+    for ad in doc.arquivos_adicionais.all():
+        caminho_atual = ad.caminho_arquivo
+        if not caminho_atual or not os.path.isfile(caminho_atual):
+            continue
+        pasta_fin = ArquivoAdicionalDocumento.obter_pasta_finalidade(
+            doc, ad.finalidade, criar=True
+        )
+        caminho_destino = os.path.join(pasta_fin, os.path.basename(caminho_atual))
+        if norm_caminho(caminho_atual) != norm_caminho(caminho_destino):
+            if os.path.exists(caminho_destino):
+                doc.mover_para_obsoleto(caminho_destino, pasta_fin)
+            shutil.move(caminho_atual, caminho_destino)
+            podar_pastas_vazias(os.path.dirname(caminho_atual), pasta_projetos)
+            ArquivoAdicionalDocumento.objects.filter(pk=ad.pk).update(
+                caminho_arquivo=caminho_destino
+            )
 
 
 def realocar_documentos_queryset(docs_qs) -> None:

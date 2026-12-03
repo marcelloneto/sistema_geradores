@@ -45,7 +45,13 @@
             </div>
             <div class="col-md-3">
                 <div class="info-label">Responsável Técnico</div>
-                <div class="info-value">{{ ensaio.responsavel.get_full_name|default:ensaio.responsavel.username }}</div>
+                <div class="info-value">
+                    {% if ensaio.responsavel %}
+                        {{ ensaio.responsavel.get_full_name|default:ensaio.responsavel.username }}
+                    {% else %}
+                        —
+                    {% endif %}
+                </div>
             </div>
         </div>
         

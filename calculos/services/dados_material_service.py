@@ -73,7 +73,7 @@ class DadosMaterialService:
         material_utilizado = self._resolver_material_novo(material_bruto)
 
         model_cls = self.config["model"]
-        materiais = model_cls.objects.filter(ativo=True).order_by("prioridade", "nome")
+        materiais = model_cls.objects.filter(ativo=True).order_by("nome")
 
         materiais_disponiveis = {}
         for indice, material in enumerate(materiais):

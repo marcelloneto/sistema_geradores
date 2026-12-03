@@ -312,10 +312,18 @@
   grid-template-columns: repeat(12, minmax(0, 1fr));
   gap: 0.6rem;
 }
+.mat-drawer-legacy .row > * {
+  min-width: 0;
+  box-sizing: border-box;
+}
 .mat-drawer-legacy .col-2 { grid-column: span 2 / span 2; }
+.mat-drawer-legacy .col-3 { grid-column: span 3 / span 3; }
+.mat-drawer-legacy .col-4 { grid-column: span 4 / span 4; }
 .mat-drawer-legacy .col-5 { grid-column: span 5 / span 5; }
 .mat-drawer-legacy .col-6 { grid-column: span 6 / span 6; }
 .mat-drawer-legacy .col-7 { grid-column: span 7 / span 7; }
+.mat-drawer-legacy .col-8 { grid-column: span 8 / span 8; }
+.mat-drawer-legacy .col-9 { grid-column: span 9 / span 9; }
 .mat-drawer-legacy .col-12 { grid-column: span 12 / span 12; }
 
 .mat-drawer-legacy .form-label {
@@ -332,7 +340,10 @@
 .mat-drawer-legacy input[type="date"],
 .mat-drawer-legacy select,
 .mat-drawer-legacy textarea {
+  box-sizing: border-box;
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
   border: 1px solid #cbd5e1;
   border-radius: 0.65rem;
   padding: 0.45rem 0.65rem;

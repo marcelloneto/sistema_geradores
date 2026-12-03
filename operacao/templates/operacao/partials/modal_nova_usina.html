@@ -1,0 +1,102 @@
+<!-- Modal de Cadastro Rápido de Usina / Instalação (mesmos campos de UsinaForm via /usinas/api/nova/) -->
+<div class="modal fade" id="modalNovaUsinaOs" tabindex="-1" aria-labelledby="modalNovaUsinaOsLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+            <div class="modal-header bg-primary text-white border-0 py-3">
+                <div>
+                    <h5 class="modal-title fw-bold mb-0" id="modalNovaUsinaOsLabel">
+                        <i class="bi bi-building-add me-2"></i>Cadastrar Nova Usina / Instalação
+                    </h5>
+                    <div class="small text-white-50">
+                        Salva diretamente no cadastro de instalações e já vincula à Ordem de Serviço atual.
+                    </div>
+                </div>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Fechar"></button>
+            </div>
+
+            <form id="formNovaUsinaOs" novalidate>
+                <div class="modal-body p-4">
+                    <div id="erroGeralModalUsina" class="alert alert-danger small d-none mb-3"></div>
+
+                    <div class="row g-3">
+                        <div class="col-md-7">
+                            <label class="form-label fw-semibold small" for="modUsinaNome">Nome da Usina / Instalação *</label>
+                            <input type="text" id="modUsinaNome" name="nome" class="form-control" required placeholder="Ex.: UHE Cachoeira Dourada ou Planta Industrial Suzano">
+                            <div class="invalid-feedback" data-err="nome"></div>
+                        </div>
+
+                        <div class="col-md-5">
+                            <label class="form-label fw-semibold small" for="modUsinaTipo">Tipo de Instalação</label>
+                            <select id="modUsinaTipo" name="tipo" class="form-select">
+                                {% for cod, label in tipos_usina_choices %}
+                                    <option value="{{ cod }}">{{ label }}</option>
+                                {% endfor %}
+                            </select>
+                            <div class="invalid-feedback" data-err="tipo"></div>
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold small" for="modUsinaOperadora">Operadora / Cliente Proprietário</label>
+                            <select id="modUsinaOperadora" name="operadora" class="form-select">
+                                <option value="">Não vinculada</option>
+                                {% for c in clientes_modal %}
+                                    <option value="{{ c.id }}">{{ c.nome }}</option>
+                                {% endfor %}
+                            </select>
+                            <div class="invalid-feedback" data-err="operadora"></div>
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold small" for="modUsinaCeg">Código CEG / Ref. (opcional)</label>
+                            <input type="text" id="modUsinaCeg" name="codigo_ceg" class="form-control font-monospace" placeholder="Opcional — não obrigatório para planta fabril">
+                            <div class="invalid-feedback" data-err="codigo_ceg"></div>
+                        </div>
+
+                        <div class="col-md-9">
+                            <label class="form-label fw-semibold small" for="modUsinaLocalizacao">Localização / Município</label>
+                            <input type="text" id="modUsinaLocalizacao" name="localizacao" class="form-control" placeholder="Ex.: Cachoeira Dourada">
+                            <div class="invalid-feedback" data-err="localizacao"></div>
+                        </div>
+
+                        <div class="col-md-3">
+                            <label class="form-label fw-semibold small" for="modUsinaEstado">UF</label>
+                            <input type="text" id="modUsinaEstado" name="estado" maxlength="2" class="form-control text-uppercase font-monospace" placeholder="GO">
+                            <div class="invalid-feedback" data-err="estado"></div>
+                        </div>
+
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold small" for="modUsinaNMaquinas">Nº de Unidades / Equipamentos</label>
+                            <input type="number" min="0" step="1" id="modUsinaNMaquinas" name="n_maquinas" class="form-control" placeholder="Ex.: 4">
+                            <div class="invalid-feedback" data-err="n_maquinas"></div>
+                        </div>
+
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold small" for="modUsinaPotencia">Potência Total (kVA)</label>
+                            <input type="number" min="0" step="0.01" id="modUsinaPotencia" name="potencia_total" class="form-control" placeholder="Ex.: 658000">
+                            <div class="invalid-feedback" data-err="potencia_total"></div>
+                        </div>
+
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold small" for="modUsinaPonte">Ponte Rolante (t)</label>
+                            <input type="number" min="0" step="0.01" id="modUsinaPonte" name="capacidade_ponte_rolante_t" class="form-control" placeholder="Ex.: 150">
+                            <div class="invalid-feedback" data-err="capacidade_ponte_rolante_t"></div>
+                        </div>
+
+                        <div class="col-12">
+                            <label class="form-label fw-semibold small" for="modUsinaObs">Observações</label>
+                            <textarea id="modUsinaObs" name="observacoes" rows="2" class="form-control" placeholder="Observações gerais de acesso, logística ou características da instalação..."></textarea>
+                            <div class="invalid-feedback" data-err="observacoes"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="modal-footer bg-light border-top py-3">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" id="btnSalvarNovaUsinaOs" class="btn btn-primary fw-semibold px-4">
+                        <i class="bi bi-check-lg me-1"></i> Cadastrar e Selecionar
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>

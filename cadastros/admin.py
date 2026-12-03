@@ -1,4 +1,6 @@
 from django.contrib import admin
+from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
+from django.contrib.auth.models import User
 from import_export import fields, resources
 from import_export.admin import ImportExportModelAdmin
 from import_export.widgets import ForeignKeyWidget
@@ -21,6 +23,7 @@ from .models import (
     Maquina,
     MateriaisBobinagemRoebel,
     OrdemServico,
+    PerfilUsuario,
     ResIsolamento,
     UnidadeGeradora,
     UnidadeMedida,
@@ -868,3 +871,75 @@ class ResIsolamentoAdmin(admin.ModelAdmin):
             )
         }),
     )
+
+
+class PerfilUsuarioInline(admin.StackedInline):
+    model = PerfilUsuario
+    can_delete = False
+    extra = 0
+    verbose_name = "Perfil, Função e Nível de Acesso"
+    verbose_name_plural = "Perfil, Função e Nível de Acesso"
+    fields = ("funcao", "nivel_acesso", "ativo_responsavel")
+
+
+class CustomUserAdmin(BaseUserAdmin):
+    inlines = (PerfilUsuarioInline,)
+    list_display = (
+        "username",
+        "nome_completo_col",
+        "funcao_col",
+        "nivel_acesso_col",
+        "email",
+        "is_active",
+        "is_staff",
+        "is_superuser",
+    )
+    list_filter = BaseUserAdmin.list_filter + ("perfil__nivel_acesso",)
+    search_fields = BaseUserAdmin.search_fields + ("perfil__funcao",)
+
+    @admin.display(description="Nome Completo", ordering="first_name")
+    def nome_completo_col(self, obj):
+        return obj.get_full_name().strip() or "—"
+
+    @admin.display(description="Função / Cargo", ordering="perfil__funcao")
+    def funcao_col(self, obj):
+        perfil = getattr(obj, "perfil", None)
+        return perfil.funcao if (perfil and perfil.funcao) else "—"
+
+    @admin.display(description="Nível de Acesso", ordering="perfil__nivel_acesso")
+    def nivel_acesso_col(self, obj):
+        perfil = getattr(obj, "perfil", None)
+        return perfil.get_nivel_acesso_display() if perfil else "—"
+
+    def save_related(self, request, form, formsets, change):
+        super().save_related(request, form, formsets, change)
+        perfil = PerfilUsuario.objects.filter(usuario=form.instance).first()
+        if perfil:
+            perfil.sincronizar_permissoes()
+
+
+try:
+    admin.site.unregister(User)
+except admin.sites.NotRegistered:
+    pass
+admin.site.register(User, CustomUserAdmin)
+
+
+@admin.register(PerfilUsuario)
+class PerfilUsuarioAdmin(admin.ModelAdmin):
+    list_display = (
+        "usuario",
+        "nome_exibicao",
+        "funcao",
+        "nivel_acesso",
+        "ativo_responsavel",
+        "atualizado_em",
+    )
+    list_filter = ("nivel_acesso", "ativo_responsavel")
+    search_fields = (
+        "usuario__username",
+        "usuario__first_name",
+        "usuario__last_name",
+        "funcao",
+    )
+    autocomplete_fields = ("usuario",)

@@ -1,18 +1,31 @@
 from django.contrib import admin
+from django.db.models import Prefetch
 from .models import (
+    BarraChata,
+    BitolaComercial,
     Calco,
+    Cantoneira,
+    Chapa,
     ComponenteMistura,
     Condutor,
     CordaoPavio,
     Cunha,
     Fita,
+    Fixador,
     Isolacao,
+    LigaMetalicaConfig,
     Material,
     MaterialAuxiliar,
     MaterialSolda,
+    NormaTecnica,
+    OpcaoTecnicaMaterial,
+    PrecoFornecedorMaterial,
+    RegraCodificacaoMaterial,
     ResinaVerniz,
     SensorTemperatura,
     Termorretratil,
+    TransmissaoMovimentacao,
+    TuboPerfil,
 )
 
 
@@ -31,21 +44,42 @@ class FinalidadeJsonListFilter(admin.SimpleListFilter):
         return queryset
 
 
+class PrecoFornecedorMaterialInline(admin.TabularInline):
+    model = PrecoFornecedorMaterial
+    fk_name = "material"
+    extra = 1
+    fields = (
+        "fornecedor",
+        "referencia_fornecedor",
+        "preco_unitario",
+        "unidade_preco",
+        "data_cotacao",
+        "prioridade",
+        "preferencial",
+        "ativo",
+        "observacao",
+    )
+
+
 class BaseMaterialAdmin(admin.ModelAdmin):
-    list_filter = ("ativo", "grupo_sankhya", "fornecedor")
-    search_fields = ("codigo_material", "ncm", "codigo_fornecedor", "nome", "descricao", "fornecedor__nome")
-    list_editable = ("prioridade", "ativo")
+    list_filter = ("ativo", "grupo_material", "precos_fornecedores__fornecedor")
+    search_fields = (
+        "codigo_material",
+        "ncm",
+        "nome",
+        "descricao",
+        "precos_fornecedores__referencia_fornecedor",
+        "precos_fornecedores__fornecedor__nome",
+    )
+    list_editable = ("ativo",)
     readonly_fields = ("tipo_material", "data_registro", "data_atualizacao")
-    ordering = ("prioridade", "nome")
+    ordering = ("nome",)
+    inlines = (PrecoFornecedorMaterialInline,)
 
     fieldsets_comerciais = (
-        "Dados Comerciais e Fornecedor",
+        "Controle",
         {
-            "fields": (
-                ("fornecedor", "codigo_fornecedor"),
-                ("preco", "unidade_preco", "data_atualizacao_preco"),
-                ("prioridade", "ativo"),
-            )
+            "fields": ("ativo",),
         },
     )
 
@@ -57,25 +91,83 @@ class BaseMaterialAdmin(admin.ModelAdmin):
         },
     )
 
+    def get_queryset(self, request):
+        qs = super().get_queryset(request)
+        return qs.prefetch_related(
+            Prefetch(
+                "precos_fornecedores",
+                queryset=PrecoFornecedorMaterial.objects.select_related(
+                    "fornecedor", "unidade_preco"
+                ).order_by("-ativo", "-preferencial", "prioridade", "-data_cotacao", "id"),
+            )
+        )
+
+    @admin.display(description="Fornecedor Principal")
+    def fornecedor_principal_col(self, obj):
+        forn = obj.fornecedor_principal
+        return forn.nome if forn else "—"
+
+    @admin.display(description="Preço Principal")
+    def preco_vigente_col(self, obj):
+        cot = obj.cotacao_principal
+        if not cot or cot.preco_unitario is None:
+            return "—"
+        valor = f"{cot.preco_unitario:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")
+        un = f" / {cot.unidade_preco.simbolo}" if cot.unidade_preco else ""
+        return f"R$ {valor}{un}"
+
+    @admin.display(description="Fornecedores")
+    def qtd_fornecedores_col(self, obj):
+        qtd_forn = obj.total_fornecedores_ativos
+        qtd_cot = obj.total_cotacoes_ativas
+        if qtd_forn > 0:
+            return f"{qtd_forn}"
+        if qtd_cot > 0:
+            return f"{qtd_cot} cot."
+        return "0"
+
 
 @admin.register(Material)
-class MaterialGeralAdmin(admin.ModelAdmin):
+class MaterialGeralAdmin(BaseMaterialAdmin):
     list_display = (
         "codigo_material",
         "ncm",
         "nome",
         "tipo_material",
-        "grupo_sankhya",
-        "fornecedor",
-        "preco",
-        "unidade_preco",
-        "prioridade",
+        "grupo_material",
+        "fornecedor_principal_col",
+        "preco_vigente_col",
+        "qtd_fornecedores_col",
         "ativo",
     )
-    list_filter = ("tipo_material", "grupo_sankhya", "ativo", "fornecedor")
-    search_fields = ("codigo_material", "ncm", "codigo_fornecedor", "nome", "descricao")
-    list_editable = ("prioridade", "ativo")
-    readonly_fields = ("tipo_material", "data_registro", "data_atualizacao")
+    list_filter = ("tipo_material", "grupo_material", "ativo", "precos_fornecedores__fornecedor")
+    ordering = ("tipo_material", "nome")
+
+
+@admin.register(PrecoFornecedorMaterial)
+class PrecoFornecedorMaterialAdmin(admin.ModelAdmin):
+    list_display = (
+        "material",
+        "fornecedor",
+        "referencia_fornecedor",
+        "preco_unitario",
+        "unidade_preco",
+        "data_cotacao",
+        "prioridade",
+        "preferencial",
+        "ativo",
+    )
+    list_filter = ("ativo", "preferencial", "fornecedor", "unidade_preco")
+    search_fields = (
+        "material__codigo_material",
+        "material__nome",
+        "fornecedor__nome",
+        "referencia_fornecedor",
+        "observacao",
+    )
+    list_editable = ("prioridade", "preferencial", "ativo")
+    autocomplete_fields = ("material",)
+    ordering = ("material__nome", "-preferencial", "prioridade", "-data_cotacao")
 
 
 @admin.register(Condutor)
@@ -91,13 +183,21 @@ class CondutorAdmin(BaseMaterialAdmin):
         "diametro_mm",
         "tipo_isolacao",
         "classe_termica",
-        "fornecedor",
-        "prioridade",
+        "fornecedor_principal_col",
+        "preco_vigente_col",
+        "qtd_fornecedores_col",
         "ativo",
     )
-    list_filter = ("material_condutor", "forma", "categoria_isolacao", "classe_termica", "ativo", "fornecedor")
+    list_filter = (
+        "material_condutor",
+        "forma",
+        "categoria_isolacao",
+        "classe_termica",
+        "ativo",
+        "precos_fornecedores__fornecedor",
+    )
     fieldsets = (
-        ("Identificação", {"fields": (("codigo_material", "ncm", "grupo_sankhya"), "nome", "descricao")}),
+        ("Identificação", {"fields": (("codigo_material", "ncm", "grupo_material"), "nome", "descricao")}),
         (
             "Características Determinantes",
             {
@@ -135,13 +235,23 @@ class IsolacaoAdmin(BaseMaterialAdmin):
         "espessura_mm",
         "largura_mm",
         "classe_termica",
-        "fornecedor",
-        "prioridade",
+        "fornecedor_principal_col",
+        "preco_vigente_col",
+        "qtd_fornecedores_col",
         "ativo",
     )
-    list_filter = ("categoria", FinalidadeJsonListFilter, "substrato", "adesivado", "tipo_adesivo", "classe_termica", "ativo", "fornecedor")
+    list_filter = (
+        "categoria",
+        FinalidadeJsonListFilter,
+        "substrato",
+        "adesivado",
+        "tipo_adesivo",
+        "classe_termica",
+        "ativo",
+        "precos_fornecedores__fornecedor",
+    )
     fieldsets = (
-        ("Identificação", {"fields": (("codigo_material", "ncm", "grupo_sankhya"), "nome", "descricao")}),
+        ("Identificação", {"fields": (("codigo_material", "ncm", "grupo_material"), "nome", "descricao")}),
         (
             "Especificações da Isolação / Manta",
             {
@@ -172,13 +282,23 @@ class FitaAdmin(BaseMaterialAdmin):
         "espessura_mm",
         "largura_mm",
         "classe_termica",
-        "fornecedor",
-        "prioridade",
+        "fornecedor_principal_col",
+        "preco_vigente_col",
+        "qtd_fornecedores_col",
         "ativo",
     )
-    list_filter = ("categoria", FinalidadeJsonListFilter, "substrato", "adesivada", "tipo_adesivo", "classe_termica", "ativo", "fornecedor")
+    list_filter = (
+        "categoria",
+        FinalidadeJsonListFilter,
+        "substrato",
+        "adesivada",
+        "tipo_adesivo",
+        "classe_termica",
+        "ativo",
+        "precos_fornecedores__fornecedor",
+    )
     fieldsets = (
-        ("Identificação", {"fields": (("codigo_material", "ncm", "grupo_sankhya"), "nome", "descricao")}),
+        ("Identificação", {"fields": (("codigo_material", "ncm", "grupo_material"), "nome", "descricao")}),
         (
             "Especificações da Fita / Cadarço",
             {
@@ -207,8 +327,9 @@ class TermorretratilAdmin(BaseMaterialAdmin):
         "diametro_contraido_mm",
         "cor",
         "classe_termica",
-        "fornecedor",
-        "prioridade",
+        "fornecedor_principal_col",
+        "preco_vigente_col",
+        "qtd_fornecedores_col",
         "ativo",
     )
     list_filter = (
@@ -218,10 +339,10 @@ class TermorretratilAdmin(BaseMaterialAdmin):
         "razao_contracao",
         "classe_termica",
         "ativo",
-        "fornecedor",
+        "precos_fornecedores__fornecedor",
     )
     fieldsets = (
-        ("Identificação", {"fields": (("codigo_material", "ncm", "grupo_sankhya"), "nome", "descricao")}),
+        ("Identificação", {"fields": (("codigo_material", "ncm", "grupo_material"), "nome", "descricao")}),
         (
             "Características Determinantes",
             {
@@ -264,8 +385,9 @@ class ResinaVernizAdmin(BaseMaterialAdmin):
         "requer_mistura",
         "cor",
         "classe_termica",
-        "fornecedor",
-        "prioridade",
+        "fornecedor_principal_col",
+        "preco_vigente_col",
+        "qtd_fornecedores_col",
         "ativo",
     )
     list_filter = (
@@ -277,12 +399,12 @@ class ResinaVernizAdmin(BaseMaterialAdmin):
         "modo_cura",
         "classe_termica",
         "ativo",
-        "fornecedor",
+        "precos_fornecedores__fornecedor",
     )
     readonly_fields = ("tipo_material", "requer_mistura", "data_registro", "data_atualizacao")
-    inlines = (ComponenteMisturaInline,)
+    inlines = (ComponenteMisturaInline, PrecoFornecedorMaterialInline)
     fieldsets = (
-        ("Identificação", {"fields": (("codigo_material", "ncm", "grupo_sankhya"), "nome", "descricao")}),
+        ("Identificação", {"fields": (("codigo_material", "ncm", "grupo_material"), "nome", "descricao")}),
         (
             "Classificação e Sistema de Aplicação",
             {
@@ -321,14 +443,22 @@ class MaterialSoldaAdmin(BaseMaterialAdmin):
         "requer_fluxo",
         "espessura_mm",
         "largura_mm",
-        "fornecedor",
-        "prioridade",
+        "fornecedor_principal_col",
+        "preco_vigente_col",
+        "qtd_fornecedores_col",
         "ativo",
     )
-    list_filter = ("familia_liga", "formato", "requer_fluxo", "ativo", "fornecedor")
-    search_fields = ("codigo_material", "codigo_fornecedor", "nome", "norma_aws", "descricao")
+    list_filter = ("familia_liga", "formato", "requer_fluxo", "ativo", "precos_fornecedores__fornecedor")
+    search_fields = (
+        "codigo_material",
+        "nome",
+        "norma_aws",
+        "descricao",
+        "precos_fornecedores__referencia_fornecedor",
+        "precos_fornecedores__fornecedor__nome",
+    )
     fieldsets = (
-        ("Identificação", {"fields": (("codigo_material", "ncm", "grupo_sankhya"), "nome", "descricao")}),
+        ("Identificação", {"fields": (("codigo_material", "ncm", "grupo_material"), "nome", "descricao")}),
         (
             "Composição Química e Norma",
             {
@@ -364,13 +494,21 @@ class CordaoPavioAdmin(BaseMaterialAdmin):
         "impregnado",
         "diametro_mm",
         "classe_termica",
-        "fornecedor",
-        "prioridade",
+        "fornecedor_principal_col",
+        "preco_vigente_col",
+        "qtd_fornecedores_col",
         "ativo",
     )
-    list_filter = ("tipo", "propriedade_eletrica", "impregnado", "classe_termica", "ativo", "fornecedor")
+    list_filter = (
+        "tipo",
+        "propriedade_eletrica",
+        "impregnado",
+        "classe_termica",
+        "ativo",
+        "precos_fornecedores__fornecedor",
+    )
     fieldsets = (
-        ("Identificação", {"fields": (("codigo_material", "ncm", "grupo_sankhya"), "nome", "descricao")}),
+        ("Identificação", {"fields": (("codigo_material", "ncm", "grupo_material"), "nome", "descricao")}),
         (
             "Especificações",
             {
@@ -398,13 +536,21 @@ class CalcoAdmin(BaseMaterialAdmin):
         "espessura_mm",
         "largura_mm",
         "comprimento_mm",
-        "fornecedor",
-        "prioridade",
+        "fornecedor_principal_col",
+        "preco_vigente_col",
+        "qtd_fornecedores_col",
         "ativo",
     )
-    list_filter = ("tipo_calco", "propriedade_eletrica", "compressivel", "classe_termica", "ativo", "fornecedor")
+    list_filter = (
+        "tipo_calco",
+        "propriedade_eletrica",
+        "compressivel",
+        "classe_termica",
+        "ativo",
+        "precos_fornecedores__fornecedor",
+    )
     fieldsets = (
-        ("Identificação", {"fields": (("codigo_material", "ncm", "grupo_sankhya"), "nome", "descricao")}),
+        ("Identificação", {"fields": (("codigo_material", "ncm", "grupo_material"), "nome", "descricao")}),
         (
             "Especificações do Calço",
             {
@@ -431,13 +577,14 @@ class CunhaAdmin(BaseMaterialAdmin):
         "espessura_mm",
         "largura_mm",
         "comprimento_mm",
-        "fornecedor",
-        "prioridade",
+        "fornecedor_principal_col",
+        "preco_vigente_col",
+        "qtd_fornecedores_col",
         "ativo",
     )
-    list_filter = ("tipo_cunha", "classe_termica", "ativo", "fornecedor")
+    list_filter = ("tipo_cunha", "classe_termica", "ativo", "precos_fornecedores__fornecedor")
     fieldsets = (
-        ("Identificação", {"fields": (("codigo_material", "ncm", "grupo_sankhya"), "nome", "descricao")}),
+        ("Identificação", {"fields": (("codigo_material", "ncm", "grupo_material"), "nome", "descricao")}),
         (
             "Especificações da Cunha",
             {
@@ -465,13 +612,21 @@ class SensorTemperaturaAdmin(BaseMaterialAdmin):
         "espessura_mm",
         "largura_mm",
         "comprimento_mm",
-        "fornecedor",
-        "prioridade",
+        "fornecedor_principal_col",
+        "preco_vigente_col",
+        "qtd_fornecedores_col",
         "ativo",
     )
-    list_filter = ("tipo_sensor", "configuracao", "numero_fios", "classe_termica", "ativo", "fornecedor")
+    list_filter = (
+        "tipo_sensor",
+        "configuracao",
+        "numero_fios",
+        "classe_termica",
+        "ativo",
+        "precos_fornecedores__fornecedor",
+    )
     fieldsets = (
-        ("Identificação", {"fields": (("codigo_material", "ncm", "grupo_sankhya"), "nome", "descricao")}),
+        ("Identificação", {"fields": (("codigo_material", "ncm", "grupo_material"), "nome", "descricao")}),
         (
             "Especificações do Sensor",
             {
@@ -495,14 +650,302 @@ class MaterialAuxiliarAdmin(BaseMaterialAdmin):
         "subtipo",
         "material_base",
         "especificacao_dimensional",
-        "fornecedor",
-        "prioridade",
+        "fornecedor_principal_col",
+        "preco_vigente_col",
+        "qtd_fornecedores_col",
         "ativo",
     )
-    list_filter = ("subtipo", "ativo", "fornecedor")
+    list_filter = ("subtipo", "ativo", "precos_fornecedores__fornecedor")
     fieldsets = (
-        ("Identificação", {"fields": (("codigo_material", "ncm", "grupo_sankhya"), "nome", "descricao")}),
+        ("Identificação", {"fields": (("codigo_material", "ncm", "grupo_material"), "nome", "descricao")}),
         ("Classificação", {"fields": (("subtipo", "material_base"), "especificacao_dimensional")}),
         BaseMaterialAdmin.fieldsets_comerciais,
         BaseMaterialAdmin.fieldsets_auditoria,
     )
+
+
+@admin.register(Chapa)
+class ChapaAdmin(BaseMaterialAdmin):
+    list_display = (
+        "codigo_material",
+        "nome",
+        "liga_metalica",
+        "bitola_comercial",
+        "espessura_mm",
+        "peso_especifico_kg_m2",
+        "acabamento",
+        "fornecedor_principal_col",
+        "preco_vigente_col",
+        "qtd_fornecedores_col",
+        "ativo",
+    )
+    list_filter = ("liga_metalica", "acabamento", "ativo", "precos_fornecedores__fornecedor")
+    fieldsets = (
+        ("Identificação", {"fields": (("codigo_material", "ncm", "grupo_material"), "nome", "descricao")}),
+        (
+            "Especificações da Chapa",
+            {
+                "fields": (
+                    ("liga_metalica", "bitola_comercial", "espessura_mm"),
+                    ("largura_padrao_mm", "comprimento_padrao_mm", "acabamento"),
+                    ("densidade_kg_m3", "peso_especifico_kg_m2"),
+                )
+            },
+        ),
+        BaseMaterialAdmin.fieldsets_comerciais,
+        BaseMaterialAdmin.fieldsets_auditoria,
+    )
+
+
+@admin.register(BarraChata)
+class BarraChataAdmin(BaseMaterialAdmin):
+    list_display = (
+        "codigo_material",
+        "nome",
+        "liga_metalica",
+        "bitola_comercial",
+        "espessura_mm",
+        "largura_mm",
+        "peso_linear_kg_m",
+        "fornecedor_principal_col",
+        "preco_vigente_col",
+        "qtd_fornecedores_col",
+        "ativo",
+    )
+    list_filter = ("liga_metalica", "ativo", "precos_fornecedores__fornecedor")
+    fieldsets = (
+        ("Identificação", {"fields": (("codigo_material", "ncm", "grupo_material"), "nome", "descricao")}),
+        (
+            "Especificações da Barra Chata",
+            {
+                "fields": (
+                    ("liga_metalica", "bitola_comercial"),
+                    ("espessura_mm", "largura_mm", "comprimento_barra_m"),
+                    ("densidade_kg_m3", "peso_linear_kg_m"),
+                )
+            },
+        ),
+        BaseMaterialAdmin.fieldsets_comerciais,
+        BaseMaterialAdmin.fieldsets_auditoria,
+    )
+
+
+@admin.register(Cantoneira)
+class CantoneiraAdmin(BaseMaterialAdmin):
+    list_display = (
+        "codigo_material",
+        "nome",
+        "liga_metalica",
+        "tipo_abas",
+        "bitola_comercial",
+        "aba_a_mm",
+        "aba_b_mm",
+        "espessura_mm",
+        "peso_linear_kg_m",
+        "fornecedor_principal_col",
+        "preco_vigente_col",
+        "qtd_fornecedores_col",
+        "ativo",
+    )
+    list_filter = ("liga_metalica", "tipo_abas", "ativo", "precos_fornecedores__fornecedor")
+    fieldsets = (
+        ("Identificação", {"fields": (("codigo_material", "ncm", "grupo_material"), "nome", "descricao")}),
+        (
+            "Especificações da Cantoneira",
+            {
+                "fields": (
+                    ("liga_metalica", "tipo_abas", "bitola_comercial"),
+                    ("aba_a_mm", "aba_b_mm", "espessura_mm"),
+                    ("comprimento_barra_m", "densidade_kg_m3", "peso_linear_kg_m"),
+                )
+            },
+        ),
+        BaseMaterialAdmin.fieldsets_comerciais,
+        BaseMaterialAdmin.fieldsets_auditoria,
+    )
+
+
+@admin.register(TuboPerfil)
+class TuboPerfilAdmin(BaseMaterialAdmin):
+    list_display = (
+        "codigo_material",
+        "nome",
+        "formato",
+        "liga_metalica",
+        "bitola_comercial",
+        "diametro_externo_mm",
+        "altura_mm",
+        "largura_mm",
+        "espessura_parede_mm",
+        "fornecedor_principal_col",
+        "preco_vigente_col",
+        "qtd_fornecedores_col",
+        "ativo",
+    )
+    list_filter = ("formato", "liga_metalica", "ativo", "precos_fornecedores__fornecedor")
+    fieldsets = (
+        ("Identificação", {"fields": (("codigo_material", "ncm", "grupo_material"), "nome", "descricao")}),
+        (
+            "Especificações do Tubo / Perfil",
+            {
+                "fields": (
+                    ("formato", "liga_metalica", "bitola_comercial"),
+                    ("diametro_externo_mm", "altura_mm", "largura_mm", "espessura_parede_mm"),
+                    ("comprimento_barra_m", "densidade_kg_m3", "peso_linear_kg_m"),
+                )
+            },
+        ),
+        BaseMaterialAdmin.fieldsets_comerciais,
+        BaseMaterialAdmin.fieldsets_auditoria,
+    )
+
+
+@admin.register(Fixador)
+class FixadorAdmin(BaseMaterialAdmin):
+    list_display = (
+        "codigo_material",
+        "nome",
+        "tipo_fixador",
+        "norma",
+        "rosca_bitola",
+        "comprimento_mm",
+        "classe_resistencia",
+        "liga_metalica",
+        "fornecedor_principal_col",
+        "preco_vigente_col",
+        "qtd_fornecedores_col",
+        "ativo",
+    )
+    list_filter = ("tipo_fixador", "liga_metalica", "ativo", "precos_fornecedores__fornecedor")
+    fieldsets = (
+        ("Identificação", {"fields": (("codigo_material", "ncm", "grupo_material"), "nome", "descricao")}),
+        (
+            "Especificações do Fixador",
+            {
+                "fields": (
+                    ("tipo_fixador", "norma", "rosca_bitola"),
+                    ("comprimento_mm", "classe_resistencia"),
+                    ("liga_metalica", "acabamento"),
+                )
+            },
+        ),
+        BaseMaterialAdmin.fieldsets_comerciais,
+        BaseMaterialAdmin.fieldsets_auditoria,
+    )
+
+
+@admin.register(TransmissaoMovimentacao)
+class TransmissaoMovimentacaoAdmin(BaseMaterialAdmin):
+    list_display = (
+        "codigo_material",
+        "nome",
+        "subtipo",
+        "codigo_referencia",
+        "fabricante_marca",
+        "dimensoes_especificacao",
+        "fornecedor_principal_col",
+        "preco_vigente_col",
+        "qtd_fornecedores_col",
+        "ativo",
+    )
+    list_filter = ("subtipo", "liga_metalica", "ativo", "precos_fornecedores__fornecedor")
+    fieldsets = (
+        ("Identificação", {"fields": (("codigo_material", "ncm", "grupo_material"), "nome", "descricao")}),
+        (
+            "Especificações de Transmissão / Movimentação",
+            {
+                "fields": (
+                    ("subtipo", "codigo_referencia", "fabricante_marca"),
+                    ("dimensoes_especificacao", "liga_metalica"),
+                )
+            },
+        ),
+        BaseMaterialAdmin.fieldsets_comerciais,
+        BaseMaterialAdmin.fieldsets_auditoria,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Tabelas de Configuração Técnica
+# ---------------------------------------------------------------------------
+
+@admin.register(NormaTecnica)
+class NormaTecnicaAdmin(admin.ModelAdmin):
+    list_display = (
+        "codigo",
+        "orgao",
+        "categoria_lm",
+        "tipo_fixador_padrao",
+        "prefixo_codigo",
+        "sufixo_codigo",
+        "descricao",
+        "ativo",
+    )
+    list_filter = ("orgao", "categoria_lm", "ativo")
+    list_editable = ("categoria_lm", "prefixo_codigo", "ativo")
+    search_fields = ("codigo", "descricao", "palavras_chave", "tipo_fixador_padrao")
+    ordering = ("orgao", "codigo")
+
+
+@admin.register(LigaMetalicaConfig)
+class LigaMetalicaConfigAdmin(admin.ModelAdmin):
+    list_display = (
+        "codigo",
+        "nome",
+        "sigla_codigo",
+        "densidade_kg_m3",
+        "aliases",
+        "ordem",
+        "ativo",
+    )
+    list_filter = ("ativo",)
+    list_editable = ("sigla_codigo", "densidade_kg_m3", "ordem", "ativo")
+    search_fields = ("codigo", "nome", "sigla_codigo", "aliases")
+    ordering = ("ordem", "nome")
+
+
+@admin.register(BitolaComercial)
+class BitolaComercialAdmin(admin.ModelAdmin):
+    list_display = (
+        "rotulo",
+        "tipo_material",
+        "formato",
+        "tipo_abas",
+        "espessura_mm",
+        "largura_mm",
+        "aba_b_mm",
+        "altura_mm",
+        "diametro_externo_mm",
+        "ativo",
+    )
+    list_filter = ("tipo_material", "formato", "tipo_abas", "ativo")
+    list_editable = ("ativo",)
+    search_fields = ("rotulo", "formato")
+    ordering = ("tipo_material", "formato", "tipo_abas", "largura_mm", "espessura_mm", "rotulo")
+
+
+@admin.register(RegraCodificacaoMaterial)
+class RegraCodificacaoMaterialAdmin(admin.ModelAdmin):
+    list_display = (
+        "prefixo",
+        "tipo_material",
+        "subtipo",
+        "categoria_lm",
+        "sufixo",
+        "prioridade",
+        "palavras_chave",
+        "ativo",
+    )
+    list_filter = ("tipo_material", "categoria_lm", "ativo")
+    list_editable = ("prioridade", "ativo")
+    search_fields = ("prefixo", "subtipo", "palavras_chave", "descricao")
+    ordering = ("prioridade", "tipo_material", "prefixo")
+
+
+@admin.register(OpcaoTecnicaMaterial)
+class OpcaoTecnicaMaterialAdmin(admin.ModelAdmin):
+    list_display = ("nome", "grupo", "codigo", "ordem", "ativo")
+    list_filter = ("grupo", "ativo")
+    list_editable = ("ordem", "ativo")
+    search_fields = ("codigo", "nome")
+    ordering = ("grupo", "ordem", "nome")

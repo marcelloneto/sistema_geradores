@@ -44,4 +44,15 @@ urlpatterns = [
 
     path('documento/<int:pk>/visualizar-pdf/', views.visualizar_pdf, name='visualizar_pdf'),
     path('documento/<int:pk>/baixar/<str:tipo>/', views.baixar_arquivo, name='baixar_arquivo'),
+    path('documento/<int:pk>/abrir-cad/<str:tipo>/', views.abrir_arquivo_cad, name='abrir_arquivo_cad'),
+    path('documento/<int:pk>/atalho-cad/<str:tipo>/', views.baixar_atalho_cad, name='baixar_atalho_cad'),
+    path('documento/<int:pk>/selecionar-cad/<str:tipo>/', views.selecionar_arquivo_cad, name='selecionar_arquivo_cad'),
+    path('explorar-pasta-cad/', views.explorar_pasta_cad, name='explorar_pasta_cad'),
+    path('baixar-instalador-solidworks/', views.baixar_instalador_solidworks, name='baixar_instalador_solidworks'),
+    path('documento/<int:pk>/adicional/<int:adicional_id>/baixar/', views.baixar_arquivo_adicional, name='baixar_arquivo_adicional'),
+    path('documento/<int:pk>/adicional/<int:adicional_id>/remover/', views.remover_arquivo_adicional, name='remover_arquivo_adicional'),
+    path('documento/<int:pk>/extrair-lm-pdf/', views.extrair_lista_material_pdf_view, name='extrair_lm_pdf'),
+    path('documento/<int:pk>/salvar-lm-pdf/', views.salvar_lista_material_pdf_view, name='salvar_lm_pdf'),
+    path('buscar-materiais-catalogo/', views.buscar_materiais_catalogo_view, name='buscar_materiais_catalogo'),
+    path('criar-material-rapido/', views.criar_material_rapido_view, name='criar_material_rapido'),
 ]
