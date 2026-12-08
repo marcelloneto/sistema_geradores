@@ -13,11 +13,21 @@ export interface OpcaoMaterial {
   nome: string
 }
 
+export interface SelecaoLegadaCalculo {
+  id: number
+  codigo: string
+  nome: string
+  finalidades: string[]
+  mensagem: string
+}
+
 export interface SimulacaoState {
   condutor_fundo_id: number | null
   condutor_topo_id: number | null
   iso_condutores_id: number | null
+  iso_panqueca_id: number | null
   iso_principal_id: number | null
+  selecoes_legadas?: Record<string, SelecaoLegadaCalculo>
   fita_semicondutiva_nome: string
   fita_fibra_vidro_nome: string
   iso_principal_nome: string
@@ -66,7 +76,8 @@ export interface CalculosPayload {
   simulacao: SimulacaoState
   opcoes: {
     condutores: OpcaoMaterial[]
-    isolacoes: OpcaoMaterial[]
+    isolacoes_principal: OpcaoMaterial[]
+    isolacoes_secundaria: OpcaoMaterial[]
   }
   urls: {
     portal_home: string

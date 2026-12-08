@@ -106,7 +106,9 @@ def _montar_payload_calculos(request, secao: str) -> dict:
             "condutor_fundo_id": _ov_id("condutor_fundo"),
             "condutor_topo_id": _ov_id("condutor_topo"),
             "iso_condutores_id": _ov_id("iso_condutores"),
+            "iso_panqueca_id": _ov_id("iso_panqueca"),
             "iso_principal_id": _ov_id("iso_principal"),
+            "selecoes_legadas": ctx.get("selecoes_legadas", {}),
             "fita_semicondutiva_nome": (
                 overrides["fita_semicondutiva"].nome
                 if overrides.get("fita_semicondutiva")
@@ -134,7 +136,8 @@ def _montar_payload_calculos(request, secao: str) -> dict:
         },
         "opcoes": {
             "condutores": _opcoes(ctx["opcoes_condutor"]),
-            "isolacoes": _opcoes(ctx["opcoes_isolacao"]),
+            "isolacoes_principal": _opcoes(ctx["opcoes_isolacao_principal"]),
+            "isolacoes_secundaria": _opcoes(ctx["opcoes_isolacao_secundaria"]),
         },
         "urls": {
             "portal_home": reverse("portal:home"),
@@ -192,7 +195,15 @@ def api_compilar_calculos(request):
                 request.session["simulacao_calculos"] = {"os_numero": os_num}
                 request.session.modified = True
             else:
-                # Injeta os campos de simulação na sessão exatamente como o CalculosMaquinaService espera
+                # Valida IDs de isolação contra a finalidade da máquina antes de salvar na sessão
+                service_val = CalculosMaquinaService(request, secao)
+                erros = service_val.validar_dados_simulacao(body)
+                if erros:
+                    return JsonResponse(
+                        {"erro": " ".join(erros.values()), "erros_campos": erros},
+                        status=400,
+                    )
+
                 sim = request.session.setdefault("simulacao_calculos", {})
                 if os_num is not None and sim.get("os_numero") != os_num:
                     sim = {"os_numero": os_num}
@@ -202,6 +213,7 @@ def api_compilar_calculos(request):
                     "condutor_fundo_id",
                     "condutor_topo_id",
                     "iso_condutores_id",
+                    "iso_panqueca_id",
                     "iso_principal_id",
                     "folga_ranhura_mm",
                     "coeficiente_seguranca",

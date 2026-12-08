@@ -1,0 +1,39 @@
+<!-- Modal Pop-up para Seleção em Lote da Finalidade dos Adendos (>10 ou acionamento manual) -->
+<div class="modal fade" id="modalFinalidadeAdendosLote" tabindex="-1" aria-labelledby="modalFinalidadeLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+            <div class="modal-header bg-primary text-white border-0">
+                <div>
+                    <h5 class="modal-title fw-bold mb-0" id="modalFinalidadeLabel">Finalidade dos Arquivos Adicionais</h5>
+                    <div class="small text-white-50" id="modalFinalidadeSubtitulo">Preencha todos os adendos de uma só vez.</div>
+                </div>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Fechar"></button>
+            </div>
+            <div class="modal-body p-4">
+                <p class="small text-muted mb-3" id="modalFinalidadeTexto">
+                    Foram detectados vários arquivos adicionais (adendos). Selecione abaixo o tipo/finalidade para preencher todos de uma vez:
+                </p>
+                <div class="mb-3">
+                    <label for="modalFinalidadeSelect" class="form-label fw-semibold small">Finalidade *</label>
+                    <select class="form-select" id="modalFinalidadeSelect">
+                        <option value="">Selecione a finalidade...</option>
+                    </select>
+                </div>
+                <div class="mb-3">
+                    <label for="modalFinalidadeDesc" class="form-label fw-semibold small">Observação padrão (opcional)</label>
+                    <input type="text" class="form-control" id="modalFinalidadeDesc" placeholder="Ex.: Envio para corte a laser">
+                </div>
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="modalFinalidadeSomenteVazios" checked>
+                    <label class="form-check-label small" for="modalFinalidadeSomenteVazios">
+                        Aplicar apenas aos adendos ainda sem finalidade definida
+                    </label>
+                </div>
+            </div>
+            <div class="modal-footer bg-light border-top">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Preencher individualmente</button>
+                <button type="button" class="btn btn-primary fw-bold px-4" onclick="confirmarFinalidadeAdendosLote()">Aplicar a Todos</button>
+            </div>
+        </div>
+    </div>
+</div>

@@ -14,6 +14,15 @@ export interface ProntuarioField {
   options: FieldOption[] | null
   divergente?: boolean
   divergencia_msg?: string
+  selecao_legada?: {
+    id: number
+    value: string
+    label: string
+    codigo: string
+    nome: string
+    finalidades: string[]
+    mensagem: string
+  } | null
 }
 
 export interface BarraPair {

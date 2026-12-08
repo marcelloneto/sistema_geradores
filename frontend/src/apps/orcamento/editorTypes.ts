@@ -23,6 +23,13 @@ export interface OrcamentoEditorPayload {
   itens_manuais: Record<string, ItemManualConfig>;
 }
 
+export interface SelecaoLegadaMaterial {
+  id: number;
+  codigo: string;
+  nome: string;
+  finalidades: string[];
+}
+
 export interface SalvarOrcamentoResponse {
   ok?: boolean;
   id?: number;
@@ -30,6 +37,7 @@ export interface SalvarOrcamentoResponse {
   redirect_url?: string;
   editar_url?: string;
   erro?: string;
+  erros_campos?: Record<string, string>;
 }
 
 export interface SetorCatalogo {
@@ -131,6 +139,7 @@ export interface OrcamentoFormState {
     feixe_altura_mm: string;
   };
   materiais: Record<string, string>;
+  selecoes_legadas?: Record<string, SelecaoLegadaMaterial>;
   parametros: {
     sobreposicao_iso_principal: string;
     sobreposicao_semicondutiva: string;
@@ -158,6 +167,7 @@ export interface OrcamentoEditorInitialData {
   materiais: Record<string, OpcaoMaterial[]>;
   urls: {
     lista: string;
+    materiais: string;
     simular: string;
     salvar: string;
     img_roebel: string;

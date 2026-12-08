@@ -22,6 +22,12 @@ from materiais.models import (
     SensorTemperatura,
     Termorretratil,
 )
+from materiais.services.finalidades_service import (
+    MAPA_FINALIDADES_CAMPO_TECNICO,
+    descrever_incompatibilidade,
+    material_compativel_com_campo,
+    obter_finalidades_efetivas,
+)
 from .custos import calcular_valores_orcamento, fmt_moeda_br, fmt_num_br
 from .escopo import (
     ITENS_POR_ID,
@@ -30,6 +36,97 @@ from .escopo import (
     serializar_catalogo_escopo,
 )
 from .models import DadosGeometricosRoebel, MateriaisOrcamentoRoebel, Orcamento
+
+
+class ValidacaoMateriaisError(ValueError):
+    """Erro de validação de finalidade de materiais com mapa por campo."""
+
+    def __init__(self, erros_campos: dict[str, str]):
+        self.erros_campos = erros_campos
+        super().__init__(" ".join(erros_campos.values()))
+
+
+def _validar_finalidades_materiais(mats: dict) -> None:
+    """
+    Valida no backend que cada material técnico (Isolacao ou Fita) selecionado
+    possui finalidade compatível com o campo correspondente (via serviço compartilhado).
+    Campos sem material escolhido não geram erro.
+    """
+    if not isinstance(mats, dict):
+        return
+
+    ids_isolacao: dict[str, int] = {}
+    ids_fita: dict[str, int] = {}
+    for campo, spec in MAPA_FINALIDADES_CAMPO_TECNICO.items():
+        mat_id = _to_int(mats.get(campo))
+        if not mat_id:
+            continue
+        if spec["modelo"] == "Isolacao":
+            ids_isolacao[campo] = mat_id
+        elif spec["modelo"] == "Fita":
+            ids_fita[campo] = mat_id
+
+    if not ids_isolacao and not ids_fita:
+        return
+
+    isolacoes_por_id = (
+        {iso.id: iso for iso in Isolacao.objects.filter(pk__in=set(ids_isolacao.values()))}
+        if ids_isolacao
+        else {}
+    )
+    fitas_por_id = (
+        {fita.id: fita for fita in Fita.objects.filter(pk__in=set(ids_fita.values()))}
+        if ids_fita
+        else {}
+    )
+
+    erros_campos: dict[str, str] = {}
+    for campo, mat_id in ids_isolacao.items():
+        rotulo = MAPA_FINALIDADES_CAMPO_TECNICO[campo]["rotulo"]
+        iso = isolacoes_por_id.get(mat_id)
+        if iso is None:
+            erros_campos[campo] = (
+                f"{rotulo}: o material selecionado (ID {mat_id}) não é uma isolação válida e precisa ser substituído."
+            )
+        elif not material_compativel_com_campo(iso, campo):
+            erros_campos[campo] = descrever_incompatibilidade(iso, campo)
+
+    for campo, mat_id in ids_fita.items():
+        rotulo = MAPA_FINALIDADES_CAMPO_TECNICO[campo]["rotulo"]
+        fita = fitas_por_id.get(mat_id)
+        if fita is None:
+            erros_campos[campo] = (
+                f"{rotulo}: o material selecionado (ID {mat_id}) não é uma fita válida e precisa ser substituído."
+            )
+        elif not material_compativel_com_campo(fita, campo):
+            erros_campos[campo] = descrever_incompatibilidade(fita, campo)
+
+    if erros_campos:
+        raise ValidacaoMateriaisError(erros_campos)
+
+
+def _extrair_selecoes_legadas(mat: MateriaisOrcamentoRoebel | None) -> dict[str, dict]:
+    """
+    No modo de edição, retorna metadados mínimos (id, código, nome, finalidades)
+    somente para campos técnicos de Isolacao/Fita já salvos cuja finalidade atual
+    seja incompatível ou não reconhecida, sem carregar listas completas no bootstrap.
+    """
+    if mat is None:
+        return {}
+
+    selecoes: dict[str, dict] = {}
+    for campo in MAPA_FINALIDADES_CAMPO_TECNICO:
+        obj = getattr(mat, campo, None)
+        if obj is None:
+            continue
+        if not material_compativel_com_campo(obj, campo):
+            selecoes[campo] = {
+                "id": obj.id,
+                "codigo": obj.codigo_material or "",
+                "nome": obj.nome,
+                "finalidades": sorted(obter_finalidades_efetivas(obj)),
+            }
+    return selecoes
 
 
 def _to_dec(val, default=None) -> Decimal | None:
@@ -80,10 +177,12 @@ def _serializar_opcao_material(obj) -> dict:
     }
 
 
-def serializar_materiais_agrupados() -> dict[str, list[dict]]:
+def serializar_materiais_agrupados(
+    listas: set[str] | list[str] | None = None,
+) -> dict[str, list[dict]]:
     from .views import get_materiais_agrupados
 
-    agrupados = get_materiais_agrupados()
+    agrupados = get_materiais_agrupados(listas=listas)
     return {
         chave: [_serializar_opcao_material(item) for item in qs]
         for chave, qs in agrupados.items()
@@ -131,6 +230,7 @@ def serializar_orcamento_para_editor(orcamento: Orcamento | None = None) -> dict
                 "feixe_largura_mm": "", "feixe_altura_mm": "",
             },
             "materiais": {},
+            "selecoes_legadas": {},
             "parametros": {
                 "sobreposicao_iso_principal": "50.00",
                 "sobreposicao_semicondutiva": "50.00",
@@ -210,6 +310,7 @@ def serializar_orcamento_para_editor(orcamento: Orcamento | None = None) -> dict
             "feixe_altura_mm": _dec_str(getattr(roebel, "feixe_altura_mm", None)),
         },
         "materiais": materiais_dict,
+        "selecoes_legadas": _extrair_selecoes_legadas(mat),
         "parametros": {
             "sobreposicao_iso_principal": _dec_str(getattr(mat, "sobreposicao_iso_principal", Decimal("50.00"))),
             "sobreposicao_semicondutiva": _dec_str(getattr(mat, "sobreposicao_semicondutiva", Decimal("50.00"))),
@@ -232,9 +333,10 @@ def construir_bootstrap_editor(orcamento: Orcamento | None = None) -> dict:
         "tipos_bobina": [{"value": v, "label": l} for v, l in Orcamento.TipoBobina.choices],
         "tipos_bobinado": [{"value": v, "label": l} for v, l in Orcamento.TipoBobinado.choices],
         "status_choices": [{"value": v, "label": l} for v, l in Orcamento.Status.choices],
-        "materiais": serializar_materiais_agrupados(),
+        "materiais": {},
         "urls": {
             "lista": reverse("orcamento:lista"),
+            "materiais": reverse("orcamento:api_materiais"),
             "simular": reverse("orcamento:api_simular"),
             "salvar": reverse("orcamento:api_salvar", args=[orcamento.id]) if orcamento else reverse("orcamento:api_criar"),
             "img_roebel": "/static/orcamento/img/barra_roebel_ondulada.png",
@@ -323,6 +425,8 @@ def salvar_orcamento_payload(payload: dict, orcamento: Orcamento | None = None) 
     geom = payload.get("geometria") or {}
     mats = payload.get("materiais") or {}
     params = payload.get("parametros") or {}
+
+    _validar_finalidades_materiais(mats)
     escopo_setores = [s for s in (payload.get("escopo_setores") or []) if any(x["id"] == s for x in SETORES_CATALOGO)]
     escopo_itens = [i for i in (payload.get("escopo_itens") or []) if i in ITENS_POR_ID]
 
@@ -333,6 +437,8 @@ def salvar_orcamento_payload(payload: dict, orcamento: Orcamento | None = None) 
     tipo_bobina = dg.get("tipo_bobina") or Orcamento.TipoBobina.BARRA_ROEBEL
     if tipo_bobina not in (Orcamento.TipoBobina.BARRA_ROEBEL, Orcamento.TipoBobina.MULTIESPIRAS):
         raise ValueError("Tipo de bobina inválido.")
+
+    _validar_finalidades_materiais(mats)
 
     tipo_planta = dg.get("tipo_planta") or Orcamento.TipoPlanta.USINA
     tipo_bobinado = dg.get("tipo_bobinado") or ""
@@ -607,6 +713,8 @@ def simular_orcamento_payload(payload: dict) -> dict:
     geom = payload.get("geometria") or {}
     mats = payload.get("materiais") or {}
     params = payload.get("parametros") or {}
+
+    _validar_finalidades_materiais(mats)
     escopo_setores = [s for s in (payload.get("escopo_setores") or []) if any(x["id"] == s for x in SETORES_CATALOGO)]
     escopo_itens = [i for i in (payload.get("escopo_itens") or []) if i in ITENS_POR_ID]
 

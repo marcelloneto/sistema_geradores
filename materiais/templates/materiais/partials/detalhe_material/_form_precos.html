@@ -1,0 +1,174 @@
+<!-- Preços por Fornecedor (Cotações) -->
+{% if preco_formset %}
+    <div class="mb-4 p-3 bg-light border rounded-3" id="bloco-precos-fornecedores">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+            <div>
+                <div class="text-uppercase text-muted fw-bold small" style="letter-spacing: 0.04em;">
+                    Preços por Fornecedor / Cotações
+                </div>
+                <div class="text-muted" style="font-size: 0.76rem;">
+                    Cadastre um ou mais fornecedores e cotações para este material técnico.
+                </div>
+            </div>
+            <button type="button"
+                    class="btn btn-outline-primary btn-sm"
+                    id="btn-add-preco-fornecedor">
+                + Adicionar Fornecedor / Cotação
+            </button>
+        </div>
+
+        {{ preco_formset.management_form }}
+        {% if preco_formset.non_form_errors %}
+            <div class="alert alert-danger py-2 px-3 small mb-2">
+                {{ preco_formset.non_form_errors }}
+            </div>
+        {% endif %}
+
+        <div id="lista-precos-fornecedores" class="d-flex flex-column gap-2" data-formset-prefix="precos">
+            {% for pform in preco_formset %}
+                <div class="preco-fornecedor-item border rounded-3 bg-white p-2.5{% if pform.DELETE.value %} d-none{% endif %}" style="padding: 0.7rem;">
+                    {% for hidden in pform.hidden_fields %}{{ hidden }}{% endfor %}
+                    <div class="d-none">{{ pform.DELETE }}</div>
+
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 pb-2 mb-2 border-bottom">
+                        <span class="badge bg-secondary-subtle text-secondary-emphasis js-preco-indice">
+                            Cotação #{{ forloop.counter }}
+                        </span>
+                        <div class="d-flex align-items-center gap-3">
+                            <div class="form-check form-check-inline mb-0">
+                                {{ pform.preferencial }}
+                                <label class="form-check-label small fw-medium" for="{{ pform.preferencial.id_for_label }}">
+                                    Preferencial
+                                </label>
+                            </div>
+                            <div class="form-check form-check-inline mb-0">
+                                {{ pform.ativo }}
+                                <label class="form-check-label small fw-medium" for="{{ pform.ativo.id_for_label }}">
+                                    Ativo
+                                </label>
+                            </div>
+                            <button type="button"
+                                    class="btn btn-outline-danger btn-sm py-0 px-2"
+                                    style="font-size: 0.75rem;"
+                                    data-remover-preco-row="1"
+                                    title="Remover esta cotação">
+                                Remover
+                            </button>
+                        </div>
+                    </div>
+
+                    {% if pform.non_field_errors %}
+                        <div class="text-danger small mb-2">{{ pform.non_field_errors|striptags }}</div>
+                    {% endif %}
+
+                    <div class="row g-2">
+                        <div class="col-7">
+                            <label class="form-label small fw-medium mb-1" for="{{ pform.fornecedor.id_for_label }}">Fornecedor</label>
+                            {{ pform.fornecedor }}
+                            {% if pform.fornecedor.errors %}<div class="text-danger small mt-1">{{ pform.fornecedor.errors|striptags }}</div>{% endif %}
+                        </div>
+                        <div class="col-5">
+                            <label class="form-label small fw-medium mb-1" for="{{ pform.referencia_fornecedor.id_for_label }}">Ref. Fornecedor</label>
+                            {{ pform.referencia_fornecedor }}
+                            {% if pform.referencia_fornecedor.errors %}<div class="text-danger small mt-1">{{ pform.referencia_fornecedor.errors|striptags }}</div>{% endif %}
+                        </div>
+                        <div class="col-4">
+                            <label class="form-label small fw-medium mb-1" for="{{ pform.preco_unitario.id_for_label }}">Preço Unitário</label>
+                            {{ pform.preco_unitario }}
+                            {% if pform.preco_unitario.errors %}<div class="text-danger small mt-1">{{ pform.preco_unitario.errors|striptags }}</div>{% endif %}
+                        </div>
+                        <div class="col-4">
+                            <label class="form-label small fw-medium mb-1" for="{{ pform.unidade_preco.id_for_label }}">Unidade</label>
+                            {{ pform.unidade_preco }}
+                            {% if pform.unidade_preco.errors %}<div class="text-danger small mt-1">{{ pform.unidade_preco.errors|striptags }}</div>{% endif %}
+                        </div>
+                        <div class="col-4">
+                            <label class="form-label small fw-medium mb-1" for="{{ pform.data_cotacao.id_for_label }}">Data Cotação</label>
+                            {{ pform.data_cotacao }}
+                            {% if pform.data_cotacao.errors %}<div class="text-danger small mt-1">{{ pform.data_cotacao.errors|striptags }}</div>{% endif %}
+                        </div>
+                        <div class="col-3">
+                            <label class="form-label small fw-medium mb-1" for="{{ pform.prioridade.id_for_label }}">Prioridade</label>
+                            {{ pform.prioridade }}
+                            {% if pform.prioridade.errors %}<div class="text-danger small mt-1">{{ pform.prioridade.errors|striptags }}</div>{% endif %}
+                        </div>
+                        <div class="col-9">
+                            <label class="form-label small fw-medium mb-1" for="{{ pform.observacao.id_for_label }}">Observação</label>
+                            {{ pform.observacao }}
+                            {% if pform.observacao.errors %}<div class="text-danger small mt-1">{{ pform.observacao.errors|striptags }}</div>{% endif %}
+                        </div>
+                    </div>
+                </div>
+            {% endfor %}
+        </div>
+
+        <div id="precos-vazio-aviso" class="text-muted small py-2 d-none">
+            Nenhuma cotação vinculada. Clique em <strong>+ Adicionar Fornecedor / Cotação</strong> para incluir.
+        </div>
+
+        <template id="tpl-preco-fornecedor-empty">
+            <div class="preco-fornecedor-item border rounded-3 bg-white p-2.5" style="padding: 0.7rem;">
+                {% for hidden in preco_formset.empty_form.hidden_fields %}{{ hidden }}{% endfor %}
+                <div class="d-none">{{ preco_formset.empty_form.DELETE }}</div>
+
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 pb-2 mb-2 border-bottom">
+                    <span class="badge bg-secondary-subtle text-secondary-emphasis js-preco-indice">
+                        Nova Cotação
+                    </span>
+                    <div class="d-flex align-items-center gap-3">
+                        <div class="form-check form-check-inline mb-0">
+                            {{ preco_formset.empty_form.preferencial }}
+                            <label class="form-check-label small fw-medium" for="{{ preco_formset.empty_form.preferencial.id_for_label }}">
+                                Preferencial
+                            </label>
+                        </div>
+                        <div class="form-check form-check-inline mb-0">
+                            {{ preco_formset.empty_form.ativo }}
+                            <label class="form-check-label small fw-medium" for="{{ preco_formset.empty_form.ativo.id_for_label }}">
+                                Ativo
+                            </label>
+                        </div>
+                        <button type="button"
+                                class="btn btn-outline-danger btn-sm py-0 px-2"
+                                style="font-size: 0.75rem;"
+                                data-remover-preco-row="1"
+                                title="Remover esta cotação">
+                            Remover
+                        </button>
+                    </div>
+                </div>
+
+                <div class="row g-2">
+                    <div class="col-7">
+                        <label class="form-label small fw-medium mb-1" for="{{ preco_formset.empty_form.fornecedor.id_for_label }}">Fornecedor</label>
+                        {{ preco_formset.empty_form.fornecedor }}
+                    </div>
+                    <div class="col-5">
+                        <label class="form-label small fw-medium mb-1" for="{{ preco_formset.empty_form.referencia_fornecedor.id_for_label }}">Ref. Fornecedor</label>
+                        {{ preco_formset.empty_form.referencia_fornecedor }}
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small fw-medium mb-1" for="{{ preco_formset.empty_form.preco_unitario.id_for_label }}">Preço Unitário</label>
+                        {{ preco_formset.empty_form.preco_unitario }}
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small fw-medium mb-1" for="{{ preco_formset.empty_form.unidade_preco.id_for_label }}">Unidade</label>
+                        {{ preco_formset.empty_form.unidade_preco }}
+                    </div>
+                    <div class="col-4">
+                        <label class="form-label small fw-medium mb-1" for="{{ preco_formset.empty_form.data_cotacao.id_for_label }}">Data Cotação</label>
+                        {{ preco_formset.empty_form.data_cotacao }}
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label small fw-medium mb-1" for="{{ preco_formset.empty_form.prioridade.id_for_label }}">Prioridade</label>
+                        {{ preco_formset.empty_form.prioridade }}
+                    </div>
+                    <div class="col-9">
+                        <label class="form-label small fw-medium mb-1" for="{{ preco_formset.empty_form.observacao.id_for_label }}">Observação</label>
+                        {{ preco_formset.empty_form.observacao }}
+                    </div>
+                </div>
+            </div>
+        </template>
+    </div>
+{% endif %}

@@ -92,3 +92,5 @@ export function EtapaItens({
     </div>
   );
 }
+
+export default EtapaItens;

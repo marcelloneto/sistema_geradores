@@ -1,98 +1,24 @@
 import React, { useEffect, useState } from 'react'
-import { AlertTriangle, CheckCircle2, Layers, Loader2, Plus, Trash2, X } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Loader2, X } from 'lucide-react'
 import type { ConjuntoNode } from '../types'
+import { FormConjunto } from './arvore/FormConjunto'
+import { FormDocumento } from './arvore/FormDocumento'
+import { FormItem } from './arvore/FormItem'
+import { FormSubconjunto } from './arvore/FormSubconjunto'
+import type {
+  ArvoreModalOpcoes,
+  ArvoreModalSpec,
+  CascataDocRow,
+  CascataFilhoRow,
+} from './arvore/types'
 
-export type ArvoreModalSpec =
-  | {
-      kind: 'conjunto'
-      mode: 'create' | 'edit'
-      url: string
-      title: string
-      osId: number
-      ehModelo2: boolean
-      numeroDoc: string
-      nomeOs: string
-      modeloDisplay: string
-      initial?: { acronimo_vv: string; titulo_1: string; criado_por: string }
-    }
-  | {
-      kind: 'subconjunto'
-      mode: 'create' | 'edit'
-      url: string
-      title: string
-      conjuntoId: number
-      initial?: { acronimo_uu: string; titulo_2: string; criado_por: string }
-    }
-  | {
-      kind: 'item'
-      mode: 'create' | 'edit'
-      url: string
-      title: string
-      ehModelo2: boolean
-      subconjuntoId?: number
-      conjuntoId?: number
-      initial?: { subconjunto: number; acronimo_tt: string; titulo_3: string; criado_por: string }
-    }
-  | {
-      kind: 'documento'
-      mode: 'create' | 'edit'
-      url: string
-      title: string
-      itemId: number
-      ehModelo2: boolean
-      codigoAtual?: string
-      initial?: {
-        tipo_documento: string
-        disciplina: string
-        responsavel: string
-        data_emissao_inicial: string
-        data_emissao_final: string
-        esconder_titulo_2: boolean
-        esconder_titulo_3: boolean
-        titulo_2_custom: string
-        titulo_3_custom: string
-        criado_por: string
-      }
-    }
-
-interface CascataDocMeta {
-  disciplina: string
-  responsavel: string
-}
-
-interface CascataFilhoRow {
-  uid: number
-  codigo: string
-  nome: string
-  item_codigo: string
-  item_nome: string
-  tipos_doc: string[]
-  docs_config: Record<string, CascataDocMeta>
-}
-
-interface CascataDocRow {
-  uid: number
-  tipo_documento: string
-  disciplina: string
-  responsavel: string
-  status: string
-  revisao: string
-  data_emissao_inicial: string
-  data_emissao_final: string
-}
+export type { ArvoreModalSpec }
 
 interface Props {
   spec: ArvoreModalSpec | null
   csrfToken: string
   usuarioAtual: string
-  opcoes: {
-    status: string[]
-    tipos_documento: { codigo: string; nome: string }[]
-    disciplinas: { value: string; label: string }[]
-    revisoes: string[]
-    responsaveis: string[]
-    componentes_sugeridos: string[]
-  }
+  opcoes: ArvoreModalOpcoes
   onFechar: () => void
   onSucesso: (conjuntos: ConjuntoNode[], mensagem: string, abrirNoChave?: string) => void
 }
@@ -111,16 +37,13 @@ export const ArvoreEntityModal: React.FC<Props> = ({
   const [salvando, setSalvando] = useState(false)
   const [erros, setErros] = useState<string[]>([])
 
-  // Campos comuns
   const [codigo, setCodigo] = useState('')
   const [titulo, setTitulo] = useState('')
   const [criadoPor, setCriadoPor] = useState(usuarioAtual)
 
-  // Item: subconjunto/componente
   const [subconjuntoId, setSubconjuntoId] = useState<string>('')
   const [subconjuntoOpcoes, setSubconjuntoOpcoes] = useState<Array<{ id: number; label: string }>>([])
 
-  // Documento / Info
   const [tipoDocumento, setTipoDocumento] = useState('')
   const [disciplina, setDisciplina] = useState('MEC')
   const [responsavel, setResponsavel] = useState('')
@@ -131,7 +54,6 @@ export const ArvoreEntityModal: React.FC<Props> = ({
   const [t2Custom, setT2Custom] = useState('')
   const [t3Custom, setT3Custom] = useState('')
 
-  // Cascata
   const [cascataFilhos, setCascataFilhos] = useState<CascataFilhoRow[]>([])
   const [cascataDocs, setCascataDocs] = useState<CascataDocRow[]>([])
 
@@ -372,7 +294,6 @@ export const ArvoreEntityModal: React.FC<Props> = ({
         className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
         <div className="flex items-center justify-between gap-3 bg-gradient-to-r from-slate-900 to-slate-800 px-5 py-4 text-white">
           <div className="min-w-0">
             <h2 className="truncate text-base font-bold">{spec.title}</h2>
@@ -390,7 +311,6 @@ export const ArvoreEntityModal: React.FC<Props> = ({
           </button>
         </div>
 
-        {/* Body */}
         <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
           <div className="flex-1 space-y-4 overflow-y-auto p-5">
             {carregando ? (
@@ -411,688 +331,83 @@ export const ArvoreEntityModal: React.FC<Props> = ({
                   </div>
                 )}
 
-                {/* CONJUNTO / COMPONENTE */}
                 {spec.kind === 'conjunto' && (
-                  <>
-                    <div className="rounded-xl border border-blue-200 bg-blue-50/70 px-3.5 py-2.5 text-xs text-slate-700">
-                      <div>
-                        <strong>Código gerado:</strong>{' '}
-                        <code className="rounded border border-blue-200 bg-white px-1.5 py-0.5 font-mono text-blue-700">
-                          {spec.ehModelo2
-                            ? `XX.${spec.numeroDoc}.${codigo || '001'}.TTT`
-                            : `XX.${spec.numeroDoc}.${codigo || '01'}.UU.TT`}
-                        </code>
-                      </div>
-                      <div className="mt-1 text-[11px] text-slate-500">
-                        {spec.nomeOs.toUpperCase()} —{' '}
-                        {(titulo || (spec.ehModelo2 ? 'COMPONENTE' : 'CONJUNTO')).toUpperCase()} —
-                        ITEM — TIPO
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
-                      <div className="sm:col-span-4">
-                        <label className="mb-1 block text-xs font-bold uppercase text-slate-600">
-                          {spec.ehModelo2 ? 'Nº Componente (VVV) *' : 'Nº Conjunto (VV) *'}
-                        </label>
-                        <input
-                          type="text"
-                          required
-                          value={codigo}
-                          onChange={(e) => setCodigo(e.target.value)}
-                          className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 font-mono text-sm focus:border-blue-600 focus:bg-white focus:outline-none"
-                        />
-                      </div>
-                      <div className="sm:col-span-8">
-                        <label className="mb-1 block text-xs font-bold uppercase text-slate-600">
-                          {spec.ehModelo2 ? 'Nome do Componente' : 'Título 1 (Nome do Conjunto)'}
-                        </label>
-                        <input
-                          type="text"
-                          value={titulo}
-                          onChange={(e) => setTitulo(e.target.value)}
-                          placeholder={spec.ehModelo2 ? 'Ex.: Estator Completo' : 'Ex.: Estrutura'}
-                          className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm focus:border-blue-600 focus:bg-white focus:outline-none"
-                        />
-                      </div>
-                    </div>
-
-                    {spec.ehModelo2 && opcoes.componentes_sugeridos.length > 0 && (
-                      <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5">
-                        <div className="mb-1.5 text-[11px] font-bold text-slate-600">
-                          Sugestões de Componentes:
-                        </div>
-                        <div className="flex flex-wrap gap-1">
-                          {opcoes.componentes_sugeridos.map((c) => (
-                            <button
-                              key={c}
-                              type="button"
-                              onClick={() => setTitulo(c)}
-                              className="rounded-lg border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:border-blue-400 hover:text-blue-700"
-                            >
-                              {c}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    <div>
-                      <label className="mb-1 block text-xs font-bold uppercase text-slate-600">
-                        Criado por *
-                      </label>
-                      <select
-                        required
-                        value={criadoPor}
-                        onChange={(e) => setCriadoPor(e.target.value)}
-                        className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm focus:border-blue-600 focus:bg-white focus:outline-none"
-                      >
-                        <option value="">Selecione...</option>
-                        {opcoes.responsaveis.map((r) => (
-                          <option key={r} value={r}>
-                            {r}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    {spec.mode === 'create' && (
-                      <div className="border-t border-slate-200 pt-3">
-                        <div className="mb-2 flex items-center justify-between gap-2">
-                          <span className="flex items-center gap-1.5 text-xs font-bold uppercase text-slate-600">
-                            <Layers className="h-3.5 w-3.5 text-blue-600" />
-                            {spec.ehModelo2
-                              ? 'Itens iniciais em cascata (opcional)'
-                              : 'Subconjuntos iniciais em cascata (opcional)'}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={adicionarLinhaFilho}
-                            className="inline-flex items-center gap-1 rounded-lg border border-blue-300 bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-700 hover:bg-blue-100"
-                          >
-                            <Plus className="h-3 w-3" />
-                            {spec.ehModelo2 ? 'Adicionar Item' : 'Adicionar Subconjunto'}
-                          </button>
-                        </div>
-                        <div className="space-y-2">
-                          {cascataFilhos.map((row) => (
-                            <div
-                              key={row.uid}
-                              className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3"
-                            >
-                              <div className="grid grid-cols-12 items-center gap-2">
-                                <input
-                                  type="text"
-                                  value={row.codigo}
-                                  onChange={(e) =>
-                                    setCascataFilhos((prev) =>
-                                      prev.map((r) =>
-                                        r.uid === row.uid ? { ...r, codigo: e.target.value } : r,
-                                      ),
-                                    )
-                                  }
-                                  placeholder={spec.ehModelo2 ? '001' : '01'}
-                                  className="col-span-3 rounded-lg border border-slate-300 bg-white px-2 py-1 font-mono text-xs"
-                                />
-                                <input
-                                  type="text"
-                                  value={row.nome}
-                                  onChange={(e) =>
-                                    setCascataFilhos((prev) =>
-                                      prev.map((r) =>
-                                        r.uid === row.uid ? { ...r, nome: e.target.value } : r,
-                                      ),
-                                    )
-                                  }
-                                  placeholder={
-                                    spec.ehModelo2 ? 'Nome do Item' : 'Nome do Subconjunto'
-                                  }
-                                  className="col-span-8 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs"
-                                />
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setCascataFilhos((prev) => prev.filter((r) => r.uid !== row.uid))
-                                  }
-                                  className="col-span-1 flex justify-end text-rose-600 hover:text-rose-800"
-                                >
-                                  <Trash2 className="h-4 w-4" />
-                                </button>
-                              </div>
-                              <div className="flex flex-wrap gap-1">
-                                {opcoes.tipos_documento.map((td) => {
-                                  const on = row.tipos_doc.includes(td.codigo)
-                                  return (
-                                    <button
-                                      key={td.codigo}
-                                      type="button"
-                                      title={`${td.codigo} — ${td.nome}`}
-                                      onClick={() =>
-                                        setCascataFilhos((prev) =>
-                                          prev.map((r) => {
-                                            if (r.uid !== row.uid) return r
-                                            const novosTipos = on
-                                              ? r.tipos_doc.filter((x) => x !== td.codigo)
-                                              : [...r.tipos_doc, td.codigo]
-                                            const novosCfg = { ...r.docs_config }
-                                            if (!on && !novosCfg[td.codigo]) {
-                                              novosCfg[td.codigo] = {
-                                                disciplina: 'MEC',
-                                                responsavel: '',
-                                              }
-                                            }
-                                            return {
-                                              ...r,
-                                              tipos_doc: novosTipos,
-                                              docs_config: novosCfg,
-                                            }
-                                          }),
-                                        )
-                                      }
-                                      className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold cursor-pointer ${
-                                        on
-                                          ? 'border-blue-600 bg-blue-600 text-white'
-                                          : 'border-slate-300 bg-white text-slate-600 hover:border-blue-400'
-                                      }`}
-                                    >
-                                      {td.codigo}
-                                    </button>
-                                  )
-                                })}
-                              </div>
-                              {row.tipos_doc.length > 0 && (
-                                <div className="space-y-1.5 border-t border-slate-200 pt-2">
-                                  {row.tipos_doc.map((codDoc) => {
-                                    const cfgDoc = row.docs_config[codDoc] || {
-                                      disciplina: 'MEC',
-                                      responsavel: '',
-                                    }
-                                    return (
-                                      <div
-                                        key={codDoc}
-                                        className="grid grid-cols-1 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 sm:grid-cols-12"
-                                      >
-                                        <div className="flex items-center gap-1.5 sm:col-span-3">
-                                          <span className="rounded bg-blue-600 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
-                                            {codDoc}
-                                          </span>
-                                          <span className="truncate text-[11px] font-semibold text-slate-600">
-                                            {opcoes.tipos_documento.find((t) => t.codigo === codDoc)
-                                              ?.nome || codDoc}
-                                          </span>
-                                        </div>
-                                        <div className="sm:col-span-4">
-                                          <select
-                                            value={cfgDoc.disciplina}
-                                            onChange={(e) =>
-                                              setCascataFilhos((prev) =>
-                                                prev.map((r) =>
-                                                  r.uid === row.uid
-                                                    ? {
-                                                        ...r,
-                                                        docs_config: {
-                                                          ...r.docs_config,
-                                                          [codDoc]: {
-                                                            ...cfgDoc,
-                                                            disciplina: e.target.value,
-                                                          },
-                                                        },
-                                                      }
-                                                    : r,
-                                                ),
-                                              )
-                                            }
-                                            aria-label={`Disciplina de ${codDoc}`}
-                                            className="w-full rounded-lg border border-slate-300 bg-slate-50 px-2 py-1 text-xs font-semibold"
-                                          >
-                                            {opcoes.disciplinas.map((d) => (
-                                              <option key={d.value} value={d.value}>
-                                                {d.label}
-                                              </option>
-                                            ))}
-                                          </select>
-                                        </div>
-                                        <div className="sm:col-span-5">
-                                          <select
-                                            value={cfgDoc.responsavel}
-                                            onChange={(e) =>
-                                              setCascataFilhos((prev) =>
-                                                prev.map((r) =>
-                                                  r.uid === row.uid
-                                                    ? {
-                                                        ...r,
-                                                        docs_config: {
-                                                          ...r.docs_config,
-                                                          [codDoc]: {
-                                                            ...cfgDoc,
-                                                            responsavel: e.target.value,
-                                                          },
-                                                        },
-                                                      }
-                                                    : r,
-                                                ),
-                                              )
-                                            }
-                                            aria-label={`Responsável de ${codDoc}`}
-                                            className="w-full rounded-lg border border-slate-300 bg-slate-50 px-2 py-1 text-xs"
-                                          >
-                                            <option value="">Sem responsável</option>
-                                            {opcoes.responsaveis.map((u) => (
-                                              <option key={u} value={u}>
-                                                {u}
-                                              </option>
-                                            ))}
-                                          </select>
-                                        </div>
-                                      </div>
-                                    )
-                                  })}
-                                </div>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </>
+                  <FormConjunto
+                    spec={spec}
+                    opcoes={opcoes}
+                    codigo={codigo}
+                    setCodigo={setCodigo}
+                    titulo={titulo}
+                    setTitulo={setTitulo}
+                    criadoPor={criadoPor}
+                    setCriadoPor={setCriadoPor}
+                    cascataFilhos={cascataFilhos}
+                    setCascataFilhos={setCascataFilhos}
+                    adicionarLinhaFilho={adicionarLinhaFilho}
+                  />
                 )}
 
-                {/* SUBCONJUNTO */}
                 {spec.kind === 'subconjunto' && (
-                  <>
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
-                      <div className="sm:col-span-4">
-                        <label className="mb-1 block text-xs font-bold uppercase text-slate-600">
-                          Nº Subconjunto (UU) *
-                        </label>
-                        <input
-                          type="text"
-                          required
-                          value={codigo}
-                          onChange={(e) => setCodigo(e.target.value)}
-                          className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 font-mono text-sm focus:border-blue-600 focus:bg-white focus:outline-none"
-                        />
-                      </div>
-                      <div className="sm:col-span-8">
-                        <label className="mb-1 block text-xs font-bold uppercase text-slate-600">
-                          Título 2 (Opcional)
-                        </label>
-                        <input
-                          type="text"
-                          value={titulo}
-                          onChange={(e) => setTitulo(e.target.value)}
-                          placeholder="Ex.: Base / Carcaça"
-                          className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm focus:border-blue-600 focus:bg-white focus:outline-none"
-                        />
-                      </div>
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-xs font-bold uppercase text-slate-600">
-                        Criado por *
-                      </label>
-                      <select
-                        required
-                        value={criadoPor}
-                        onChange={(e) => setCriadoPor(e.target.value)}
-                        className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm"
-                      >
-                        <option value="">Selecione...</option>
-                        {opcoes.responsaveis.map((r) => (
-                          <option key={r} value={r}>
-                            {r}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </>
+                  <FormSubconjunto
+                    opcoes={opcoes}
+                    codigo={codigo}
+                    setCodigo={setCodigo}
+                    titulo={titulo}
+                    setTitulo={setTitulo}
+                    criadoPor={criadoPor}
+                    setCriadoPor={setCriadoPor}
+                  />
                 )}
 
-                {/* ITEM */}
                 {spec.kind === 'item' && (
-                  <>
-                    {subconjuntoOpcoes.length > 0 && (
-                      <div>
-                        <label className="mb-1 block text-xs font-bold uppercase text-slate-600">
-                          {spec.ehModelo2 ? 'Componente *' : 'Subconjunto *'}
-                        </label>
-                        <select
-                          required
-                          value={subconjuntoId}
-                          onChange={(e) => setSubconjuntoId(e.target.value)}
-                          className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm"
-                        >
-                          {subconjuntoOpcoes.map((s) => (
-                            <option key={s.id} value={String(s.id)}>
-                              {s.label}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    )}
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
-                      <div className="sm:col-span-4">
-                        <label className="mb-1 block text-xs font-bold uppercase text-slate-600">
-                          {spec.ehModelo2 ? 'Nº Item (TTT) *' : 'Nº Item (TT) *'}
-                        </label>
-                        <input
-                          type="text"
-                          required
-                          value={codigo}
-                          onChange={(e) => setCodigo(e.target.value)}
-                          className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 font-mono text-sm"
-                        />
-                      </div>
-                      <div className="sm:col-span-8">
-                        <label className="mb-1 block text-xs font-bold uppercase text-slate-600">
-                          {spec.ehModelo2 ? 'Nome do Item' : 'Título 3 (Opcional)'}
-                        </label>
-                        <input
-                          type="text"
-                          value={titulo}
-                          onChange={(e) => setTitulo(e.target.value)}
-                          placeholder="Ex.: Enrolamento do Estator"
-                          className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm"
-                        />
-                      </div>
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-xs font-bold uppercase text-slate-600">
-                        Criado por *
-                      </label>
-                      <select
-                        required
-                        value={criadoPor}
-                        onChange={(e) => setCriadoPor(e.target.value)}
-                        className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm"
-                      >
-                        <option value="">Selecione...</option>
-                        {opcoes.responsaveis.map((r) => (
-                          <option key={r} value={r}>
-                            {r}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    {spec.mode === 'create' && (
-                      <div className="border-t border-slate-200 pt-3">
-                        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-xs font-bold uppercase text-slate-600">
-                            Documentos iniciais (opcional)
-                          </span>
-                          <div className="flex flex-wrap gap-1">
-                            {['DT', 'LM', 'PRO', 'MC'].map((cod) => (
-                              <button
-                                key={cod}
-                                type="button"
-                                onClick={() => adicionarLinhaDoc(cod)}
-                                className="rounded-lg border border-slate-300 bg-white px-2 py-0.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                              >
-                                + {cod}
-                              </button>
-                            ))}
-                            <button
-                              type="button"
-                              onClick={() => adicionarLinhaDoc('')}
-                              className="inline-flex items-center gap-1 rounded-lg border border-blue-300 bg-blue-50 px-2.5 py-0.5 text-xs font-bold text-blue-700"
-                            >
-                              <Plus className="h-3 w-3" /> Doc
-                            </button>
-                          </div>
-                        </div>
-                        <div className="space-y-2">
-                          {cascataDocs.map((row) => (
-                            <div
-                              key={row.uid}
-                              className="grid grid-cols-12 items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5"
-                            >
-                              <select
-                                value={row.tipo_documento}
-                                onChange={(e) =>
-                                  setCascataDocs((prev) =>
-                                    prev.map((r) =>
-                                      r.uid === row.uid
-                                        ? { ...r, tipo_documento: e.target.value }
-                                        : r,
-                                    ),
-                                  )
-                                }
-                                className="col-span-4 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs"
-                              >
-                                <option value="">Tipo...</option>
-                                {opcoes.tipos_documento.map((t) => (
-                                  <option key={t.codigo} value={t.codigo}>
-                                    {t.codigo} — {t.nome}
-                                  </option>
-                                ))}
-                              </select>
-                              <select
-                                value={row.disciplina}
-                                onChange={(e) =>
-                                  setCascataDocs((prev) =>
-                                    prev.map((r) =>
-                                      r.uid === row.uid ? { ...r, disciplina: e.target.value } : r,
-                                    ),
-                                  )
-                                }
-                                className="col-span-2 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-semibold"
-                              >
-                                {opcoes.disciplinas.map((d) => (
-                                  <option key={d.value} value={d.value}>
-                                    {d.label}
-                                  </option>
-                                ))}
-                              </select>
-                              <select
-                                value={row.responsavel}
-                                onChange={(e) =>
-                                  setCascataDocs((prev) =>
-                                    prev.map((r) =>
-                                      r.uid === row.uid ? { ...r, responsavel: e.target.value } : r,
-                                    ),
-                                  )
-                                }
-                                className="col-span-3 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs"
-                              >
-                                <option value="">Sem responsável</option>
-                                {opcoes.responsaveis.map((u) => (
-                                  <option key={u} value={u}>
-                                    {u}
-                                  </option>
-                                ))}
-                              </select>
-                              <select
-                                value={row.revisao}
-                                onChange={(e) =>
-                                  setCascataDocs((prev) =>
-                                    prev.map((r) =>
-                                      r.uid === row.uid ? { ...r, revisao: e.target.value } : r,
-                                    ),
-                                  )
-                                }
-                                className="col-span-2 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs"
-                              >
-                                {opcoes.revisoes.map((rv) => (
-                                  <option key={rv} value={rv}>
-                                    {rv}
-                                  </option>
-                                ))}
-                              </select>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setCascataDocs((prev) => prev.filter((r) => r.uid !== row.uid))
-                                }
-                                className="col-span-1 flex justify-end text-rose-600"
-                              >
-                                <Trash2 className="h-4 w-4" />
-                              </button>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </>
+                  <FormItem
+                    spec={spec}
+                    opcoes={opcoes}
+                    subconjuntoOpcoes={subconjuntoOpcoes}
+                    subconjuntoId={subconjuntoId}
+                    setSubconjuntoId={setSubconjuntoId}
+                    codigo={codigo}
+                    setCodigo={setCodigo}
+                    titulo={titulo}
+                    setTitulo={setTitulo}
+                    criadoPor={criadoPor}
+                    setCriadoPor={setCriadoPor}
+                    cascataDocs={cascataDocs}
+                    setCascataDocs={setCascataDocs}
+                    adicionarLinhaDoc={adicionarLinhaDoc}
+                  />
                 )}
 
-                {/* DOCUMENTO / INFO */}
                 {spec.kind === 'documento' && (
-                  <>
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
-                      <div className="sm:col-span-7">
-                        <label className="mb-1 block text-xs font-bold uppercase text-slate-600">
-                          Tipo de Documento *
-                        </label>
-                        <select
-                          required
-                          value={tipoDocumento}
-                          onChange={(e) => setTipoDocumento(e.target.value)}
-                          className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm"
-                        >
-                          <option value="">Selecione...</option>
-                          {opcoes.tipos_documento.map((t) => (
-                            <option key={t.codigo} value={t.codigo}>
-                              {t.codigo} — {t.nome}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <div className="sm:col-span-5">
-                        <label className="mb-1 block text-xs font-bold uppercase text-slate-600">
-                          Disciplina *
-                        </label>
-                        <select
-                          required
-                          value={disciplina}
-                          onChange={(e) => setDisciplina(e.target.value)}
-                          className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm"
-                        >
-                          {opcoes.disciplinas.map((d) => (
-                            <option key={d.value} value={d.value}>
-                              {d.label}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      <div>
-                        <label className="mb-1 block text-xs font-bold uppercase text-slate-600">
-                          Responsável
-                        </label>
-                        <select
-                          value={responsavel}
-                          onChange={(e) => setResponsavel(e.target.value)}
-                          className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm"
-                        >
-                          <option value="">Sem responsável definido</option>
-                          {opcoes.responsaveis.map((r) => (
-                            <option key={r} value={r}>
-                              {r}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <div>
-                        <label className="mb-1 block text-xs font-bold uppercase text-slate-600">
-                          Criado por *
-                        </label>
-                        <select
-                          required
-                          value={criadoPor}
-                          onChange={(e) => setCriadoPor(e.target.value)}
-                          className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm"
-                        >
-                          <option value="">Selecione...</option>
-                          {opcoes.responsaveis.map((r) => (
-                            <option key={r} value={r}>
-                              {r}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      <div>
-                        <label className="mb-1 block text-xs font-bold uppercase text-slate-600">
-                          Data de Emissão Inicial
-                        </label>
-                        <input
-                          type="date"
-                          value={dataEmissaoIni}
-                          onChange={(e) => setDataEmissaoIni(e.target.value)}
-                          className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm"
-                        />
-                      </div>
-                      <div>
-                        <label className="mb-1 block text-xs font-bold uppercase text-slate-600">
-                          Data de Emissão Final
-                        </label>
-                        <input
-                          type="date"
-                          value={dataEmissaoFim}
-                          onChange={(e) => setDataEmissaoFim(e.target.value)}
-                          className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 sm:grid-cols-2">
-                      <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={esconderT2}
-                          onChange={(e) => setEsconderT2(e.target.checked)}
-                          className="rounded text-blue-600"
-                        />
-                        {spec.ehModelo2 ? 'Ocultar nome do Componente' : 'Ocultar Título 2'}
-                      </label>
-                      <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={esconderT3}
-                          onChange={(e) => setEsconderT3(e.target.checked)}
-                          className="rounded text-blue-600"
-                        />
-                        {spec.ehModelo2 ? 'Ocultar nome do Item' : 'Ocultar Título 3'}
-                      </label>
-                    </div>
-
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      <div>
-                        <label className="mb-1 block text-xs font-bold uppercase text-slate-600">
-                          {spec.ehModelo2 ? 'Nome do Componente (Customizado)' : 'Título 2 Customizado'}
-                        </label>
-                        <input
-                          type="text"
-                          value={t2Custom}
-                          onChange={(e) => setT2Custom(e.target.value)}
-                          placeholder="Opcional"
-                          className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm"
-                        />
-                      </div>
-                      <div>
-                        <label className="mb-1 block text-xs font-bold uppercase text-slate-600">
-                          {spec.ehModelo2 ? 'Nome do Item (Customizado)' : 'Título 3 Customizado'}
-                        </label>
-                        <input
-                          type="text"
-                          value={t3Custom}
-                          onChange={(e) => setT3Custom(e.target.value)}
-                          placeholder="Opcional"
-                          className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm"
-                        />
-                      </div>
-                    </div>
-                  </>
+                  <FormDocumento
+                    spec={spec}
+                    opcoes={opcoes}
+                    tipoDocumento={tipoDocumento}
+                    setTipoDocumento={setTipoDocumento}
+                    disciplina={disciplina}
+                    setDisciplina={setDisciplina}
+                    responsavel={responsavel}
+                    setResponsavel={setResponsavel}
+                    criadoPor={criadoPor}
+                    setCriadoPor={setCriadoPor}
+                    dataEmissaoIni={dataEmissaoIni}
+                    setDataEmissaoIni={setDataEmissaoIni}
+                    dataEmissaoFim={dataEmissaoFim}
+                    setDataEmissaoFim={setDataEmissaoFim}
+                    esconderT2={esconderT2}
+                    setEsconderT2={setEsconderT2}
+                    esconderT3={esconderT3}
+                    setEsconderT3={setEsconderT3}
+                    t2Custom={t2Custom}
+                    setT2Custom={setT2Custom}
+                    t3Custom={t3Custom}
+                    setT3Custom={setT3Custom}
+                  />
                 )}
               </>
             )}
           </div>
 
-          {/* Footer */}
           <div className="flex items-center justify-end gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3.5">
             <button
               type="button"

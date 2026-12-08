@@ -1,8 +1,10 @@
+import { AlertTriangle, Loader2, RefreshCw } from "lucide-react";
 import type {
   AbaDadosSetor,
   ItemManualConfig,
   OpcaoMaterial,
   OrcamentoFormState,
+  SelecaoLegadaMaterial,
 } from "../../editorTypes";
 import { GeometriaFields } from "../dados/GeometriaFields";
 import { MateriaisSetor } from "../dados/MateriaisSetor";
@@ -20,9 +22,14 @@ interface EtapaDadosProps {
   requisitosAtivos: Set<string>;
   temCondutorNoEscopo: boolean;
   materiaisSelecionados: Record<string, string>;
+  selecoesLegadas: Record<string, SelecaoLegadaMaterial>;
+  errosCamposMateriais: Record<string, string>;
   parametros: OrcamentoFormState["parametros"];
   itensManuais: Record<string, ItemManualConfig>;
   catalogoMateriais: Record<string, OpcaoMaterial[]>;
+  carregandoMateriais: boolean;
+  erroMateriais: string;
+  onRecarregarMateriais: () => void;
   onChangeGeometria: (campo: keyof OrcamentoFormState["geometria"], valor: string) => void;
   onCopiarFundoParaTopo: () => void;
   onChangeMaterial: (campo: string, valor: string) => void;
@@ -43,9 +50,14 @@ export function EtapaDados({
   requisitosAtivos,
   temCondutorNoEscopo,
   materiaisSelecionados,
+  selecoesLegadas,
+  errosCamposMateriais,
   parametros,
   itensManuais,
   catalogoMateriais,
+  carregandoMateriais,
+  erroMateriais,
+  onRecarregarMateriais,
   onChangeGeometria,
   onCopiarFundoParaTopo,
   onChangeMaterial,
@@ -64,6 +76,30 @@ export function EtapaDados({
           Exibindo apenas as medidas e materiais necessários para os <strong>{qtdItensAtivos}</strong> itens selecionados.
         </p>
       </div>
+
+      {carregandoMateriais && (
+        <div className="flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-2.5 text-xs font-medium text-blue-700">
+          <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+          <span>Carregando listas de materiais do escopo selecionado...</span>
+        </div>
+      )}
+
+      {erroMateriais && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <span>{erroMateriais}</span>
+          </div>
+          <button
+            type="button"
+            onClick={onRecarregarMateriais}
+            className="inline-flex items-center gap-1 rounded-lg border border-red-300 bg-white px-2.5 py-1 text-xs font-semibold text-red-700 hover:bg-red-50"
+          >
+            <RefreshCw className="h-3 w-3" />
+            Tentar novamente
+          </button>
+        </div>
+      )}
 
       {setoresAtivosDados.length === 0 ? (
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-800">
@@ -107,6 +143,8 @@ export function EtapaDados({
               aba={abaSetorAtiva}
               itensAtivosSet={itensAtivosSet}
               materiaisSelecionados={materiaisSelecionados}
+              selecoesLegadas={selecoesLegadas}
+              errosCamposMateriais={errosCamposMateriais}
               parametros={parametros}
               itensManuais={itensManuais}
               catalogoMateriais={catalogoMateriais}
@@ -120,3 +158,5 @@ export function EtapaDados({
     </div>
   );
 }
+
+export default EtapaDados;

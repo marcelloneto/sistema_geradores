@@ -1,182 +1,189 @@
-# Instruções para Carregamento Sob Demanda no Editor Modular de Orçamentos
+# Prompt de execução — refatorar o app Máquinas
 
-Este documento especifica a implementação do **carregamento sob demanda em dois níveis** para o Editor Modular de Orçamentos (`/orcamento/novo/` e `/orcamento/<id>/editar/`):
+Refatore o app Máquinas para separar arquivos extensos por responsabilidade sem mudar seu comportamento. Faça as alterações no código e atualize instrucoes/maquinas.md uma única vez, ao concluir todo o conjunto.
 
-- **Nível 1 (Frontend):** dividir o bundle por etapa usando `React.lazy` e `Suspense`, baixando o JavaScript de cada etapa apenas quando ela for acessada.
-- **Nível 2 (Backend + Frontend):** deixar de consultar todas as tabelas de materiais na abertura da página e buscar via API **somente as listas de materiais exigidas pelos itens selecionados na Etapa 3**, com cache em sessão no frontend.
+## 1. Preparação e limites
 
----
+Antes de editar:
 
-## 1. Objetivo e Limites
+1. Leia instrucoes/maquinas.md e confira o estado real dos arquivos e da árvore do app.
+2. Pesquise todos os imports, exports, rotas, testes, templates, consumidores de APIs e referências aos símbolos que serão movidos.
+3. Recalcule o tamanho dos arquivos: os números da análise são aproximados e podem estar desatualizados.
+4. Preserve alterações do usuário já existentes e ajuste a proposta à estrutura encontrada.
+5. Divida apenas quando houver responsabilidades coesas; não crie módulos minúsculos que só reexportem ou repassem props sem benefício.
 
-- **Preservar 100% o comportamento atual:** fluxo de 5 etapas, presets, regras de negócio, cálculo/simulação (`POST /orcamento/api/simular/`), salvamento (`POST /orcamento/api/criar/` e `/orcamento/api/<id>/salvar/`), visual e modo escuro.
-- **Não alterar o banco de dados:** nenhuma alteração em `models.py` e nenhuma migration nova.
-- **Não alterar o módulo de Cálculos Rápidos** (`calculos-rapidos/`) nem outros apps fora de `orcamento`.
-- **Manter compatibilidade total** entre criação (`/orcamento/novo/`) e edição (`/orcamento/<id>/editar/`) de orçamentos existentes (inclusive orçamentos legados).
+Escopo permitido:
 
-### Diretrizes de Arquitetura Modular (Obrigatório)
-A implementação deve seguir estritamente o padrão modular já adotado no projeto — **funções pequenas e bem definidas, separação clara de responsabilidades e sem centralização exagerada**:
-- **Views Django finas (`orcamento/views.py`):** a nova view `api_materiais_editor` deve apenas ler/validar o parâmetro `listas`, delegar a consulta/serialização à camada de serviço e retornar `JsonResponse` (sem lógica de negócio ou queries inline na view).
-- **Serviço coeso no backend (`orcamento/editor_service.py`):** concentrar a resolução seletiva e serialização dos materiais em funções pequenas e reutilizáveis, sem duplicar lógica de agrupamento.
-- **Hook dedicado no frontend (`editor/hooks/useMateriaisEditor.ts`):** **não** inflar `useOrcamentoEditor.ts` com controle de cache, `AbortController`, loading e retry de materiais. Criar um hook focado exclusivamente no carregamento sob demanda e cache de materiais (`useMateriaisEditor.ts`), mantendo `useOrcamentoEditor.ts` responsável apenas pelo estado do formulário e navegação entre etapas.
-- **Camada HTTP isolada (`editor/services/orcamentoEditorApi.ts`):** concentrar o `fetch` e tratamento de resposta/erro em `buscarMateriaisEditorApi`, sem misturar lógica de React ou estado.
-- **Componentes de etapa puros:** `EtapaDados.tsx` apenas renderiza os estados recebidos via props (`catalogoMateriais`, `carregandoMateriais`, `erroMateriais`, `onRecarregarMateriais`), sem disparar `fetch` diretamente nem duplicar estado.
+- Código do app maquinas.
+- Testes diretamente relacionados a Máquinas; acrescente testes somente para proteger comportamento afetado pela refatoração.
+- Arquivos gerados pelo build, apenas quando forem saídas esperadas.
+- Uma atualização final de instrucoes/maquinas.md.
+- Outro arquivo fora do app somente se uma busca provar que a compatibilidade depende dele; limite a mudança ao necessário e explique-a.
 
----
+Não faça:
 
-## 2. Arquivos de Referência
+- Alterações em regras de negócio, cálculos, campos, modelos, banco de dados, migrações, URLs ou formatos de payload.
+- Refatorações nos apps Cadastros, Materiais, Cálculos, Orçamento ou em outros consumidores.
+- Migração de templates antigos, mudanças de interface ou atualização de estilo que não sejam indispensáveis para a separação.
+- Alteração de instrucoes.md, alteracoes_para_realizar.md ou documentação de outros apps.
+- Execução de migrate, scripts de carga, limpeza ou atualização em massa do banco de desenvolvimento.
 
-### Backend
-- `sistema_geradores/orcamento/views.py`: `get_materiais_agrupados()`, `novo_orcamento`, endpoints JSON.
-- `sistema_geradores/orcamento/views_edicao.py`: `editar_orcamento`.
-- `sistema_geradores/orcamento/editor_service.py`: `serializar_materiais_agrupados()`, `construir_bootstrap_editor()`.
-- `sistema_geradores/orcamento/urls.py`: registro das rotas do app `orcamento`.
-- `sistema_geradores/orcamento/escopo.py`: `ITENS_CATALOGO` (campo `lista_materiais` de cada item).
-- `sistema_geradores/orcamento/tests.py`: `OrcamentoModularTests`.
+## 2. Arquitetura e contratos a preservar
 
-### Frontend
-- `sistema_geradores/frontend/src/apps/orcamento/OrcamentoEditorApp.tsx`
-- `sistema_geradores/frontend/src/apps/orcamento/editorTypes.ts`
-- `sistema_geradores/frontend/src/apps/orcamento/editor/hooks/useOrcamentoEditor.ts`
-- `sistema_geradores/frontend/src/apps/orcamento/editor/services/orcamentoEditorApi.ts`
-- `sistema_geradores/frontend/src/apps/orcamento/editor/components/EtapaCadastro.tsx`
-- `sistema_geradores/frontend/src/apps/orcamento/editor/components/EtapaSetores.tsx`
-- `sistema_geradores/frontend/src/apps/orcamento/editor/components/EtapaItens.tsx`
-- `sistema_geradores/frontend/src/apps/orcamento/editor/components/EtapaDados.tsx`
-- `sistema_geradores/frontend/src/apps/orcamento/editor/components/EtapaResultados.tsx`
+O app usa modelos de Cadastros; maquinas/models.py e maquinas/admin.py são scaffolds vazios. Não mova nem recrie esses modelos.
 
----
+As responsabilidades atuais principais são:
 
-## 3. Coordenadas de Execução — Nível 1 (Lazy Loading no Frontend)
+- maquinas/views.py: catálogo, criação/exclusão, páginas do prontuário, APIs de cadastro rápido, listagem de materiais, gravação e cálculo de bobinagem.
+- maquinas/forms.py: formulários de dados gerais, estator, geometria, periféricos, construtivos, ensaios e materiais de bobinagem.
+- maquinas/prontuario_service.py: montagem/serialização do prontuário, validação e gravação de seções/cabos, cálculo e serialização de métricas de bobinagem.
+- frontend/src/apps/maquinas/MaquinasApp.tsx: catálogo React, filtros, ordenação, indicadores, cadastro, exclusão e chamadas das APIs.
+- frontend/src/apps/maquinas/prontuario/MaquinaProntuarioApp.tsx: abas e edição do prontuário, cabos periféricos, bobinagem, prévia de cálculo e modal de edição.
+- frontend/src/apps/maquinas/types.ts e frontend/src/apps/maquinas/prontuario/types.ts: contratos dos payloads React/Django.
+- frontend/src/entries/maquinas.tsx e frontend/src/entries/maquina_prontuario.tsx: pontos de montagem React.
 
-### 3.1. Garantir exportação compatível com `React.lazy`
-Em cada componente de etapa abaixo, adicione `export default` (mantendo o `export function ...` nomeado existente para não quebrar imports):
-- `editor/components/EtapaSetores.tsx` → `export default EtapaSetores;`
-- `editor/components/EtapaItens.tsx` → `export default EtapaItens;`
-- `editor/components/EtapaDados.tsx` → `export default EtapaDados;`
-- `editor/components/EtapaResultados.tsx` → `export default EtapaResultados;`
+Preserve os caminhos públicos e os contratos existentes:
 
-> **Observação:** `EtapaCadastro` é sempre a primeira tela exibida ao abrir o editor, portanto deve permanecer com **import estático** para evitar flash de carregamento logo na abertura da página.
+- maquinas/urls.py e todos os nomes de rota, métodos HTTP, permissões, respostas, status e redirecionamentos.
+- Classes e nomes importados por maquinas/urls.py através de maquinas.views.
+- Imports atuais de maquinas.forms e maquinas.prontuario_service. Os testes importam inclusive _fmt_num; mantenha também esse nome acessível.
+- Export MaquinasApp, MaquinaProntuarioApp e todos os tipos usados pelas entradas.
+- IDs dos elementos raiz e dos blocos JSON dos templates lista.html e prontuario_react.html.
+- Nomes dos bundles maquinas.js e maquina_prontuario.js e uso de react_build_version nos templates.
 
-### 3.2. Atualizar `OrcamentoEditorApp.tsx`
-1. Substituir os imports estáticos de `EtapaSetores`, `EtapaItens`, `EtapaDados` e `EtapaResultados` por `lazy(() => import(...))`:
-   ```tsx
-   const EtapaSetores = lazy(() => import("./editor/components/EtapaSetores"));
-   const EtapaItens = lazy(() => import("./editor/components/EtapaItens"));
-   const EtapaDados = lazy(() => import("./editor/components/EtapaDados"));
-   const EtapaResultados = lazy(() => import("./editor/components/EtapaResultados"));
-   ```
-2. Envolver o bloco de renderização condicional das etapas 2 a 5 em `<Suspense fallback={<CarregandoEtapa />}>`, com um indicador discreto (spinner/texto *"Carregando etapa..."*).
-3. **Preservação de estado:** como todo o estado do formulário já reside em `useOrcamentoEditor(initialData)` no componente pai (`OrcamentoEditorApp`), alternar entre etapas com `React.lazy` não descarta nem reinicia nenhum campo digitado.
+Não altere os modelos em cadastros, o serviço materiais.services.finalidades_service nem calculos.calculos.compilador.CompiladorCalculos. Eles são dependências de Máquinas.
 
----
+## 3. Separação do backend
 
-## 4. Coordenadas de Execução — Nível 2 (Materiais Sob Demanda no Backend + Frontend)
+### 3.1. Formulários
 
-### 4.1. Backend — Consulta seletiva de materiais (`orcamento/views.py`)
-Hoje `get_materiais_agrupados()` executa todas as ~20 queries de materiais sempre que é chamada.
-1. Evolua `get_materiais_agrupados(listas: set[str] | list[str] | None = None)` para:
-   - Quando `listas is None`: manter o comportamento atual (retorna todas as chaves — garante retrocompatibilidade total com qualquer outro ponto do sistema).
-   - Quando `listas` for informada: construir e executar **somente** as queries das chaves presentes em `listas` (ignorando chaves desconhecidas).
-   - Evitar criar QuerySets de `ResinaVerniz`, `Fita` ou `CordaoPavio` se nenhuma chave daquele grupo estiver em `listas`.
-2. Exportar uma constante `CHAVES_MATERIAIS_PERMITIDAS: set[str]` listando todas as chaves válidas (`condutores`, `mat_isolacao`, `mat_iso_antiaderente`, `mat_resina`, `mat_tinta_acabamento`, `mat_massa`, `mat_massa_isolante`, `mat_massa_condutiva`, `mat_verniz`, `mat_fita`, `mat_fita_sacrificio`, `mat_fita_acabamento`, `mat_cadarco`, `mat_termoretratil`, `mat_solda`, `mat_pavio`, `mat_aro`, `mat_calco`, `mat_conexao`, `mat_barramento`, `mat_cunha`, `mat_sensor`).
+Se a separação continuar apropriada após a inspeção, crie maquinas/forms_modules/ com módulos por domínio, por exemplo:
 
-### 4.2. Backend — Serialização seletiva e bootstrap enxuto (`orcamento/editor_service.py`)
-1. Atualizar `serializar_materiais_agrupados(listas: set[str] | list[str] | None = None) -> dict[str, list[dict]]` para repassar `listas` a `get_materiais_agrupados(listas=listas)`.
-2. Em `construir_bootstrap_editor(orcamento=None)`:
-   - Alterar `"materiais": serializar_materiais_agrupados()` para `"materiais": {}` (evitando consultar todas as tabelas de materiais no `GET /orcamento/novo/` e `GET /orcamento/<id>/editar/`).
-   - Adicionar em `"urls"`:
-     ```python
-     "materiais": reverse("orcamento:api_materiais"),
-     ```
+- maquina.py: DadosMaquinaForm e NovaMaquinaForm;
+- estator.py: DadosEstatorForm;
+- geometricos.py: DadosGeometricosForm;
+- perifericos.py: DadosPerifericosForm;
+- construtivos.py: DadosBobinaForm;
+- ensaios.py: DadosEnsaiosForm;
+- bobinagem.py: MateriaisBobinagemRoebelForm.
 
-### 4.3. Backend — Novo endpoint JSON (`orcamento/views.py` e `orcamento/urls.py`)
-1. Criar a view `api_materiais_editor(request)` (método `GET`, protegido pela autenticação padrão do sistema — não usar `@csrf_exempt` nem desativar login):
-   - Ler o parâmetro de query `listas` (ex.: `GET /orcamento/api/materiais/?listas=condutores,mat_isolacao,mat_fita`).
-   - Fazer split por vírgula, remover espaços e filtrar pela whitelist `CHAVES_MATERIAIS_PERMITIDAS`.
-   - Se `listas` vier vazio ou sem nenhuma chave válida, retornar `JsonResponse({"materiais": {}})` sem tocar o banco.
-   - Caso contrário, retornar:
-     ```python
-     JsonResponse({"materiais": serializar_materiais_agrupados(listas=chaves_validas)})
-     ```
-2. Registrar a rota em `orcamento/urls.py`:
-   ```python
-   path("api/materiais/", views.api_materiais_editor, name="api_materiais"),
-   ```
+Mantenha maquinas/forms.py como fachada que reexporta as mesmas classes e símbolos públicos. Não duplique classes. Preserve campos, nomes, widgets, grupos, querysets, validações, mensagens e comportamento de salvamento.
 
-### 4.4. Frontend — Tipagem e serviço HTTP (`editorTypes.ts` e `orcamentoEditorApi.ts`)
-1. Em `editorTypes.ts`:
-   - Adicionar `materiais: string` dentro de `OrcamentoEditorInitialData["urls"]`.
-2. Em `editor/services/orcamentoEditorApi.ts`:
-   - Criar `buscarMateriaisEditorApi(url: string, listas: string[], signal?: AbortSignal)`:
-     - Monta a query `?listas=${encodeURIComponent(listas.join(","))}`.
-     - Faz `GET` com `credentials: "same-origin"` e `signal`.
-     - Retorna `{ ok: true; materiais: Record<string, OpcaoMaterial[]> }` ou `{ ok: false; erro: string }`.
+No formulário MateriaisBobinagemRoebelForm, mantenha a filtragem por finalidade, a preservação do material inativo já salvo quando compatível, a marcação de seleção legada incompatível e sua rejeição no POST. Não amplie nem altere as regras de finalidade.
 
-### 4.5. Frontend — Hook dedicado de cache sob demanda (`editor/hooks/useMateriaisEditor.ts`)
-Para evitar centralização excessiva em `useOrcamentoEditor.ts`, criar o hook dedicado **`frontend/src/apps/orcamento/editor/hooks/useMateriaisEditor.ts`** com responsabilidade única sobre o cache e busca de materiais:
-1. Recebe `{ urlMateriais, materiaisIniciais, listasNecessarias, ativo }` (onde `ativo` é `etapa === "dados"`).
-2. Mantém internamente:
-   - `materiaisCache`: `useState<Record<string, OpcaoMaterial[]>>(() => materiaisIniciais || {})`
-   - `carregandoMateriais`: `useState<boolean>(false)`
-   - `erroMateriais`: `useState<string>("")`
-   - `carregadosRef`: `useRef<Set<string>>(new Set(Object.keys(materiaisIniciais || {})))` (controla quais chaves já foram buscadas sem depender de re-render).
-3. Função `carregarMateriaisFaltantes` (`useCallback`):
-   - Filtra `listasNecessarias` mantendo apenas as chaves que ainda **não** estão em `carregadosRef.current`.
-   - Se não houver nenhuma chave faltante, não faz requisição.
-   - Caso haja chaves faltantes:
-     - Usa `AbortController` (cancelando requisição anterior se o usuário mudar de etapa rapidamente ou alterar itens).
-     - Marca `carregandoMateriais = true` e `erroMateriais = ""`.
-     - Chama `buscarMateriaisEditorApi(urlMateriais, faltantes, controller.signal)`.
-     - No sucesso: registra cada chave retornada em `carregadosRef.current` e faz merge imutável em `materiaisCache` (`prev => ({ ...prev, ...res.materiais })`).
-     - No erro (ignorando `AbortError`): define `erroMateriais` sem apagar o cache já carregado.
-4. `useEffect` dispara `carregarMateriaisFaltantes()` **somente quando `ativo` for `true`** (ou seja, ao entrar na Etapa 4).
-5. Em `useOrcamentoEditor.ts`, apenas calcular `listasMateriaisNecessarias` (via `useMemo` a partir de `itensAtivos` + `"condutores"` quando `temCondutorNoEscopo`) e compor o hook `useMateriaisEditor(...)`, reexpondo `materiaisCache`, `carregandoMateriais`, `erroMateriais` e `recarregarMateriais`.
+### 3.2. Serviço do prontuário
 
-### 4.6. Frontend — Feedback visual na Etapa 4 (`EtapaDados.tsx` e `OrcamentoEditorApp.tsx`)
-1. Em `OrcamentoEditorApp.tsx`, passar `catalogoMateriais={editor.materiaisCache}`, `carregandoMateriais={editor.carregandoMateriais}`, `erroMateriais={editor.erroMateriais}` e `onRecarregarMateriais={editor.recarregarMateriais}` para `EtapaDados`.
-2. Em `EtapaDados.tsx`:
-   - Se `carregandoMateriais` for `true`, exibir uma barra/aviso discreto (*"Carregando listas de materiais do escopo selecionado..."*) sem desmontar os campos geométricos.
-   - Se `erroMateriais` estiver preenchido, exibir alerta com botão **"Tentar novamente"** chamando `onRecarregarMateriais`.
-   - Quando o orçamento estiver em modo de edição (`/orcamento/<id>/editar/`), assim que `materiaisCache` receber as listas da Etapa 4, os `<select>` de materiais já selecionarão automaticamente os IDs salvos em `form.materiais` e `form.geometria.fundo_condutor`/`topo_condutor`.
+Se a análise de dependências permitir, crie módulos coesos em maquinas/prontuario/:
 
----
+- cabos_perifericos.py: serialização, validação e persistência dos registros de cabos;
+- serializacao.py: campos, grupos, abas e payload completo do prontuário;
+- bobinagem.py: contexto e seções de bobinagem, overrides, chamada ao compilador e métricas por lado/posição;
+- persistencia.py: gravação de seção, transação, validação e regras especiais de sincronização.
 
-## 5. Testes Automatizados a Adicionar (`orcamento/tests.py`)
+Mantenha maquinas/prontuario_service.py como fachada/coordenador, reexportando todos os símbolos usados hoje por views, testes ou outros módulos, incluindo serializar_prontuario_completo, salvar_secao_prontuario, calcular_bobinagem_dinamico e _fmt_num. Confirme os consumidores por busca global antes de mover qualquer função.
 
-Em `OrcamentoModularTests`, adicionar cobertura para:
-1. `GET /orcamento/novo/` retorna `initial_data.orcamento` e `initial_data.materiais == {}` (confirmando que nenhuma lista de materiais foi enviada no bootstrap inicial) e inclui `initial_data.urls.materiais`.
-2. `GET /orcamento/api/materiais/?listas=condutores,mat_isolacao` retorna apenas as chaves solicitadas (`condutores` e `mat_isolacao`) com os materiais ativos cadastrados, ignorando chaves inválidas (ex.: `listas=condutores,invalida_xyz`).
-3. `GET /orcamento/api/materiais/` (sem parâmetro `listas`) retorna `{"materiais": {}}` com status `200`.
+Organize as dependências em uma direção clara. Evite importações circulares; se duas partes realmente compartilharem helpers, coloque somente esses helpers em um módulo comum pequeno. Preserve atomicidade e ordem dos efeitos de gravação.
 
----
+Em particular, preserve:
 
-## 6. Critérios de Aceitação
+- registro numérico incremental de cabos em barra_terminal e fora_carcaca, inclusive descrição, comprimento e quantidade;
+- modo de bobinagem única, compartilhada ou separada entre topo e fundo;
+- cópia de campos do topo para o fundo e tratamento de divergências;
+- validação de quantidade total de barras par/ímpar e comportamento de condutores;
+- resultados de cálculo por topo, fundo ou consolidados;
+- regras específicas para multiespiras e barras Roebel;
+- quantidades e métricas entregues pelo CompiladorCalculos.
 
-- Ao abrir `/orcamento/novo/` ou `/orcamento/<id>/editar/`, o HTML inicial não carrega listas de materiais (`materiais: {}`).
-- O bundle `orcamento_editor.js` fica menor e o Vite gera chunks separados sob demanda para `EtapaSetores`, `EtapaItens`, `EtapaDados` e `EtapaResultados`.
-- Ao avançar para a Etapa 4, o frontend dispara `GET /orcamento/api/materiais/?listas=...` contendo **somente** as listas dos itens selecionados na Etapa 3.
-- Ao voltar para a Etapa 3, adicionar um novo item e retornar à Etapa 4, o frontend busca **apenas** a(s) lista(s) ainda não presentes no cache (sem refazer requisições já concluídas).
-- Ao navegar entre todas as etapas, nenhum valor digitado é perdido.
-- A edição de um orçamento já salvo continua exibindo os materiais previamente escolhidos nos `<select>` assim que a Etapa 4 carrega.
-- A simulação (Etapa 5) e o salvamento continuam funcionando sem alterações no contrato.
+### 3.3. Views e APIs
 
----
+Se a divisão trouxer separação real, crie maquinas/views_modules/ e agrupe, por exemplo:
 
-## 7. Verificação Obrigatória
+- catalogo.py: serialização do catálogo, lista de máquinas e listagem de OS;
+- cadastro.py: criação de máquina e APIs de cadastro rápido de cliente/usina, unidades, exclusão e navegação para Cálculos;
+- prontuario.py: renderização das páginas/abas do prontuário e APIs de salvar seção/calcular bobinagem;
+- materiais.py: ListagemMateriaisMaquinaApiView e a lógica de montagem de seu payload.
 
-1. **Frontend** (na pasta `sistema_geradores/frontend`):
-   ```bash
-   npm run typecheck
-   npm run build
-   ```
-   Confirmar na saída do `vite build` a criação dos chunks lazy das etapas do editor e a redução do tamanho de `orcamento_editor.js`.
+Mantenha maquinas/views.py como fachada com as classes e funções que maquinas/urls.py e consumidores atuais importam. Deixe maquinas/urls.py sem mudança se a compatibilidade da fachada for mantida. Não altere a composição do payload de materiais nem a integração com CompiladorCalculos.
 
-2. **Backend** (na raiz do workspace, com `$env:DEBUG='True'`):
-   ```bash
-   python sistema_geradores/manage.py check
-   python sistema_geradores/manage.py makemigrations --check --dry-run
-   python sistema_geradores/manage.py test orcamento.tests.OrcamentoModularTests orcamento.tests.LinhasSistemaQuimicoTests --verbosity=2
-   ```
+Não extraia lógica para um serviço genérico só para reduzir o tamanho do arquivo. A separação deve seguir a responsabilidade técnica e manter permissões, transações e tratamento de erro no mesmo fluxo.
 
-3. **Relatório final:** apresentar os arquivos alterados, os chunks gerados pelo Vite (antes vs. depois), os resultados de todos os comandos executados e qualquer limitação observada.
+## 4. Separação do frontend React
+
+### 4.1. Catálogo
+
+Mantenha MaquinasApp.tsx como coordenador. Avalie extrair:
+
+- hooks para filtros, contagens, ordenação e KPIs derivados;
+- hook ou módulo de ações para criação e exclusão, se a lógica de estado e API ficar mais clara separada;
+- componentes do catálogo para filtros, resultados em tabela/cartões, modal de máquina, confirmação de exclusão e toast.
+
+Preserve busca, contagens cruzadas de clientes, filtros, ordenação, modo tabela/cartões, KPIs, atalhos, mensagens e fluxos de API. Mantenha a integração existente de criação rápida de cliente/usina com QuickAddCadastrosModals e o componente compartilhado CountFilterDropdown; não copie esses componentes para dentro do app Máquinas.
+
+### 4.2. Prontuário
+
+Mantenha MaquinaProntuarioApp.tsx como coordenador da tela e extraia blocos que tenham responsabilidade visual ou de estado independente, por exemplo:
+
+- cabeçalho e navegação de abas;
+- renderização de campos/seções;
+- visualização de bobinagem e seus resultados;
+- modal de edição por seção;
+- hooks para carregar/editar/salvar dados e para calcular a prévia, se isso reduzir acoplamento sem duplicar estado.
+
+Separe helpers puros de transformação de campos/barras somente se tiverem consumidores ou responsabilidades claras. Evite passar um grande conjunto de props entre componentes artificiais; mantenha juntos estados e efeitos que precisam evoluir sincronizados.
+
+Preserve integralmente o layout e as regras atuais, incluindo:
+
+- abas e subabas por posição;
+- campos específicos por tipo de bobina;
+- alternância e cópia entre topo/fundo;
+- campo virtual de total de barras e sua validação;
+- seleção explícita do tipo de proteção;
+- apresentação de alertas e cálculos ao lado dos campos dependentes;
+- sinalização de valor legado incompatível com [Seleção legada incompatível] e alerta;
+- salvamento por seção e atualização da prévia.
+
+Mantenha os tipos de frontend compatíveis com os JSONs atuais. Não renomeie campos do payload como selecao_legada, cable_groups, barras_toggle, bobinagem_positions ou campos de cálculo sem ajustar e provar compatibilidade em todo o fluxo; nesta refatoração, prefira não alterá-los.
+
+## 5. Ordem de execução
+
+1. Faça a busca de consumidores e registre os contratos antes da primeira movimentação.
+2. Separe formulários, mantendo maquinas/forms.py como fachada; valide imports e testes relevantes.
+3. Separe o serviço do prontuário por dependência/coerência, mantendo maquinas/prontuario_service.py como fachada; valide cada grupo.
+4. Extraia views apenas depois de confirmar os imports usados por urls.py; mantenha maquinas/views.py como fachada.
+5. Extraia o catálogo React em mudanças incrementais e rode typecheck.
+6. Extraia o prontuário React em mudanças incrementais e rode typecheck.
+7. Rode a bateria final de verificações e inspecione as saídas de build.
+8. Atualize instrucoes/maquinas.md uma única vez no final, consolidando a estrutura definitiva.
+
+Faça as etapas sequencialmente. Não deixe responsabilidades previstas concentradas nos arquivos originais apenas para afirmar que a refatoração foi feita. Não continue para a fase seguinte se uma quebra da fase atual não tiver sido corrigida.
+
+## 6. Verificações
+
+Execute a partir da pasta do projeto que contém manage.py:
+
+    python manage.py check
+    python manage.py makemigrations --check --dry-run
+    python manage.py test maquinas calculos orcamento --verbosity=2
+    npm --prefix frontend run typecheck
+    npm --prefix frontend run build
+
+O teste Django usa banco de teste temporário. Não use --keepdb, não execute migrate e não rode scripts de carga/limpeza/correção no banco de desenvolvimento. A checagem de migrações deve confirmar que nenhuma mudança de esquema foi introduzida.
+
+O build do Vite grava em static/react/ e usa emptyOutDir. Antes do build, confira o estado/diff desses artefatos; depois, mantenha somente os artefatos que o build realmente deve gerar e não apague bundles de outros apps manualmente. Preserve a resolução atual de react_build_version; não troque as versões dos templates por números fixos.
+
+Se algum comando falhar por configuração ou ambiente, investigue o motivo, corrija apenas se estiver dentro do escopo autorizado e informe o resultado real. Não declare verificações bem-sucedidas sem executá-las.
+
+## 7. Documentação e entrega
+
+Ao concluir todo o conjunto, faça uma única atualização de instrucoes/maquinas.md, reunindo nela os módulos novos, responsabilidades, fachadas e contratos que realmente mudaram. Não atualize a documentação a cada arquivo. Registre apenas informação durável de estrutura, responsabilidade, comportamento ou contrato; se a refatoração não alterar esses pontos, preserve o documento.
+
+Não altere instrucoes.md, alteracoes_para_realizar.md nem a documentação de outros apps durante a execução deste prompt.
+
+Na resposta final, informe de forma objetiva:
+
+- arquivos/módulos criados e a responsabilidade de cada grupo;
+- fachadas e contratos preservados;
+- verificações executadas e seus resultados;
+- qualquer parte não concluída e o motivo.
+
+Não misture melhorias funcionais com a refatoração. Se a inspeção revelar uma correção de comportamento necessária, documente como pendência separada em vez de incluí-la.

@@ -1,0 +1,228 @@
+<!-- Especificações Técnicas (campos editáveis) -->
+<div class="mb-4">
+    <div class="text-uppercase text-muted fw-bold small mb-2" style="letter-spacing: 0.04em;">
+        Especificações Técnicas ({{ tipo_label }})
+    </div>
+    {% if config_mecanica_json %}
+        <script type="application/json" id="mat-config-mecanica">{{ config_mecanica_json|safe }}</script>
+    {% endif %}
+
+    {% if tipo_selecionado == 'fixador' %}
+        <div class="border rounded-3 bg-light p-3 mb-3" id="bloco-cascata-fixador">
+            <div class="row g-2">
+                <div class="col-6">
+                    <label class="form-label small fw-medium mb-1">1. Categoria do Fixador</label>
+                    <select id="fix-cascata-categoria" class="form-select">
+                        <option value="parafuso">Parafuso</option>
+                        <option value="porca">Porca</option>
+                        <option value="arruela">Arruela</option>
+                        <option value="prisioneiro">Prisioneiro / Barra Roscada</option>
+                        <option value="anel_elastico">Anel Elástico</option>
+                        <option value="pino_chaveta">Chaveta / Pino / Contrapino</option>
+                        <option value="outro">Outro Fixador</option>
+                    </select>
+                </div>
+                <div class="col-6" id="fix-wrap-estilo">
+                    <label class="form-label small fw-medium mb-1" id="fix-lbl-estilo">2. Acionamento / Tipo</label>
+                    <select id="fix-cascata-estilo" class="form-select"></select>
+                </div>
+                <div class="col-6 d-none" id="fix-wrap-cabeca">
+                    <label class="form-label small fw-medium mb-1">3. Tipo de Cabeça (Allen)</label>
+                    <select id="fix-cascata-cabeca" class="form-select">
+                        <option value="cilindrica">Cabeça Cilíndrica (DIN 912 / ISO 4762)</option>
+                        <option value="conica">Cabeça Escareada / Cônica (ISO 10642)</option>
+                        <option value="sem_cabeca">Sem Cabeça (DIN 916 / ISO 4029)</option>
+                    </select>
+                </div>
+                <div class="col-6" id="fix-wrap-norma-sel">
+                    <label class="form-label small fw-medium mb-1">Norma Técnica</label>
+                    <div class="d-flex align-items-center gap-1">
+                        <select id="fix-cascata-norma" class="form-select" style="flex: 1 1 auto; min-width: 0;"></select>
+                        <button type="button"
+                                class="btn btn-outline-primary btn-sm px-2"
+                                style="flex: 0 0 auto; height: 34px; font-weight: 700;"
+                                data-abrir-modal-norma="1"
+                                title="Cadastrar nova norma técnica">+</button>
+                    </div>
+                </div>
+                <div class="col-6" id="fix-wrap-sistema">
+                    <label class="form-label small fw-medium mb-1">Sistema de Rosca</label>
+                    <select id="fix-cascata-sistema" class="form-select">
+                        <option value="metrico">Métrico (ISO / DIN)</option>
+                        <option value="polegada">Polegada (UNC / UNF)</option>
+                    </select>
+                </div>
+                <div class="col-6" id="fix-wrap-rosca-sel">
+                    <label class="form-label small fw-medium mb-1">Rosca / Bitola Padrão</label>
+                    <div class="d-flex align-items-center gap-1">
+                        <select id="fix-cascata-rosca" class="form-select" style="flex: 1 1 auto; min-width: 0;"></select>
+                        <button type="button"
+                                class="btn btn-outline-primary btn-sm px-2"
+                                style="flex: 0 0 auto; height: 34px; font-weight: 700;"
+                                data-abrir-modal-rosca="1"
+                                title="Cadastrar nova rosca / bitola padrão">+</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    {% endif %}
+
+    <div class="row g-2">
+        {% for field in form.campos_tecnicos %}
+            <div class="{% if field.name == 'finalidades' %}col-12{% else %}col-6{% endif %}" data-field-name="{{ field.name }}">
+                {% if field.name == 'liga_metalica' %}
+                    <label for="{{ field.id_for_label }}" class="form-label small fw-medium mb-1">
+                        {{ field.label }}
+                        {% if field.field.required %}<span class="text-danger">*</span>{% endif %}
+                    </label>
+                    <div class="d-flex align-items-center gap-1">
+                        <div style="flex: 1 1 auto; min-width: 0;">{{ field }}</div>
+                        <button type="button"
+                                class="btn btn-outline-primary btn-sm px-2"
+                                style="flex: 0 0 auto; height: 34px; font-weight: 700;"
+                                data-abrir-modal-liga="1"
+                                title="Cadastrar nova liga metálica">+</button>
+                    </div>
+                {% elif field.name == 'bitola_comercial' and tipo_selecionado in 'chapa barra_chata cantoneira tubo_perfil' %}
+                    <label for="select-bitola-comercial" class="form-label small fw-medium mb-1">
+                        {{ field.label }}
+                        {% if field.field.required %}<span class="text-danger">*</span>{% endif %}
+                    </label>
+                    <div class="d-flex align-items-center gap-1">
+                        <select id="select-bitola-comercial" class="form-select" style="flex: 1 1 auto; min-width: 0;"></select>
+                        <button type="button"
+                                class="btn btn-outline-primary btn-sm px-2"
+                                style="flex: 0 0 auto; height: 34px; font-weight: 700;"
+                                data-abrir-modal-bitola="1"
+                                title="Cadastrar nova bitola comercial">+</button>
+                    </div>
+                    <div class="d-none">
+                        {{ field }}
+                    </div>
+                {% elif field.name == 'categoria_isolacao' and tipo_selecionado == 'condutor' %}
+                    <label for="{{ field.id_for_label }}" class="form-label small fw-medium mb-1">
+                        {{ field.label }}
+                        {% if field.field.required %}<span class="text-danger">*</span>{% endif %}
+                    </label>
+                    <div class="d-flex align-items-center gap-1">
+                        <div style="flex: 1 1 auto; min-width: 0;">{{ field }}</div>
+                        <button type="button"
+                                class="btn btn-outline-primary btn-sm px-2"
+                                style="flex: 0 0 auto; height: 34px; font-weight: 700;"
+                                data-abrir-modal-opcao-grupo="categoria_isolacao_condutor"
+                                data-opcao-titulo="Nova Categoria de Isolação"
+                                data-opcao-placeholder="Ex.: Fibra de Vidro + Mica"
+                                data-opcao-select-id="{{ field.id_for_label }}"
+                                title="Cadastrar nova categoria de isolação">+</button>
+                    </div>
+                {% elif field.name == 'substrato' and tipo_selecionado == 'isolacao' %}
+                    <label for="{{ field.id_for_label }}" class="form-label small fw-medium mb-1">
+                        {{ field.label }}
+                        {% if field.field.required %}<span class="text-danger">*</span>{% endif %}
+                    </label>
+                    <div class="d-flex align-items-center gap-1">
+                        <div style="flex: 1 1 auto; min-width: 0;">{{ field }}</div>
+                        <button type="button"
+                                class="btn btn-outline-primary btn-sm px-2"
+                                style="flex: 0 0 auto; height: 34px; font-weight: 700;"
+                                data-abrir-modal-opcao-grupo="substrato_isolacao"
+                                data-opcao-titulo="Novo Substrato de Isolação"
+                                data-opcao-placeholder="Ex.: Papel Aramida (Nomex)"
+                                data-opcao-select-id="{{ field.id_for_label }}"
+                                title="Cadastrar novo substrato">+</button>
+                    </div>
+                {% elif field.name == 'substrato' and tipo_selecionado == 'fita' %}
+                    <label for="{{ field.id_for_label }}" class="form-label small fw-medium mb-1">
+                        {{ field.label }}
+                        {% if field.field.required %}<span class="text-danger">*</span>{% endif %}
+                    </label>
+                    <div class="d-flex align-items-center gap-1">
+                        <div style="flex: 1 1 auto; min-width: 0;">{{ field }}</div>
+                        <button type="button"
+                                class="btn btn-outline-primary btn-sm px-2"
+                                style="flex: 0 0 auto; height: 34px; font-weight: 700;"
+                                data-abrir-modal-opcao-grupo="substrato_fita"
+                                data-opcao-titulo="Novo Substrato de Fita"
+                                data-opcao-placeholder="Ex.: Tecido de Fibra de Vidro"
+                                data-opcao-select-id="{{ field.id_for_label }}"
+                                title="Cadastrar novo substrato de fita">+</button>
+                    </div>
+                {% elif field.name == 'base_quimica' and tipo_selecionado == 'resina_verniz' %}
+                    <label for="{{ field.id_for_label }}" class="form-label small fw-medium mb-1">
+                        {{ field.label }}
+                        {% if field.field.required %}<span class="text-danger">*</span>{% endif %}
+                    </label>
+                    <div class="d-flex align-items-center gap-1">
+                        <div style="flex: 1 1 auto; min-width: 0;">{{ field }}</div>
+                        <button type="button"
+                                class="btn btn-outline-primary btn-sm px-2"
+                                style="flex: 0 0 auto; height: 34px; font-weight: 700;"
+                                data-abrir-modal-opcao-grupo="base_quimica_resina"
+                                data-opcao-titulo="Nova Base Química"
+                                data-opcao-placeholder="Ex.: Epóxi Modificado"
+                                data-opcao-select-id="{{ field.id_for_label }}"
+                                title="Cadastrar nova base química">+</button>
+                    </div>
+                {% elif field.name == 'subtipo' and tipo_selecionado == 'transmissao_movimentacao' %}
+                    <label for="{{ field.id_for_label }}" class="form-label small fw-medium mb-1">
+                        {{ field.label }}
+                        {% if field.field.required %}<span class="text-danger">*</span>{% endif %}
+                    </label>
+                    <div class="d-flex align-items-center gap-1">
+                        <div style="flex: 1 1 auto; min-width: 0;">{{ field }}</div>
+                        <button type="button"
+                                class="btn btn-outline-primary btn-sm px-2"
+                                style="flex: 0 0 auto; height: 34px; font-weight: 700;"
+                                data-abrir-modal-opcao-grupo="subtipo_transmissao"
+                                data-opcao-titulo="Novo Subtipo de Transmissão"
+                                data-opcao-placeholder="Ex.: Acoplamento Elástico"
+                                data-opcao-select-id="{{ field.id_for_label }}"
+                                title="Cadastrar novo subtipo">+</button>
+                    </div>
+                {% else %}
+                    <label for="{{ field.id_for_label }}" class="form-label small fw-medium mb-1">
+                        {{ field.label }}
+                        {% if field.field.required %}<span class="text-danger">*</span>{% endif %}
+                    </label>
+                    {{ field }}
+                    {% if field.help_text %}
+                        <div class="form-text small">{{ field.help_text }}</div>
+                    {% endif %}
+                {% endif %}
+                {% if field.errors %}
+                    <div class="text-danger small mt-1">{{ field.errors|striptags }}</div>
+                {% endif %}
+            </div>
+        {% empty %}
+            <div class="col-12">
+                <div class="text-muted small">Sem parâmetros específicos cadastrados.</div>
+            </div>
+        {% endfor %}
+    </div>
+
+    {% if tipo_selecionado in 'chapa barra_chata cantoneira tubo_perfil fixador condutor' %}
+        <div id="bloco-resumo-derivado" class="mt-3 p-3 rounded-3 border bg-light d-none">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <span class="text-uppercase text-muted fw-bold" style="font-size: 0.72rem; letter-spacing: 0.04em;">
+                    Propriedades Calculadas / Derivadas (Somente Leitura)
+                </span>
+                <span class="badge bg-secondary-subtle text-secondary-emphasis" style="font-size: 0.68rem;">
+                    Automático
+                </span>
+            </div>
+            <div id="resumo-derivado-grid" class="row g-2"></div>
+            <div id="resumo-derivado-vazio" class="text-muted small d-none">
+                Selecione ou cadastre uma bitola (+) para preencher automaticamente as medidas e o peso.
+            </div>
+        </div>
+        {% if form.errors %}
+            <div id="resumo-derivado-erros" class="mt-2">
+                {% for field in form.campos_tecnicos %}
+                    {% if field.errors and field.name in 'espessura_mm largura_mm aba_a_mm aba_b_mm altura_mm diametro_externo_mm espessura_parede_mm densidade_kg_m3 peso_especifico_kg_m2 peso_linear_kg_m rosca_bitola norma' %}
+                        <div class="text-danger small">{{ field.label }}: {{ field.errors|striptags }}</div>
+                    {% endif %}
+                {% endfor %}
+            </div>
+        {% endif %}
+    {% endif %}
+</div>

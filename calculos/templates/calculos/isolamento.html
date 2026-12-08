@@ -13,7 +13,7 @@
             <label class="form-label small fw-semibold">Isolação Principal (Prepreg)</label>
             <select name="iso_principal_id" class="form-select">
                 <option value="">Selecione...</option>
-                {% for opcao in opcoes_isolacao %}
+                {% for opcao in opcoes_isolacao_principal %}
                     <option value="{{ opcao.id }}"
                         {% if overrides.iso_principal and overrides.iso_principal.id == opcao.id %}selected{% endif %}>
                         {{ opcao.nome }}

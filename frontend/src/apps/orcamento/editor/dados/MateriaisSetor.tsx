@@ -1,15 +1,18 @@
-import { Sliders } from "lucide-react";
+import { AlertTriangle, Sliders } from "lucide-react";
 import type {
   AbaDadosSetor,
   ItemManualConfig,
   OpcaoMaterial,
   OrcamentoFormState,
+  SelecaoLegadaMaterial,
 } from "../../editorTypes";
 
 interface MateriaisSetorProps {
   aba: AbaDadosSetor;
   itensAtivosSet: Set<string>;
   materiaisSelecionados: Record<string, string>;
+  selecoesLegadas: Record<string, SelecaoLegadaMaterial>;
+  errosCamposMateriais: Record<string, string>;
   parametros: OrcamentoFormState["parametros"];
   itensManuais: Record<string, ItemManualConfig>;
   catalogoMateriais: Record<string, OpcaoMaterial[]>;
@@ -22,6 +25,8 @@ export function MateriaisSetor({
   aba,
   itensAtivosSet,
   materiaisSelecionados,
+  selecoesLegadas,
+  errosCamposMateriais,
   parametros,
   itensManuais,
   catalogoMateriais,
@@ -118,10 +123,24 @@ export function MateriaisSetor({
           const campo = item.campo_material || item.id;
           const manualCfg = itensManuais[item.id] || { quantidade: "", observacao: "" };
           const opcoes = catalogoMateriais[item.lista_materiais] || [];
+          const valorAtual = materiaisSelecionados[campo] || "";
+          const legada = selecoesLegadas[campo];
+          const mostrarOpcaoLegada =
+            Boolean(legada) &&
+            valorAtual === String(legada.id) &&
+            !opcoes.some((op) => String(op.id) === String(legada.id));
+          const erroCampo = errosCamposMateriais[campo];
+
           return (
             <div
               key={item.id}
-              className="rounded-xl border border-slate-200 bg-slate-50/60 p-4"
+              className={`rounded-xl border p-4 ${
+                erroCampo
+                  ? "border-red-300 bg-red-50/40"
+                  : mostrarOpcaoLegada
+                    ? "border-amber-300 bg-amber-50/40"
+                    : "border-slate-200 bg-slate-50/60"
+              }`}
             >
               <div className="mb-2 flex items-center justify-between gap-2">
                 <span className="text-sm font-bold text-slate-800">{item.nome}</span>
@@ -141,17 +160,49 @@ export function MateriaisSetor({
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">Material</label>
                   <select
-                    value={materiaisSelecionados[campo] || ""}
+                    value={valorAtual}
                     onChange={(e) => onChangeMaterial(campo, e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-none"
+                    className={`w-full rounded-lg border bg-white px-3 py-2 text-sm text-slate-800 focus:outline-none ${
+                      erroCampo
+                        ? "border-red-400 focus:border-red-500"
+                        : mostrarOpcaoLegada
+                          ? "border-amber-400 focus:border-amber-500"
+                          : "border-slate-200 focus:border-blue-500"
+                    }`}
                   >
                     <option value="">Selecionar material...</option>
+                    {mostrarOpcaoLegada && legada && (
+                      <option value={String(legada.id)}>
+                        [Seleção legada incompatível]{" "}
+                        {legada.codigo ? `${legada.codigo} — ` : ""}
+                        {legada.nome}
+                      </option>
+                    )}
                     {opcoes.map((op) => (
                       <option key={op.id} value={String(op.id)}>
                         {op.label} {op.preco_fmt ? `(${op.preco_fmt})` : ""}
                       </option>
                     ))}
                   </select>
+
+                  {mostrarOpcaoLegada && legada && (
+                    <div className="mt-1.5 flex items-start gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800">
+                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                      <span>
+                        Seleção legada incompatível com a finalidade deste campo (
+                        {legada.finalidades.length > 0
+                          ? `finalidades atuais: ${legada.finalidades.join(", ")}`
+                          : "sem finalidade classificada"}
+                        ). Substitua por um material válido antes de salvar.
+                      </span>
+                    </div>
+                  )}
+
+                  {erroCampo && (
+                    <div className="mt-1.5 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-[11px] font-medium text-red-700">
+                      {erroCampo}
+                    </div>
+                  )}
                 </div>
 
                 {item.modo_calculo === "manual_extensivel" && (

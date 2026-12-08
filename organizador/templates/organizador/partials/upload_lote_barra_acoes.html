@@ -1,0 +1,27 @@
+<div class="d-flex justify-content-end gap-2 mb-3" id="actionContainer" style="display: none !important;">
+    <button class="btn btn-outline-primary fw-semibold" type="button" id="btnAbrirModalFinalidadeLote" style="display: none;" onclick="abrirModalFinalidadeAdendos(false)">
+        Definir Finalidade dos Adendos (<span id="badgeQtdAdendosLote">0</span>)
+    </button>
+    <button class="btn btn-outline-secondary fw-semibold" type="button" onclick="limparFila()">Limpar Lista</button>
+    <button class="btn btn-success fw-bold px-4" type="button" id="btnSalvarTudo" onclick="salvarTudo()">Salvar Documentos</button>
+</div>
+
+<div id="bulkActionsContainer" class="card mb-3 p-3 bg-white border-primary" style="display: none; border-left: 4px solid #0d6efd;">
+    <div class="row align-items-end g-2">
+        <div class="col-md-5">
+            <label class="form-label small fw-bold">Aplicar Etapa a todos:</label>
+            <select class="form-select form-select-sm" id="bulkStatus">
+                <option value="">-- Não alterar --</option>
+            </select>
+        </div>
+        <div class="col-md-5">
+            <label class="form-label small fw-bold">Aplicar Responsável a todos:</label>
+            <select class="form-select form-select-sm" id="bulkResp">
+                <option value="">-- Não alterar --</option>
+            </select>
+        </div>
+        <div class="col-md-2">
+            <button class="btn btn-sm btn-outline-primary w-100 fw-bold" type="button" onclick="aplicarATodos()">Aplicar</button>
+        </div>
+    </div>
+</div>

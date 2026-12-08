@@ -1,4 +1,4 @@
-﻿# App Materiais
+# App Materiais
 
 ## Escopo
 
@@ -16,7 +16,7 @@ Catálogo tipado de materiais elétricos e mecânicos, com dados técnicos, cota
 ## Modelos e domínio
 
 - **base.py:** Material comum, categorias/grupos, finalidades múltiplas, dados comerciais e PrecoFornecedorMaterial.
-- **eletricos.py:** Condutor, Isolacao, Fita, Termorretratil, ResinaVerniz, ComponenteMistura, MaterialSolda, CordaoPavio, Calco, Cunha, SensorTemperatura e MaterialAuxiliar.
+- **eletricos.py** (fachada) e **eletricos_parts/:** Condutor (`condutores.py`), Isolacao, Fita e Termorretratil (`isolacoes.py`), ResinaVerniz e ComponenteMistura (`resinas.py`), MaterialSolda e CordaoPavio (`consumiveis.py`), Calco, Cunha, SensorTemperatura e MaterialAuxiliar (`auxiliares.py`).
 - **mecanicos.py:** Chapa, BarraChata, Cantoneira, TuboPerfil, Fixador e TransmissaoMovimentacao.
 - **configuracoes.py:** NormaTecnica, LigaMetalicaConfig, BitolaComercial, RegraCodificacaoMaterial e OpcaoTecnicaMaterial.
 - **models/__init__.py:** reexporta os modelos públicos usados por admin, serviços e outros apps.
@@ -38,11 +38,11 @@ Prefixo global: /materiais/.
 - **materiais/__init__.py** e **materiais/apps.py:** pacote e configuração; apps.py registra a invalidação do cache de configurações.
 - **materiais/models/__init__.py:** API pública dos modelos.
 - **materiais/models/base.py:** base de materiais, finalidades e cotações/preços por fornecedor, incluindo propriedades de preço vigente/principal.
-- **materiais/models/eletricos.py:** modelos e campos técnicos dos materiais elétricos e consumíveis.
+- **materiais/models/eletricos.py** e **materiais/models/eletricos_parts/:** `eletricos.py` atua como fachada de compatibilidade reexportando os 12 modelos elétricos divididos por família em `eletricos_parts/` (`condutores.py`, `isolacoes.py`, `resinas.py`, `consumiveis.py`, `auxiliares.py` e `__init__.py`).
 - **materiais/models/mecanicos.py:** modelos e campos técnicos de peças/estruturais mecânicos.
 - **materiais/models/configuracoes.py:** tabelas configuráveis consumidas pelos formulários, códigos e leitores.
 - **materiais/forms.py:** widget/campo de múltiplas finalidades, formulários por tipo de material, formsets de preços e componentes de mistura.
-- **materiais/admin.py:** listas, filtros, formulários e inlines do Django Admin para materiais e configurações.
+- **materiais/admin.py** e **materiais/admin_modules/:** `admin.py` é o ponto de autodiscovery do Django Admin e reexporta as classes registradas em `admin_modules/` (`base.py` para filtros/inlines/base/Material/PrecoFornecedorMaterial, `eletricos.py`, `mecanicos.py` e `configuracoes.py`).
 - **materiais/urls.py:** declara as rotas; **materiais/views/__init__.py** reexporta as views separadas por responsabilidade.
 - **materiais/views/catalogo.py:** shell do catálogo, serialização JSON, ações em lote e criação rápida de liga, bitola, opção técnica e norma.
 - **materiais/views/configuracoes.py:** serialização e operações de leitura/criação/edição/ativação/exclusão das configurações.
@@ -52,19 +52,24 @@ Prefixo global: /materiais/.
 - **materiais/services/config_service.py:** leitura/cache de configurações técnicas (densidades, normas, bitolas, regras e opções); signals limpam o cache quando a configuração muda.
 - **materiais/services/resumo_service.py:** formata o resumo técnico e os campos de especificação do drawer.
 - **materiais/services/cadastro_rapido_service.py:** valida e cria material estrutural/fixador/transmissão via payload JSON.
+- **materiais/services/finalidades_service.py:** serviço compartilhado (fonte única da verdade) para filtragem e validação por finalidade de `Isolacao` e `Fita`. Define o mapa `MAPA_FINALIDADES_CAMPO_TECNICO` para os 9 campos técnicos (`isolacao_principal`, `isolacao_panqueca`, `isolacao_condutores`, `isolacao_antiaderente`, `fita_condutiva`, `fita_semicondutiva`, `fita_sacrificio`, `fita_acabamento`, `cadarco_fibra_vidro`), os mapas por lista (`FINALIDADES_POR_LISTA_ISOLACAO`, `FINALIDADES_POR_LISTA_FITA`) e helpers compatíveis com SQLite e PostgreSQL (`obter_finalidades_efetivas`, `material_compativel_com_finalidades`, `material_compativel_com_campo`, `filtrar_materiais_por_finalidade`, `filtrar_materiais_por_campo`, `ids_compativeis_para_campo`, `descrever_incompatibilidade`).
 - **materiais/migrations/:** histórico 0001–0023 do esquema; inclui criação/expansão de materiais e tabelas de configuração, dados iniciais de opções/bitolas e migração de preços para cotações por fornecedor. Não reescreva migrações aplicadas.
-- **materiais/tests.py:** scaffold sem testes específicos no estado atual.
+- **materiais/tests.py:** testes automatizados cobrindo o serviço compartilhado de finalidades (`FinalidadesServiceTests`: precedência de `finalidades` sobre campo legado singular, rejeição de valores vazios/desconhecidos, ausência de inferência por categoria/substrato e filtragem por campo técnico).
 
 ### Templates, scripts e React
 
 - **materiais/templates/materiais/lista.html:** shell do catálogo; injeta JSON e carrega static/react/materiais.js e o widget de múltiplas finalidades.
-- **materiais/templates/materiais/partials/detalhe_material.html:** conteúdo HTML do drawer.
+- **materiais/templates/materiais/partials/detalhe_material.html** e **detalhe_material/:** composição do conteúdo HTML do drawer, delegando blocos independentes para `_visualizar.html` (resumo técnico, mistura, cotações e controle em modo leitura), `_form_especificacoes.html` (config JSON, cascata de fixadores, campos técnicos e resumo derivado), `_form_mistura.html` (formset de componentes da mistura) e `_form_precos.html` (formset inline de preços por fornecedor e template vazio).
 - **materiais/templates/materiais/material_form.html** e **material_confirm_delete.html:** telas CRUD tradicionais.
 - **materiais/templates/materiais/widgets/multi_finalidades.html** e **materiais/static/materiais/js/multi_finalidades.js:** marcação e comportamento do campo de múltiplas finalidades.
 - **frontend/src/entries/materiais.tsx:** monta MateriaisApp com o payload inicial.
-- **frontend/src/apps/materiais/MateriaisApp.tsx:** catálogo, filtros, paginação, seleção/ações em lote, drawer e modais de criação rápida.
-- **frontend/src/apps/materiais/ConfiguracoesMateriaisModal.tsx:** interface para gerenciar tabelas de configuração do catálogo.
-- **frontend/src/apps/materiais/mecanicaDrawer.ts:** comportamento dos campos dinâmicos do drawer mecânico, bitolas, cálculos de medidas exibidas e seletores encadeados.
+- **frontend/src/apps/materiais/MateriaisApp.tsx:** coordenador da página do catálogo (cabeçalho, KPIs, atalhos de teclado, shell do drawer, modais e toast), composto pelos módulos abaixo:
+  - **hooks/catalogo/useMateriaisCatalogo.ts:** estado de listagem, busca, filtros, contagens dinâmicas, ordenação, paginação, KPIs e seleção/ações em lote.
+  - **hooks/drawer/usePainelMaterial.ts:** abertura/carregamento do HTML do drawer, reinicialização de widgets (`multi_finalidades.js`, condutor, mistura, mecânica, formset de preços), delegação de eventos e envio do formulário.
+  - **components/catalogo/:** `CatalogoSidebar.tsx` (navegação por tipo com contagens), `FiltrosCatalogo.tsx` (busca, dropdowns e chips de filtros ativos), `TabelaMateriais.tsx` (tabela ordenável, estado vazio e paginação) e `AcoesLote.tsx` (barra contextual e modal de confirmação de exclusão em lote).
+  - **components/cadastro-rapido/:** modais de criação rápida acionados pelo drawer (`CadastroRapidoLigaModal.tsx`, `CadastroRapidoBitolaModal.tsx`, `CadastroRapidoOpcaoModal.tsx` e `CadastroRapidoNormaModal.tsx`).
+- **frontend/src/apps/materiais/ConfiguracoesMateriaisModal.tsx** e **configuracoes/:** coordenador do modal de configurações do catálogo, apoiado por `configuracoes/types.ts`, `configuracoes/useConfiguracoesMateriais.ts` (carga, filtros, estado do formulário e CRUD), `configuracoes/TabelaConfiguracoes.tsx` (listagem compartilhada com ações) e formulários por entidade em `configuracoes/forms/` (`BitolaFormFields.tsx`, `LigaFormFields.tsx`, `NormaFormFields.tsx`, `OpcaoTecnicaFormFields.tsx` e `RegraCodificacaoFormFields.tsx`).
+- **frontend/src/apps/materiais/mecanicaDrawer.ts** e **mecanica_drawer/:** `mecanicaDrawer.ts` é a fachada pública dos widgets dinâmicos do drawer, delegando para `mecanica_drawer/comuns.ts` (tipos, leitura/gravação de config JSON e resumo derivado), `dimensoes.ts` (bitolas comerciais, densidade por liga e cálculo de massa), `fixadores.ts` (cascata de fixadores, normas e roscas), `condutor.ts` (densidade pelo metal base e seção estimada), `codigos.ts` (sugestão automática de código interno) e `precos.ts` (formset inline de cotações).
 - **frontend/src/apps/materiais/types.ts:** tipos dos materiais, fornecedores, filtros, URLs e payload.
 - **frontend/vite.config.ts:** registra a entrada materiais e gera static/react/materiais.js; configuração compartilhada.
 
@@ -72,4 +77,5 @@ Prefixo global: /materiais/.
 
 - Usa cadastros.Fornecedor e cadastros.UnidadeMedida para fornecedores e unidades comerciais.
 - Materiais tipados são consumidos por Máquinas, Cálculos, Organizador e Orçamento. Preserve tipo, IDs, campos técnicos e serialização compatíveis com esses leitores.
+- Em `Isolacao` e `Fita`, os seletores técnicos de Orçamento, Cálculos, Máquinas (Prontuário) e Cadastros (Admin e importação) filtram e validam materiais exclusivamente pelo serviço compartilhado `materiais/services/finalidades_service.py`: quando `finalidades` não está vazio, ele prevalece exclusivamente; o campo legado singular (`Isolacao.aplicacao` / `Fita.finalidade`) só é usado se `finalidades` estiver vazio e o valor for conhecido, sem nunca inferir finalidade por `categoria`, `substrato`, `nome` ou `codigo_material`. Os formulários de cadastro do próprio app Materiais e a busca genérica do Organizador permanecem sem esse filtro.
 

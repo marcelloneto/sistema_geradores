@@ -1,4 +1,4 @@
-﻿# App Cadastros
+# App Cadastros
 
 ## Escopo
 App Django que mantém cadastros de referência e dados técnicos usados por Operação, Máquinas, Cálculos, Listagem e outros módulos. Não há interface React própria nem arquivo de rotas do app; o acesso administrativo ocorre pelo Django Admin.
@@ -20,14 +20,14 @@ Ao salvar DadosEstator, a troca entre bobina Roebel e multiespiras pode sincroni
 - **cadastros/__init__.py:** inicialização do pacote.
 - **cadastros/apps.py:** configuração e nome do app Django.
 - **cadastros/models.py:** modelos, relações, opções e comportamentos dos cadastros acima.
-- **cadastros/admin.py:** registro e configuração do Django Admin; inclui recursos de importação/exportação para fornecedores e dados técnicos, além da administração de usuários e perfis.
+- **cadastros/admin.py:** registro e configuração do Django Admin; inclui recursos de importação/exportação para fornecedores e dados técnicos, além da administração de usuários e perfis. Em `MateriaisBobinagemRoebelAdmin`, filtra os 9 campos técnicos de `Isolacao` e `Fita` por finalidade via `materiais.services.finalidades_service` (preservando valor salvo inativo compatível na edição e adicionando aviso em `help_text` para seleção salva incompatível); em `MateriaisBobinagemRoebelResource`, valida compatibilidade de finalidade na importação (`before_save_instance`) rejeitando FKs incompatíveis.
 - **cadastros/views.py:** sem fluxo próprio de tela/API no estado atual; contém apenas o scaffold de uma view.
 - **cadastros/services/__init__.py:** inicialização do pacote de serviços.
 - **cadastros/services/bobinagem_sync.py:** sincroniza dados de materiais e parâmetros entre única e topo/fundo, preservando valores personalizados e registrando conflitos. É chamado quando muda o tipo de bobina em DadosEstator.
 - **cadastros/management/commands/exportar_usinas_json.py:** exporta clientes e usinas para JSON; pode destacar usinas sem potência.
 - **cadastros/management/commands/importar_usinas_json.py:** importa clientes e usinas de JSON em transação; identifica usinas por CEG ou nome e só sobrescreve dados existentes com --sobrescrever.
 - **cadastros/management/commands/importar_siga_aneel.py:** importa empreendimentos e operadoras a partir do CSV oficial SIGA/ANEEL, com filtros por tipo e situação.
-- **cadastros/tests.py:** cobre sincronização de materiais/parâmetros e cenários da migração de recuperação.
+- **cadastros/tests.py:** cobre sincronização de materiais/parâmetros, cenários da migração de recuperação e filtragem/validação por finalidade em `MateriaisBobinagemRoebelAdmin` e `MateriaisBobinagemRoebelResource` (`FiltroFinalidadeAdminResourceTests`).
 - **cadastros/migrations/:** histórico de evolução do esquema e dados. As migrações 0059 e 0061–0064 tratam de migração/recuperação de dados de bobinagem; 0065_cabo_periferico.py cria registros múltiplos de cabos periféricos. Trate migrações aplicadas como histórico imutável.
 
 ## Integrações e limites

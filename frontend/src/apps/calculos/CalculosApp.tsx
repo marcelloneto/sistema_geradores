@@ -52,8 +52,11 @@ export function CalculosApp({ initialData }: Props) {
   const [condTopoId, setCondTopoId] = useState(
     initialData.simulacao.condutor_topo_id ? String(initialData.simulacao.condutor_topo_id) : ''
   )
+  const isoSecundariaInicial = initialData.calculos?.is_multiespira
+    ? initialData.simulacao.iso_panqueca_id
+    : initialData.simulacao.iso_condutores_id
   const [isoCondId, setIsoCondId] = useState(
-    initialData.simulacao.iso_condutores_id ? String(initialData.simulacao.iso_condutores_id) : '-1'
+    isoSecundariaInicial ? String(isoSecundariaInicial) : '-1'
   )
   const [isoPrincId, setIsoPrincId] = useState(
     initialData.simulacao.iso_principal_id ? String(initialData.simulacao.iso_principal_id) : ''
@@ -70,7 +73,10 @@ export function CalculosApp({ initialData }: Props) {
     setOsNumero(novo.ordem_selecionada?.numero || '')
     setCondFundoId(novo.simulacao.condutor_fundo_id ? String(novo.simulacao.condutor_fundo_id) : '')
     setCondTopoId(novo.simulacao.condutor_topo_id ? String(novo.simulacao.condutor_topo_id) : '')
-    setIsoCondId(novo.simulacao.iso_condutores_id ? String(novo.simulacao.iso_condutores_id) : '-1')
+    const isoSec = novo.calculos?.is_multiespira
+      ? novo.simulacao.iso_panqueca_id
+      : novo.simulacao.iso_condutores_id
+    setIsoCondId(isoSec ? String(isoSec) : '-1')
     setIsoPrincId(novo.simulacao.iso_principal_id ? String(novo.simulacao.iso_principal_id) : '')
     setFolgaMm(String(novo.simulacao.folga_ranhura_mm ?? 0))
     setCoefSeg(String(novo.simulacao.coeficiente_seguranca ?? 1.1))
@@ -125,17 +131,22 @@ export function CalculosApp({ initialData }: Props) {
           os: osNumero,
           condutor_fundo_id: condFundoId,
           condutor_topo_id: condTopoId,
-          iso_condutores_id: isoCondId,
+          ...(payload.calculos?.is_multiespira
+            ? { iso_panqueca_id: isoCondId }
+            : { iso_condutores_id: isoCondId }),
           iso_principal_id: isoPrincId,
           folga_ranhura_mm: folgaMm,
           coeficiente_seguranca: coefSeg,
           sobreposicao_iso_principal_pct: sobrepPct,
         }),
       })
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
-      const data = (await resp.json()) as CalculosPayload
-      setPayload(data)
-      sincronizarFormComPayload(data)
+      const data = await resp.json()
+      if (!resp.ok) {
+        setToast(data?.erro || 'Não foi possível aplicar a simulação.')
+        return
+      }
+      setPayload(data as CalculosPayload)
+      sincronizarFormComPayload(data as CalculosPayload)
       setToast('Simulação recalculada em tempo real.')
     } catch {
       setToast('Não foi possível aplicar a simulação.')
@@ -465,12 +476,21 @@ export function CalculosApp({ initialData }: Props) {
                             className={inputBase}
                           >
                             <option value="-1">Nenhum</option>
-                            {opcoes.isolacoes.map((iso) => (
+                            {opcoes.isolacoes_secundaria.map((iso) => (
                               <option key={iso.id} value={String(iso.id)}>
                                 {iso.nome}
                               </option>
                             ))}
                           </select>
+                          {(() => {
+                            const chaveSec = isMultiespira ? 'iso_panqueca_id' : 'iso_condutores_id'
+                            const leg = payload.simulacao.selecoes_legadas?.[chaveSec]
+                            return leg ? (
+                              <p className="mt-1 text-[11px] font-medium text-amber-700">
+                                Seleção legada incompatível ({leg.nome}): selecione um material válido ou &ldquo;Nenhum&rdquo;.
+                              </p>
+                            ) : null
+                          })()}
                         </div>
 
                         <div className="md:col-span-1">
@@ -523,12 +543,18 @@ export function CalculosApp({ initialData }: Props) {
                             className={inputBase}
                           >
                             <option value="">Selecione...</option>
-                            {opcoes.isolacoes.map((iso) => (
+                            {opcoes.isolacoes_principal.map((iso) => (
                               <option key={iso.id} value={String(iso.id)}>
                                 {iso.nome}
                               </option>
                             ))}
                           </select>
+                          {payload.simulacao.selecoes_legadas?.iso_principal_id && (
+                            <p className="mt-1 text-[11px] font-medium text-amber-700">
+                              Seleção legada incompatível (
+                              {payload.simulacao.selecoes_legadas.iso_principal_id.nome}): substitua por um material válido.
+                            </p>
+                          )}
                         </div>
 
                         <div className="md:col-span-3">

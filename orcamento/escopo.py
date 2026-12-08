@@ -8,6 +8,45 @@ validação) e frontend (etapas 2, 3, 4+ e resultados).
 
 from __future__ import annotations
 
+from materiais.services.finalidades_service import (
+    FINALIDADES_ISOLACAO_CONHECIDAS,
+    FINALIDADES_POR_LISTA_FITA,
+    FINALIDADES_POR_LISTA_ISOLACAO,
+    MAPA_FINALIDADES_CAMPO_TECNICO,
+    filtrar_materiais_por_finalidade,
+    material_compativel_com_finalidades,
+    obter_finalidades_efetivas,
+)
+
+# Wrappers de compatibilidade delegando integralmente ao serviço compartilhado
+FINALIDADES_POR_CAMPO_ISOLACAO: dict[str, tuple[str, frozenset[str]]] = {
+    campo: (spec["rotulo"], spec["finalidades"])
+    for campo, spec in MAPA_FINALIDADES_CAMPO_TECNICO.items()
+    if spec["modelo"] == "Isolacao"
+}
+
+
+def obter_finalidades_efetivas_isolacao(material) -> set[str]:
+    return obter_finalidades_efetivas(material)
+
+
+def isolacao_compativel_com_finalidades(
+    material,
+    finalidades_aceitas: set[str] | frozenset[str],
+) -> bool:
+    return material_compativel_com_finalidades(
+        material, finalidades_aceitas, modelo_esperado="Isolacao"
+    )
+
+
+def filtrar_isolacoes_por_finalidade(
+    materiais,
+    finalidades_aceitas: set[str] | frozenset[str],
+) -> list:
+    return filtrar_materiais_por_finalidade(
+        materiais, finalidades_aceitas, modelo_esperado="Isolacao"
+    )
+
 
 SETORES_CATALOGO: list[dict] = [
     {
@@ -92,7 +131,7 @@ ITENS_CATALOGO: list[dict] = [
         "descricao": "Cálculo de camadas, metros e rolos da isolação principal.",
         "tipos_bobina": ["barra_roebel", "multiespiras"],
         "campo_material": "isolacao_principal",
-        "lista_materiais": "mat_isolacao",
+        "lista_materiais": "mat_isolacao_principal",
         "modo_calculo": "automatico",
         "requisitos": ["croqui_base", "ranhura", "feixe_ou_condutor", "param_iso_principal"],
     },
@@ -103,7 +142,7 @@ ITENS_CATALOGO: list[dict] = [
         "descricao": "Isolação entre espiras em bobinas multiespiras.",
         "tipos_bobina": ["multiespiras"],
         "campo_material": "isolacao_panqueca",
-        "lista_materiais": "mat_isolacao",
+        "lista_materiais": "mat_isolacao_panqueca",
         "modo_calculo": "automatico",
         "requisitos": ["croqui_multiespira", "feixe_ou_condutor"],
     },
@@ -114,7 +153,7 @@ ITENS_CATALOGO: list[dict] = [
         "descricao": "Isolação auxiliar dos condutores / transposição.",
         "tipos_bobina": ["barra_roebel", "multiespiras"],
         "campo_material": "isolacao_condutores",
-        "lista_materiais": "mat_isolacao",
+        "lista_materiais": "mat_isolacao_condutores",
         "modo_calculo": "manual_extensivel",
         "requisitos": [],
     },
@@ -126,7 +165,7 @@ ITENS_CATALOGO: list[dict] = [
         "descricao": "Proteção corona na parte reta com fita condutiva.",
         "tipos_bobina": ["barra_roebel", "multiespiras"],
         "campo_material": "fita_condutiva",
-        "lista_materiais": "mat_fita",
+        "lista_materiais": "mat_fita_condutiva",
         "modo_calculo": "automatico",
         "requisitos": ["croqui_base", "ranhura", "feixe_ou_condutor"],
     },
@@ -148,7 +187,7 @@ ITENS_CATALOGO: list[dict] = [
         "descricao": "Gradiente de potencial nas saídas da ranhura / cabeceiras.",
         "tipos_bobina": ["barra_roebel", "multiespiras"],
         "campo_material": "fita_semicondutiva",
-        "lista_materiais": "mat_fita",
+        "lista_materiais": "mat_fita_semicondutiva",
         "modo_calculo": "automatico",
         "requisitos": ["ranhura", "feixe_ou_condutor", "param_semicondutiva"],
     },

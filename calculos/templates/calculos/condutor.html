@@ -43,11 +43,11 @@
             <label class="form-label small fw-semibold">
                 {% if calculos and calculos.is_multiespira %}Isolação Entre Espiras{% else %}Isolação Transposição{% endif %}
             </label>
-            <select name="iso_condutores_id" class="form-select">
+            <select name="{% if calculos and calculos.is_multiespira %}iso_panqueca_id{% else %}iso_condutores_id{% endif %}" class="form-select">
                 <option value="-1">Nenhum</option>
-                {% for opcao in opcoes_isolacao %}
+                {% for opcao in opcoes_isolacao_secundaria %}
                     <option value="{{ opcao.id }}"
-                        {% if overrides.iso_condutores and overrides.iso_condutores.id == opcao.id %}selected{% endif %}>
+                        {% if calculos and calculos.is_multiespira %}{% if overrides.iso_panqueca and overrides.iso_panqueca.id == opcao.id %}selected{% endif %}{% else %}{% if overrides.iso_condutores and overrides.iso_condutores.id == opcao.id %}selected{% endif %}{% endif %}>
                         {{ opcao.nome }}
                     </option>
                 {% endfor %}

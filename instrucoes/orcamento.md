@@ -20,6 +20,7 @@ Prefixo global: `/orcamento/`.
 - `<int:pk>/editar/`: editor modular React em modo edição (`editar_orcamento`).
 - `<int:pk>/detalhe/`: HTML parcial do drawer com especificações, cálculos e valores (`detalhe_orcamento`).
 - `api/calculo-rapido-condutor/`: `POST` JSON para cálculo rápido de condutor (`api_calculo_rapido_condutor`).
+- `api/materiais/`: `GET` JSON sob demanda (`?listas=...`) retornando apenas as listas de materiais exigidas pelo escopo da Etapa 4 (`api_materiais_editor`).
 - `api/simular/`: `POST` JSON que simula cálculo técnico e custos por setor em memória (`api_simular_orcamento`).
 - `api/criar/`: `POST` JSON para criar novo orçamento modular (`api_criar_orcamento`).
 - `api/<int:pk>/salvar/`: `POST` JSON para atualizar orçamento existente (`api_salvar_orcamento`).
@@ -29,17 +30,17 @@ Prefixo global: `/orcamento/`.
 ### Django
 - **orcamento/__init__.py** e **orcamento/apps.py:** inicialização e configuração do app.
 - **orcamento/models.py:** modelos `Orcamento` (dados gerais, `tipo_bobina`, `tipo_bobinado`, `status`, `escopo_setores`, `escopo_itens`), `DadosGeometricosRoebel` (cotas Roebel fundo/topo, cotas Multiespira `croqui_j/k/l/ponta`, ranhura, folga/espessura de isolação e seção manual do feixe) e `MateriaisOrcamentoRoebel` (FKs de materiais elétricos/consumíveis, parâmetros de sobreposição, sobressalente, coeficiente de segurança e `itens_manuais` extensível para acessórios).
-- **orcamento/escopo.py:** catálogo declarativo (fonte única da verdade) dos 6 setores, itens selecionáveis, compatibilidade por tipo de bobina, requisitos geométricos, presets (`PRESETS_ESCOPO`) e fallback retrocompatível para orçamentos legados (`inferir_escopo_legado`, `resolver_escopo_orcamento`).
+- **orcamento/escopo.py:** catálogo declarativo (fonte única da verdade) dos 6 setores, itens selecionáveis com `lista_materiais` específicas por finalidade tanto para `Isolacao` (`mat_isolacao_principal`, `mat_isolacao_panqueca`, `mat_isolacao_condutores`, `mat_iso_antiaderente`) quanto para `Fita` (`mat_fita_condutiva`, `mat_fita_semicondutiva`, `mat_fita_sacrificio`, `mat_fita_acabamento`, `mat_cadarco`), delegando regras de finalidades para `materiais.services.finalidades_service`, além de requisitos geométricos, presets (`PRESETS_ESCOPO`) e fallback retrocompatível para orçamentos legados (`inferir_escopo_legado`, `resolver_escopo_orcamento`).
 - **orcamento/custos.py:** memória financeira (`calcular_valores_orcamento`) que converte quantitativos do compilador e `itens_manuais` em linhas precificadas (incluindo explosão de sistemas químicos bicomponentes, conversão de rolos/embalagens e agrupamento por setor com subtotais em `setores_resumo`).
-- **orcamento/editor_service.py:** serialização de materiais e orçamento para o editor React (`construir_bootstrap_editor`), persistência transacional (`salvar_orcamento_payload`) e simulação em memória sem tocar o banco (`simular_orcamento_payload`).
-- **orcamento/views.py:** listagem (`lista_orcamentos`), abertura de novo orçamento (`novo_orcamento`), drawer de detalhe (`detalhe_orcamento`), agrupamento de materiais (`get_materiais_agrupados`) e endpoints JSON (`api_calculo_rapido_condutor`, `api_simular_orcamento`, `api_criar_orcamento`, `api_salvar_orcamento`).
+- **orcamento/editor_service.py:** serialização de materiais e orçamento para o editor React (`construir_bootstrap_editor`, incluindo metadados mínimos `selecoes_legadas` para `Isolacao` e `Fita` salvas incompatíveis no modo de edição), validação de finalidade de todos os 9 campos técnicos (`Isolacao` e `Fita`) na simulação e no salvamento (`ValidacaoMateriaisError`, `_validar_finalidades_materiais`), persistência transacional (`salvar_orcamento_payload`) e simulação em memória sem tocar o banco (`simular_orcamento_payload`).
+- **orcamento/views.py:** listagem (`lista_orcamentos`), abertura de novo orçamento (`novo_orcamento`), drawer de detalhe (`detalhe_orcamento`), agrupamento seletivo de materiais (`get_materiais_agrupados` com consulta base única de `Isolacao` ativa e de `Fita` ativa derivadas exclusivamente por finalidade via `finalidades_service`, sem fallback por categoria/substrato, preservando `mat_isolacao` e `mat_fita` para compatibilidade) e endpoints JSON (`api_calculo_rapido_condutor`, `api_materiais_editor`, `api_simular_orcamento`, `api_criar_orcamento`, `api_salvar_orcamento`).
 - **orcamento/views_edicao.py:** view de edição (`editar_orcamento`) que monta o bootstrap do editor React.
 - **orcamento/urls.py:** declaração das rotas de páginas e APIs do app.
 - **orcamento/admin.py:** registro e administração dos modelos no Django Admin.
 - **orcamento/calculos/calculo_rapido_condutor.py:** validação e cálculo puro de área, comprimento total, volume e massa para múltiplas instâncias de condutor (`calcular_condutor_externo`).
 - **orcamento/calculos/calculos.py:** vazio no estado atual (mantido apenas por histórico do pacote).
 - **orcamento/migrations/:** histórico `0001`–`0011` do esquema, incluindo `0011_orcamento_modular_escopo_e_multiespira.py`. Não reescreva migrações aplicadas.
-- **orcamento/tests.py:** testes automatizados cobrindo `CalculoRapidoCondutorTests`, `LinhasSistemaQuimicoTests` e `OrcamentoModularTests` (Roebel só condutor, Multiespira, reisolação sem condutor e acessórios manuais).
+- **orcamento/tests.py:** testes automatizados cobrindo `CalculoRapidoCondutorTests`, `LinhasSistemaQuimicoTests`, `OrcamentoModularTests` (Roebel só condutor, Multiespira, reisolação sem condutor e acessórios manuais), `FiltroFinalidadeIsolacaoTests` e `FiltroFinalidadeFitaTests`.
 
 ### Templates e estáticos
 - **orcamento/templates/orcamento/lista.html:** shell da listagem; injeta `#orcamento-initial-data` e carrega `static/react/orcamento.js`.
@@ -59,13 +60,14 @@ Prefixo global: `/orcamento/`.
   - `fitas/`: `useCalculoFitas.ts` e `FitasModule.tsx` (cálculo helicoidal em sessão com presets Isolante, Condutiva, Semicondutiva e Acabamento).
   - `quimicos/`: `useCalculoQuimicos.ts` e `QuimicosModule.tsx` (cálculo em sessão por `kg/m`, `kg/m²` e `g/peça`).
   - `resumo/`: `ResumoGeralModule.tsx` (consolidação dos dados das demais abas via props).
-- **frontend/src/apps/orcamento/OrcamentoEditorApp.tsx:** composição geral das 5 etapas do editor modular.
+- **frontend/src/apps/orcamento/OrcamentoEditorApp.tsx:** composição geral das 5 etapas do editor modular (`EtapaCadastro` estática e etapas 2–5 carregadas sob demanda via `React.lazy` + `Suspense`).
 - **frontend/src/apps/orcamento/editorTypes.ts:** tipos do bootstrap, estado do formulário, catálogo de escopo e retorno da simulação.
 - **frontend/src/apps/orcamento/editor/:**
   - `hooks/useOrcamentoEditor.ts`: estado do formulário, seleções derivadas, navegação entre etapas, simulação e salvamento.
-  - `services/orcamentoEditorApi.ts`: chamadas HTTP (`simularOrcamentoApi`, `salvarOrcamentoApi`, CSRF).
+  - `hooks/useMateriaisEditor.ts`: carregamento sob demanda e cache incremental em sessão das listas de materiais na Etapa 4 (com `AbortController` e retry).
+  - `services/orcamentoEditorApi.ts`: chamadas HTTP (`buscarMateriaisEditorApi`, `simularOrcamentoApi`, `salvarOrcamentoApi`, CSRF).
   - `components/`: `EditorHeader.tsx`, `StepperEtapas.tsx`, `NavegacaoEtapas.tsx`, `EtapaCadastro.tsx`, `EtapaSetores.tsx`, `EtapaItens.tsx`, `EtapaDados.tsx` e `EtapaResultados.tsx`.
-  - `dados/`: `GeometriaFields.tsx` (campos deduplicados Roebel, Multiespira, ranhura e feixe manual) e `MateriaisSetor.tsx` (parâmetros de processo, seletores de material e quantidades manuais de acessórios).
+  - `dados/`: `GeometriaFields.tsx` (campos deduplicados Roebel, Multiespira, ranhura e feixe manual) e `MateriaisSetor.tsx` (parâmetros de processo, seletores de material com exibição de seleção legada incompatível e erros por campo retornados pelo backend, e quantidades manuais de acessórios).
 - **frontend/vite.config.ts:** registra as entradas `orcamento` e `orcamento_editor` e gera os bundles/chunks em `static/react/`.
 
 ## Dependências e integrações importantes

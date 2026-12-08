@@ -1,4 +1,4 @@
-﻿# App Máquinas
+# App Máquinas
 
 ## Escopo
 
@@ -35,10 +35,10 @@ Prefixo global: /maquinas/.
 - **maquinas/models.py** e **maquinas/admin.py:** scaffolds vazios; os modelos principais e sua administração estão em cadastros.
 - **maquinas/migrations/__init__.py:** pacote de migrações; não há migrações próprias adicionais.
 - **maquinas/urls.py:** registra as páginas e APIs descritas acima.
-- **maquinas/forms.py:** ModelForms para máquina, estator, geometria, periféricos, construtivos, ensaios e materiais de bobinagem; organiza os campos técnicos por grupos e valida entradas.
-- **maquinas/views.py:** lista/serializa máquinas, cria cliente/usina/máquina, renderiza prontuário e OS, recebe gravações JSON, calcula/serializa materiais e trata navegação/exclusão.
-- **maquinas/prontuario_service.py:** constrói o payload de abas e campos do prontuário a partir dos formulários; valida/grava as seções e cabos; aplica overrides em memória, chama CompiladorCalculos e extrai métricas por campo/posição.
-- **maquinas/tests.py:** cobre a renderização das páginas, campos por tipo de bobina, escolha de proteção, modo compartilhado de topo/fundo e cálculo de bobinagem.
+- **maquinas/forms.py** e **maquinas/forms_modules/:** `forms.py` atua como fachada reexportando os ModelForms separados por domínio em `forms_modules/` (`maquina.py`: `DadosMaquinaForm` e `NovaMaquinaForm`; `estator.py`: `DadosEstatorForm`; `geometricos.py`: `DadosGeometricosForm`; `perifericos.py`: `DadosPerifericosForm`; `construtivos.py`: `DadosBobinaForm`; `ensaios.py`: `DadosEnsaiosForm`; `bobinagem.py`: `MateriaisBobinagemRoebelForm`, que filtra os 9 campos técnicos de `Isolacao` e `Fita` por finalidade via `materiais.services.finalidades_service`, preserva valor salvo inativo compatível na edição e registra valores salvos incompatíveis em `selecoes_legadas_incompativeis`, rejeitando-os no POST).
+- **maquinas/views.py** e **maquinas/views_modules/:** `views.py` atua como fachada reexportando as views e APIs consumidas por `urls.py`, divididas em `views_modules/` (`catalogo.py`: serialização do catálogo, `MaquinaListView` e `ListaOSView`; `cadastro.py`: criação/exclusão de máquina, inicialização de blocos técnicos, APIs de cliente/usina/unidades e navegação para Cálculos; `prontuario.py`: renderização das abas React do prontuário e APIs `ProntuarioSalvarApiView`/`BobinagemCalcularApiView`; `materiais.py`: `ListagemMateriaisMaquinaApiView`).
+- **maquinas/prontuario_service.py** e **maquinas/prontuario/:** `prontuario_service.py` atua como fachada reexportando `serializar_prontuario_completo`, `salvar_secao_prontuario`, `calcular_bobinagem_dinamico`, `_fmt_num` e helpers internos, divididos em `prontuario/` (`comuns.py`: formatação numérica, contexto de bobina e helpers de acesso/cópia; `cabos_perifericos.py`: serialização, validação e persistência de cabos; `bobinagem.py`: overrides em memória, chamada a `CompiladorCalculos` e métricas por lado/posição; `serializacao.py`: campos — incluindo `selecao_legada` —, grupos, abas e payload completo; `persistencia.py`: gravação transacional por seção, validações e sincronizações).
+- **maquinas/tests.py:** cobre a renderização das páginas, campos por tipo de bobina, escolha de proteção, modo compartilhado de topo/fundo, cálculo de bobinagem e filtragem/validação por finalidade no formulário e no prontuário (`FiltroFinalidadeMaquinasTests`).
 
 ### Templates e React
 
@@ -47,11 +47,11 @@ Prefixo global: /maquinas/.
 - **maquinas/templates/maquinas/lista_os.html:** página Django das OS vinculadas à máquina.
 - **maquinas/templates/maquinas/base.html, home.html, estator.html, geometricos.html, perifericos.html, construtivos.html, ensaios.html e bobinagem_roebel.html:** templates anteriores presentes; as views atuais renderizam o shell React para o prontuário. Confirme referências antes de alterar/remover.
 - **frontend/src/entries/maquinas.tsx:** lê JSON inicial e monta MaquinasApp.
-- **frontend/src/apps/maquinas/MaquinasApp.tsx:** catálogo, filtros, cadastro, chamadas de API e exclusão.
+- **frontend/src/apps/maquinas/MaquinasApp.tsx** e **catalogo/:** `MaquinasApp.tsx` coordena a página do catálogo (cabeçalho, KPIs, atalhos, APIs de criação/exclusão, integração com `QuickAddCadastrosModals` e toast), apoiado por `catalogo/useMaquinasCatalogo.ts` (filtros, contagens cruzadas de clientes, ordenação e KPIs), `catalogo/FiltrosMaquinas.tsx`, `catalogo/ResultadosMaquinas.tsx` (tabela e cartões), `catalogo/NovaMaquinaModal.tsx` e `catalogo/ExcluirMaquinaModal.tsx`.
 - **frontend/src/apps/maquinas/types.ts:** opções, item de máquina e contrato de dados inicial do catálogo.
 - **frontend/src/entries/maquina_prontuario.tsx:** monta o app de prontuário.
-- **frontend/src/apps/maquinas/prontuario/MaquinaProntuarioApp.tsx:** renderiza abas/seções, edita campos e cabos, salva alterações e solicita/recalcula a prévia de bobinagem.
-- **frontend/src/apps/maquinas/prontuario/types.ts:** contratos de campo, seção, abas, cabos, posições e resultados de bobinagem.
+- **frontend/src/apps/maquinas/prontuario/MaquinaProntuarioApp.tsx**, **helpers.ts** e **components/:** `MaquinaProntuarioApp.tsx` coordena o estado das abas, bobinagem por posição, modal de edição, chamadas de API e prévia em tempo real; `helpers.ts` concentra regras puras de divisão de barras topo/fundo, proteção condutiva/semicondutiva, formatação decimal e extração de mapa de bobinagem; `components/` separa `ProntuarioHeader.tsx` (cabeçalho e navegação de abas), `BobinagemView.tsx` (sub-abas por posição, cópia do topo, sinalização de `[Seleção legada incompatível]` + alerta e badges de cálculo), `SecoesProntuarioView.tsx` (visualização por seção, toggle de barras e cabos periféricos) e `EditarSecaoModal.tsx` (edição por seção e cabos dinâmicos).
+- **frontend/src/apps/maquinas/prontuario/types.ts:** contratos de campo (incluindo `selecao_legada`), seção, abas, cabos, posições e resultados de bobinagem.
 - **frontend/vite.config.ts:** registra as entradas maquinas e maquina_prontuario e gera seus bundles em static/react/.
 
 ## Integrações

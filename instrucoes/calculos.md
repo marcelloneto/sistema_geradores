@@ -1,4 +1,4 @@
-﻿# App Cálculos
+# App Cálculos
 
 ## Escopo
 App Django com interface React para calcular e simular materiais e dimensões de bobinas/barras de geradores. O compilador Python também é usado por Máquinas e Orçamento; mudanças no formato do resultado podem afetar esses consumidores.
@@ -24,11 +24,11 @@ Prefixo global: /calculos/.
 - **calculos/__init__.py:** inicialização do pacote.
 - **calculos/apps.py:** registra, no carregamento do app, os sinais de invalidação do cache de parâmetros.
 - **calculos/urls.py:** rotas da tela e da API.
-- **calculos/views.py:** serializa resultados para JSON, monta o estado inicial, renderiza react_shell.html e processa a API.
+- **calculos/views.py:** serializa resultados para JSON, monta o estado inicial (incluindo `opcoes.isolacoes_principal`, `opcoes.isolacoes_secundaria`, `iso_panqueca_id` e `selecoes_legadas`), renderiza `react_shell.html` e processa a API (`api_compilar_calculos`, validando IDs recebidos via `validar_dados_simulacao` e retornando HTTP 400 com `erros_campos` quando houver seleção incompatível).
 - **calculos/forms.py:** vazio no estado atual; não participa do fluxo conhecido.
 - **calculos/models.py:** modelo ParametroCalculo, com chave técnica, grupo, valor, unidade, descrição e status ativo.
 - **calculos/admin.py:** edição, filtro e pesquisa dos parâmetros no Django Admin.
-- **calculos/services/calculos_service.py:** seleciona OS/máquina, combina dados cadastrados com overrides da sessão e invoca CompiladorCalculos.
+- **calculos/services/calculos_service.py:** seleciona OS/máquina, combina dados cadastrados com overrides da sessão, filtra e valida `Isolacao` por finalidade via `materiais.services.finalidades_service` (separando `opcoes_isolacao_principal` e `opcoes_isolacao_secundaria` conforme Roebel ou Multiespiras, rejeitando seleções incompatíveis via `validar_dados_simulacao` e sinalizando valores salvos incompatíveis em `selecoes_legadas`), e invoca `CompiladorCalculos`. Não carrega lista de `Fita` não utilizada.
 - **calculos/services/parametros_service.py:** consulta parâmetros ativos com cache e o invalida ao salvar/excluir ParametroCalculo.
 - **calculos/services/inicializacao_service.py:** classe Iniciar, que coordena serviços de sessão, máquina e material.
 - **calculos/services/session_service.py:** tratamento de estado de cálculo em sessão.
@@ -43,14 +43,14 @@ Prefixo global: /calculos/.
 - **calculos/calculos/eletrica.py:** helpers de densidade de corrente e campo elétrico; sem consumidor localizado no código atual.
 - **calculos/calculos/estator.py:** helper de área de espira; sem consumidor localizado no código atual.
 - **calculos/migrations/0001_initial.py** e **0002_popular_parametros_calculo.py:** criam o modelo e carregam parâmetros iniciais.
-- **calculos/tests.py:** scaffold sem testes específicos no estado atual.
+- **calculos/tests.py:** testes automatizados cobrindo `CalculosFinalidadeTests` (listas separadas de isolação principal e secundária para Roebel e Multiespiras, rejeição HTTP 400 na API para IDs incompatíveis sem gravar na sessão e sinalização de `selecoes_legadas`).
 - **calculos/templates/calculos/react_shell.html:** template usado pelas views para montar container, JSON inicial, CSS e bundle React.
 - **calculos/templates/calculos/home.html, condutor.html, isolamento.html, pintura.html, consolidado.html** e **partials/card_dimensoes_barra.html:** templates Django antigos presentes no app; não são renderizados pelas rotas atuais de views.py, que usam o shell React. Confirme referências antes de alterar/remover.
 
 ### React
 - **frontend/src/entries/calculos.tsx:** lê #calculos-initial-data e monta o app em #react-calculos-root.
-- **frontend/src/apps/calculos/CalculosApp.tsx:** estado, seleção de OS, simulação/reset, navegação entre seções e apresentação dos resultados.
-- **frontend/src/apps/calculos/types.ts:** tipos do payload inicial, simulação e dados de resultado. O resultado do compilador é parcialmente dinâmico.
+- **frontend/src/apps/calculos/CalculosApp.tsx:** estado, seleção de OS, simulação/reset (enviando `iso_panqueca_id` em multiespiras e `iso_condutores_id` em Roebel), exibição de alertas para `selecoes_legadas` e erros de validação HTTP 400, navegação entre seções e apresentação dos resultados.
+- **frontend/src/apps/calculos/types.ts:** tipos do payload inicial (`isolacoes_principal`, `isolacoes_secundaria`, `selecoes_legadas`), simulação e dados de resultado. O resultado do compilador é parcialmente dinâmico.
 - **frontend/src/apps/calculos/CardDimensoesBarra.tsx:** cartões e formatação de medidas geométricas.
 - **frontend/vite.config.ts:** inclui a entrada calculos e gera static/react/calculos.js; configuração compartilhada do frontend.
 

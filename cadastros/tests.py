@@ -280,3 +280,86 @@ class SincronizacaoMateriaisBobinagemTests(TestCase):
         unica_m = MateriaisBobinagemRoebel.objects.get(maquina=maq_m, posicao="unica")
         self.assertEqual(unica_m.isolacao_principal_id, self.iso1.id)
         self.assertEqual(unica_m.coeficiente_seguranca_bobinas, Decimal("1"))  # conflito não sobrescrito
+
+
+class FiltroFinalidadeAdminResourceTests(TestCase):
+    def setUp(self):
+        self.iso_principal = Isolacao.objects.create(
+            codigo_material="ADM-I1", nome="Mica Principal", finalidades=["principal"], ativo=True
+        )
+        self.iso_principal_inativa = Isolacao.objects.create(
+            codigo_material="ADM-I2", nome="Mica Inativa", finalidades=["principal"], ativo=False
+        )
+        self.iso_estrutural = Isolacao.objects.create(
+            codigo_material="ADM-I3", nome="Placa Estrutural", finalidades=["estrutural"], ativo=True
+        )
+        self.fita_condutiva = Fita.objects.create(
+            codigo_material="ADM-F1", nome="Fita Condutiva", finalidades=["condutiva"], ativo=True
+        )
+        self.fita_semicondutiva = Fita.objects.create(
+            codigo_material="ADM-F2", nome="Fita Semicondutiva", finalidades=["semicondutiva"], ativo=True
+        )
+        self.maq = Maquina.objects.create(numero_serie="ADM-FIN-01")
+
+    def test_admin_formfield_filtra_por_finalidade_e_sinaliza_legado(self):
+        from django.contrib.admin.sites import AdminSite
+        from django.test import RequestFactory
+        from cadastros.admin import MateriaisBobinagemRoebelAdmin
+
+        rf = RequestFactory()
+        request = rf.get("/admin/cadastros/materiaisbobinagemroebel/")
+        admin_obj = MateriaisBobinagemRoebelAdmin(MateriaisBobinagemRoebel, AdminSite())
+
+        # Novo registro: apenas ativos compatíveis
+        form_novo = admin_obj.get_form(request, obj=None)()
+        self.assertEqual(
+            set(form_novo.fields["isolacao_principal"].queryset.values_list("id", flat=True)),
+            {self.iso_principal.id},
+        )
+        self.assertEqual(
+            set(form_novo.fields["fita_condutiva"].queryset.values_list("id", flat=True)),
+            {self.fita_condutiva.id},
+        )
+
+        # Registro existente com inativo compatível preserva opção atual
+        reg_inativo = MateriaisBobinagemRoebel.objects.create(
+            maquina=self.maq, posicao="topo", isolacao_principal=self.iso_principal_inativa
+        )
+        form_inativo = admin_obj.get_form(request, obj=reg_inativo)()
+        self.assertIn(
+            self.iso_principal_inativa.id,
+            set(form_inativo.fields["isolacao_principal"].queryset.values_list("id", flat=True)),
+        )
+
+        # Registro existente com incompatível não entra no queryset e recebe help_text de aviso
+        reg_incomp = MateriaisBobinagemRoebel.objects.create(
+            maquina=self.maq, posicao="fundo", isolacao_principal=self.iso_estrutural
+        )
+        form_incomp = admin_obj.get_form(request, obj=reg_incomp)()
+        self.assertNotIn(
+            self.iso_estrutural.id,
+            set(form_incomp.fields["isolacao_principal"].queryset.values_list("id", flat=True)),
+        )
+        self.assertIn("incompatível", form_incomp.fields["isolacao_principal"].help_text.lower())
+
+    def test_resource_importacao_rejeita_atribuicao_incompativel(self):
+        from django.core.exceptions import ValidationError
+        from cadastros.admin import MateriaisBobinagemRoebelResource
+
+        resource = MateriaisBobinagemRoebelResource()
+        inst_invalida = MateriaisBobinagemRoebel(
+            maquina=self.maq,
+            isolacao_principal=self.iso_estrutural,
+            fita_condutiva=self.fita_semicondutiva,
+        )
+        with self.assertRaises(ValidationError) as ctx:
+            resource.before_save_instance(inst_invalida)
+        self.assertIn("isolacao_principal", ctx.exception.message_dict)
+        self.assertIn("fita_condutiva", ctx.exception.message_dict)
+
+        inst_valida = MateriaisBobinagemRoebel(
+            maquina=self.maq,
+            isolacao_principal=self.iso_principal,
+            fita_condutiva=self.fita_condutiva,
+        )
+        resource.before_save_instance(inst_valida)

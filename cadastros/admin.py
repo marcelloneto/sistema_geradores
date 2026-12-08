@@ -672,6 +672,15 @@ class DadosConstrutivosBobinaAdmin(ImportExportModelAdmin):
     )
 
 
+from django.core.exceptions import ValidationError
+from materiais.services.finalidades_service import (
+    MAPA_FINALIDADES_CAMPO_TECNICO,
+    descrever_incompatibilidade,
+    ids_compativeis_para_campo,
+    material_compativel_com_campo,
+)
+
+
 class MateriaisBobinagemRoebelResource(resources.ModelResource):
     maquina = fields.Field(
         column_name="maquina",
@@ -740,6 +749,15 @@ class MateriaisBobinagemRoebelResource(resources.ModelResource):
             "coeficiente_seguranca_bobinas",
         )
 
+    def before_save_instance(self, instance, *args, **kwargs):
+        erros = {}
+        for campo in MAPA_FINALIDADES_CAMPO_TECNICO:
+            obj = getattr(instance, campo, None)
+            if obj is not None and not material_compativel_com_campo(obj, campo):
+                erros[campo] = descrever_incompatibilidade(obj, campo)
+        if erros:
+            raise ValidationError(erros)
+
 
 @admin.register(MateriaisBobinagemRoebel)
 class MateriaisBobinagemRoebelAdmin(ImportExportModelAdmin):
@@ -758,13 +776,63 @@ class MateriaisBobinagemRoebelAdmin(ImportExportModelAdmin):
         "maquina__numero_serie",
     )
 
+    def get_form(self, request, obj=None, **kwargs):
+        request._materiais_bobinagem_obj = obj
+        try:
+            return super().get_form(request, obj=obj, **kwargs)
+        finally:
+            if hasattr(request, "_materiais_bobinagem_obj"):
+                delattr(request, "_materiais_bobinagem_obj")
+
     def formfield_for_foreignkey(self, db_field, request, **kwargs):
-        if db_field.name in MateriaisBobinagemRoebelResource.MODELS_POR_CAMPO:
+        obj_atual = getattr(request, "_materiais_bobinagem_obj", None)
+        aviso_legado = ""
+
+        if db_field.name in MAPA_FINALIDADES_CAMPO_TECNICO:
+            ativos_qs = db_field.related_model.objects.filter(ativo=True).order_by(
+                "codigo_material", "nome"
+            )
+            ids_validos = ids_compativeis_para_campo(ativos_qs, db_field.name)
+            if obj_atual is not None and obj_atual.pk:
+                atual_id = getattr(obj_atual, f"{db_field.name}_id", None)
+                if atual_id:
+                    atual_obj = db_field.related_model.objects.filter(pk=atual_id).first()
+                    if atual_obj is not None:
+                        if material_compativel_com_campo(atual_obj, db_field.name):
+                            if atual_id not in ids_validos:
+                                ids_validos.append(atual_id)
+                        else:
+                            aviso_legado = (
+                                f"Seleção legada incompatível salva atualmente: "
+                                f"{descrever_incompatibilidade(atual_obj, db_field.name)}"
+                            )
             kwargs["queryset"] = db_field.related_model.objects.filter(
-                ativo=True
+                pk__in=ids_validos
+            ).order_by("codigo_material", "nome")
+        elif db_field.name in MateriaisBobinagemRoebelResource.MODELS_POR_CAMPO:
+            atual_id = (
+                getattr(obj_atual, f"{db_field.name}_id", None)
+                if obj_atual is not None and obj_atual.pk
+                else None
+            )
+            if atual_id:
+                from django.db.models import Q
+
+                filtro = Q(ativo=True) | Q(pk=atual_id)
+            else:
+                filtro = {"ativo": True}
+            kwargs["queryset"] = (
+                db_field.related_model.objects.filter(filtro)
+                if not isinstance(filtro, dict)
+                else db_field.related_model.objects.filter(**filtro)
             ).order_by("codigo_material", "nome")
 
-        return super().formfield_for_foreignkey(db_field, request, **kwargs)
+        formfield = super().formfield_for_foreignkey(db_field, request, **kwargs)
+        if aviso_legado and formfield is not None:
+            formfield.help_text = (
+                f"{formfield.help_text} — {aviso_legado}" if formfield.help_text else aviso_legado
+            )
+        return formfield
 
     fieldsets = (
         ("Máquina", {

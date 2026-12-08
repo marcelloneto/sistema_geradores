@@ -10,6 +10,7 @@ import type {
   SimulacaoOrcamentoResult,
 } from "../../editorTypes";
 import { salvarOrcamentoApi, simularOrcamentoApi } from "../services/orcamentoEditorApi";
+import { useMateriaisEditor } from "./useMateriaisEditor";
 
 export const ETAPAS: EtapaDefinicao[] = [
   { id: "cadastro", num: 1, label: "Informações Cadastrais", sub: "Cliente, equipamento e tipo" },
@@ -30,6 +31,7 @@ export function useOrcamentoEditor(initialData: OrcamentoEditorInitialData) {
 
   const [salvando, setSalvando] = useState(false);
   const [erroSalvar, setErroSalvar] = useState("");
+  const [errosCamposMateriais, setErrosCamposMateriais] = useState<Record<string, string>>({});
 
   const tipoBobina = form.dados_gerais.tipo_bobina || "barra_roebel";
   const isRoebel = tipoBobina === "barra_roebel";
@@ -128,6 +130,32 @@ export function useOrcamentoEditor(initialData: OrcamentoEditorInitialData) {
     [presetsCatalogo, tipoBobina]
   );
 
+  // Listas de materiais necessárias apenas para os itens selecionados na Etapa 3
+  const listasMateriaisNecessarias = useMemo(() => {
+    const listas = new Set<string>();
+    for (const item of itensCatalogo) {
+      if (itensAtivosSet.has(item.id) && item.lista_materiais) {
+        listas.add(item.lista_materiais);
+      }
+    }
+    if (temCondutorNoEscopo) {
+      listas.add("condutores");
+    }
+    return Array.from(listas).sort();
+  }, [itensCatalogo, itensAtivosSet, temCondutorNoEscopo]);
+
+  const {
+    materiaisCache,
+    carregandoMateriais,
+    erroMateriais,
+    recarregarMateriais,
+  } = useMateriaisEditor({
+    urlMateriais: initialData.urls.materiais,
+    materiaisIniciais: initialData.materiais,
+    listasNecessarias: listasMateriaisNecessarias,
+    ativo: etapa === "dados",
+  });
+
   // Helpers de atualização de estado
   const setDadosGerais = (campo: keyof OrcamentoFormState["dados_gerais"], valor: string) => {
     setForm((prev) => ({
@@ -160,10 +188,25 @@ export function useOrcamentoEditor(initialData: OrcamentoEditorInitialData) {
   };
 
   const setMaterial = (campo: string, valor: string) => {
-    setForm((prev) => ({
-      ...prev,
-      materiais: { ...prev.materiais, [campo]: valor },
-    }));
+    setErrosCamposMateriais((prev) => {
+      if (!(campo in prev)) return prev;
+      const prox = { ...prev };
+      delete prox[campo];
+      return prox;
+    });
+    setForm((prev) => {
+      const legadasAtuais = prev.selecoes_legadas || {};
+      let novasLegadas = legadasAtuais;
+      if (campo in legadasAtuais && valor !== String(legadasAtuais[campo].id)) {
+        novasLegadas = { ...legadasAtuais };
+        delete novasLegadas[campo];
+      }
+      return {
+        ...prev,
+        materiais: { ...prev.materiais, [campo]: valor },
+        selecoes_legadas: novasLegadas,
+      };
+    });
   };
 
   const setParametro = (campo: keyof OrcamentoFormState["parametros"], valor: string) => {
@@ -268,8 +311,12 @@ export function useOrcamentoEditor(initialData: OrcamentoEditorInitialData) {
     const res = await simularOrcamentoApi(initialData.urls.simular, montarPayload());
     if (res.ok) {
       setSimulacao(res.data);
+      setErrosCamposMateriais({});
     } else {
       setErroSimulacao(res.erro);
+      if (res.erros_campos) {
+        setErrosCamposMateriais(res.erros_campos);
+      }
     }
     setSimulando(false);
   }, [initialData.urls.simular, montarPayload]);
@@ -294,6 +341,9 @@ export function useOrcamentoEditor(initialData: OrcamentoEditorInitialData) {
       window.location.href = res.data.redirect_url || initialData.urls.lista;
     } else {
       setErroSalvar(res.erro);
+      if (res.erros_campos) {
+        setErrosCamposMateriais(res.erros_campos);
+      }
       setSalvando(false);
     }
   };
@@ -335,6 +385,7 @@ export function useOrcamentoEditor(initialData: OrcamentoEditorInitialData) {
     erroSimulacao,
     salvando,
     erroSalvar,
+    errosCamposMateriais,
     isRoebel,
     isMultiespira,
     setoresCatalogo,
@@ -348,6 +399,10 @@ export function useOrcamentoEditor(initialData: OrcamentoEditorInitialData) {
     precisaBlocoGeometria,
     setoresAtivosDados,
     presetsVisiveis,
+    materiaisCache,
+    carregandoMateriais,
+    erroMateriais,
+    recarregarMateriais,
     podeAvancar,
     setDadosGerais,
     setGeometria,

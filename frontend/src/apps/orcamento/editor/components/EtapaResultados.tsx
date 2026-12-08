@@ -214,3 +214,5 @@ export function EtapaResultados({
     </div>
   );
 }
+
+export default EtapaResultados;

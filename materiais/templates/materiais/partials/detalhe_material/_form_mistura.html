@@ -1,0 +1,48 @@
+<!-- Componentes da Mistura (exibido para Resina / Verniz / Tinta / Massa) -->
+{% if mistura_formset %}
+    <div class="mb-4 p-3 bg-light border rounded-3" id="bloco-componentes-mistura">
+        <div class="text-uppercase text-muted fw-bold small mb-1" style="letter-spacing: 0.04em;">
+            Componentes da Mistura (se Bicomponente / Multicomponente)
+        </div>
+        <p class="text-muted small mb-2">
+            Vincule os componentes individuais (Parte A, Parte B, Diluente) e suas proporções.
+        </p>
+        {{ mistura_formset.management_form }}
+        {% for mform in mistura_formset %}
+            <div class="border rounded-2 bg-white p-2 mb-2">
+                {% for hidden in mform.hidden_fields %}{{ hidden }}{% endfor %}
+                <div class="row g-2 align-items-end">
+                    <div class="col-6">
+                        <label class="form-label small mb-1">Função</label>
+                        {{ mform.papel }}
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small mb-1">Material Componente</label>
+                        {{ mform.componente }}
+                    </div>
+                    <div class="col-5">
+                        <label class="form-label small mb-1">Proporção</label>
+                        {{ mform.proporcao }}
+                    </div>
+                    <div class="col-5">
+                        <label class="form-label small mb-1">Base</label>
+                        {{ mform.tipo_proporcao }}
+                    </div>
+                    {% if mform.instance.pk %}
+                        <div class="col-2 text-end">
+                            <div class="form-check">
+                                {{ mform.DELETE }}
+                                <label class="form-check-label small text-danger" for="{{ mform.DELETE.id_for_label }}">
+                                    Del
+                                </label>
+                            </div>
+                        </div>
+                    {% endif %}
+                </div>
+                {% if mform.errors %}
+                    <div class="text-danger small mt-1">{{ mform.errors }}</div>
+                {% endif %}
+            </div>
+        {% endfor %}
+    </div>
+{% endif %}

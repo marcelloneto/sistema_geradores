@@ -479,3 +479,87 @@ class ProntuarioBarrasEBobinagemTests(TestCase):
         self.assertEqual(res_comp["escopo"], "consolidado")
         metricas_c = {m["label"]: m["valor"] for m in res_comp["campos"]["condutor"]["metricas"]}
         self.assertEqual(metricas_c["Cobre total"], esperado_cons_iguais)
+
+
+class FiltroFinalidadeMaquinasTests(TestCase):
+    def setUp(self):
+        self.iso_principal = Isolacao.objects.create(
+            codigo_material="MAQ-FIN-I1", nome="Mica Principal", finalidades=["principal"], ativo=True
+        )
+        self.iso_principal_inativa = Isolacao.objects.create(
+            codigo_material="MAQ-FIN-I2", nome="Mica Principal Inativa", finalidades=["principal"], ativo=False
+        )
+        self.iso_estrutural = Isolacao.objects.create(
+            codigo_material="MAQ-FIN-I3", nome="Placa Estrutural", finalidades=["estrutural"], ativo=True
+        )
+        self.fita_condutiva = Fita.objects.create(
+            codigo_material="MAQ-FIN-F1", nome="Fita Condutiva", finalidades=["condutiva"], ativo=True
+        )
+        self.fita_semicondutiva = Fita.objects.create(
+            codigo_material="MAQ-FIN-F2", nome="Fita Semicondutiva", finalidades=["semicondutiva"], ativo=True
+        )
+        self.maq = Maquina.objects.create(numero_serie="MAQ-FIN-001")
+        DadosEstator.objects.create(maquina=self.maq, tipo_bobina="barra_roebel")
+
+    def test_form_filtra_querysets_preserva_inativo_compativel_e_rejeita_incompativel(self):
+        from maquinas.forms import MateriaisBobinagemRoebelForm
+
+        # Novo registro: apenas ativos compatíveis
+        form_novo = MateriaisBobinagemRoebelForm()
+        self.assertEqual(
+            set(form_novo.fields["isolacao_principal"].queryset.values_list("id", flat=True)),
+            {self.iso_principal.id},
+        )
+        self.assertEqual(
+            set(form_novo.fields["fita_condutiva"].queryset.values_list("id", flat=True)),
+            {self.fita_condutiva.id},
+        )
+        self.assertEqual(
+            set(form_novo.fields["fita_semicondutiva"].queryset.values_list("id", flat=True)),
+            {self.fita_semicondutiva.id},
+        )
+
+        # Registro existente com inativo compatível preserva o valor atual no queryset
+        mat_inativo_ok = MateriaisBobinagemRoebel.objects.create(
+            maquina=self.maq,
+            posicao="topo",
+            isolacao_principal=self.iso_principal_inativa,
+        )
+        form_inativo = MateriaisBobinagemRoebelForm(instance=mat_inativo_ok)
+        self.assertIn(
+            self.iso_principal_inativa.id,
+            set(form_inativo.fields["isolacao_principal"].queryset.values_list("id", flat=True)),
+        )
+        self.assertEqual(form_inativo.selecoes_legadas_incompativeis, {})
+
+        # Registro existente com material incompatível sinaliza legado e rejeita POST com ID incompatível
+        mat_incomp = MateriaisBobinagemRoebel.objects.create(
+            maquina=self.maq,
+            posicao="fundo",
+            isolacao_principal=self.iso_estrutural,
+            fita_condutiva=self.fita_semicondutiva,
+        )
+        form_leg = MateriaisBobinagemRoebelForm(instance=mat_incomp)
+        self.assertIn("isolacao_principal", form_leg.selecoes_legadas_incompativeis)
+        self.assertIn("fita_condutiva", form_leg.selecoes_legadas_incompativeis)
+        self.assertNotIn(
+            self.iso_estrutural.id,
+            set(form_leg.fields["isolacao_principal"].queryset.values_list("id", flat=True)),
+        )
+
+        form_post_invalido = MateriaisBobinagemRoebelForm(
+            data={
+                "isolacao_principal": str(self.iso_estrutural.id),
+                "fita_condutiva": str(self.fita_semicondutiva.id),
+                "sobreposicao_iso_principal": "50.00",
+                "sobreposicao_semicondutiva": "50.00",
+                "comprimento_semicondutiva_cabeceira_mm": "200.00",
+                "sobreposicao_fibra_vidro": "30.00",
+                "sobressalente_bobinas": "0",
+                "coeficiente_seguranca_bobinas": "1.00",
+            },
+            instance=mat_incomp,
+        )
+        self.assertFalse(form_post_invalido.is_valid())
+        self.assertIn("isolacao_principal", form_post_invalido.errors)
+        self.assertIn("fita_condutiva", form_post_invalido.errors)

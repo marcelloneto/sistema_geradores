@@ -1,13 +1,25 @@
+import { Suspense, lazy } from "react";
+import { Loader2 } from "lucide-react";
 import type { OrcamentoEditorInitialData } from "./editorTypes";
 import { ETAPAS, useOrcamentoEditor } from "./editor/hooks/useOrcamentoEditor";
 import { EditorHeader } from "./editor/components/EditorHeader";
 import { StepperEtapas } from "./editor/components/StepperEtapas";
 import { NavegacaoEtapas } from "./editor/components/NavegacaoEtapas";
 import { EtapaCadastro } from "./editor/components/EtapaCadastro";
-import { EtapaSetores } from "./editor/components/EtapaSetores";
-import { EtapaItens } from "./editor/components/EtapaItens";
-import { EtapaDados } from "./editor/components/EtapaDados";
-import { EtapaResultados } from "./editor/components/EtapaResultados";
+
+const EtapaSetores = lazy(() => import("./editor/components/EtapaSetores"));
+const EtapaItens = lazy(() => import("./editor/components/EtapaItens"));
+const EtapaDados = lazy(() => import("./editor/components/EtapaDados"));
+const EtapaResultados = lazy(() => import("./editor/components/EtapaResultados"));
+
+function CarregandoEtapa() {
+  return (
+    <div className="flex items-center justify-center gap-2 py-12 text-sm text-slate-500">
+      <Loader2 className="h-5 w-5 animate-spin text-blue-600" />
+      <span>Carregando etapa...</span>
+    </div>
+  );
+}
 
 export function OrcamentoEditorApp({ initialData }: { initialData: OrcamentoEditorInitialData }) {
   const editor = useOrcamentoEditor(initialData);
@@ -47,62 +59,69 @@ export function OrcamentoEditorApp({ initialData }: { initialData: OrcamentoEdit
             />
           )}
 
-          {editor.etapa === "setores" && (
-            <EtapaSetores
-              setoresCatalogo={editor.setoresCatalogo}
-              itensCompativeis={editor.itensCompativeis}
-              setoresSelecionadosSet={editor.setoresSelecionadosSet}
-              presetsVisiveis={editor.presetsVisiveis}
-              onAplicarPreset={editor.aplicarPreset}
-              onLimparEscopo={editor.limparEscopo}
-              onToggleSetor={editor.toggleSetor}
-            />
-          )}
+          <Suspense fallback={<CarregandoEtapa />}>
+            {editor.etapa === "setores" && (
+              <EtapaSetores
+                setoresCatalogo={editor.setoresCatalogo}
+                itensCompativeis={editor.itensCompativeis}
+                setoresSelecionadosSet={editor.setoresSelecionadosSet}
+                presetsVisiveis={editor.presetsVisiveis}
+                onAplicarPreset={editor.aplicarPreset}
+                onLimparEscopo={editor.limparEscopo}
+                onToggleSetor={editor.toggleSetor}
+              />
+            )}
 
-          {editor.etapa === "itens" && (
-            <EtapaItens
-              itensDisponiveisPorSetor={editor.itensDisponiveisPorSetor}
-              itensAtivosSet={editor.itensAtivosSet}
-              onToggleItem={editor.toggleItem}
-              onMarcarTodosDoSetor={editor.marcarTodosDoSetor}
-            />
-          )}
+            {editor.etapa === "itens" && (
+              <EtapaItens
+                itensDisponiveisPorSetor={editor.itensDisponiveisPorSetor}
+                itensAtivosSet={editor.itensAtivosSet}
+                onToggleItem={editor.toggleItem}
+                onMarcarTodosDoSetor={editor.marcarTodosDoSetor}
+              />
+            )}
 
-          {editor.etapa === "dados" && (
-            <EtapaDados
-              qtdItensAtivos={editor.itensAtivos.length}
-              setoresAtivosDados={editor.setoresAtivosDados}
-              subAbaDados={editor.subAbaDados}
-              onSelectSubAba={editor.setSubAbaDados}
-              precisaBlocoGeometria={editor.precisaBlocoGeometria}
-              geometria={editor.form.geometria}
-              isRoebel={editor.isRoebel}
-              isMultiespira={editor.isMultiespira}
-              itensAtivosSet={editor.itensAtivosSet}
-              requisitosAtivos={editor.requisitosAtivos}
-              temCondutorNoEscopo={editor.temCondutorNoEscopo}
-              materiaisSelecionados={editor.form.materiais}
-              parametros={editor.form.parametros}
-              itensManuais={editor.form.itens_manuais}
-              catalogoMateriais={initialData.materiais}
-              onChangeGeometria={editor.setGeometria}
-              onCopiarFundoParaTopo={editor.copiarFundoParaTopo}
-              onChangeMaterial={editor.setMaterial}
-              onChangeParametro={editor.setParametro}
-              onChangeItemManual={editor.setItemManual}
-            />
-          )}
+            {editor.etapa === "dados" && (
+              <EtapaDados
+                qtdItensAtivos={editor.itensAtivos.length}
+                setoresAtivosDados={editor.setoresAtivosDados}
+                subAbaDados={editor.subAbaDados}
+                onSelectSubAba={editor.setSubAbaDados}
+                precisaBlocoGeometria={editor.precisaBlocoGeometria}
+                geometria={editor.form.geometria}
+                isRoebel={editor.isRoebel}
+                isMultiespira={editor.isMultiespira}
+                itensAtivosSet={editor.itensAtivosSet}
+                requisitosAtivos={editor.requisitosAtivos}
+                temCondutorNoEscopo={editor.temCondutorNoEscopo}
+                materiaisSelecionados={editor.form.materiais}
+                selecoesLegadas={editor.form.selecoes_legadas || {}}
+                errosCamposMateriais={editor.errosCamposMateriais}
+                parametros={editor.form.parametros}
+                itensManuais={editor.form.itens_manuais}
+                catalogoMateriais={editor.materiaisCache}
+                carregandoMateriais={editor.carregandoMateriais}
+                erroMateriais={editor.erroMateriais}
+                onRecarregarMateriais={() => void editor.recarregarMateriais()}
+                onChangeGeometria={editor.setGeometria}
+                onCopiarFundoParaTopo={editor.copiarFundoParaTopo}
+                onChangeMaterial={editor.setMaterial}
+                onChangeParametro={editor.setParametro}
+                onChangeItemManual={editor.setItemManual}
+              />
+            )}
 
-          {editor.etapa === "resultados" && (
-            <EtapaResultados
-              qtdItensAtivos={editor.itensAtivos.length}
-              isMultiespira={editor.isMultiespira}
-              simulacao={editor.simulacao}
-              simulando={editor.simulando}
-              erroSimulacao={editor.erroSimulacao}
-              onRecalcular={() => void editor.executarSimulacao()}
-            />
-          )}
+            {editor.etapa === "resultados" && (
+              <EtapaResultados
+                qtdItensAtivos={editor.itensAtivos.length}
+                isMultiespira={editor.isMultiespira}
+                simulacao={editor.simulacao}
+                simulando={editor.simulando}
+                erroSimulacao={editor.erroSimulacao}
+                onRecalcular={() => void editor.executarSimulacao()}
+              />
+            )}
+          </Suspense>
 
           <NavegacaoEtapas
             etapa={editor.etapa}

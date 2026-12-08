@@ -28,9 +28,16 @@ from calculos.calculos.compilador import CompiladorCalculosOrcamento
 from .calculos.calculo_rapido_condutor import calcular_condutor_externo
 from .custos import calcular_valores_orcamento
 from .editor_service import (
+    ValidacaoMateriaisError,
     construir_bootstrap_editor,
     salvar_orcamento_payload,
+    serializar_materiais_agrupados,
     simular_orcamento_payload,
+)
+from materiais.services.finalidades_service import (
+    FINALIDADES_POR_LISTA_FITA,
+    FINALIDADES_POR_LISTA_ISOLACAO,
+    filtrar_materiais_por_finalidade,
 )
 from .models import DadosGeometricosRoebel, MateriaisOrcamentoRoebel, Orcamento
 
@@ -64,131 +71,222 @@ def _to_int(value):
         return None
 
 
-def get_materiais_agrupados():
+CHAVES_MATERIAIS_PERMITIDAS: set[str] = {
+    "condutores",
+    "mat_isolacao",
+    "mat_isolacao_principal",
+    "mat_isolacao_panqueca",
+    "mat_isolacao_condutores",
+    "mat_iso_antiaderente",
+    "mat_resina",
+    "mat_tinta_acabamento",
+    "mat_massa",
+    "mat_massa_isolante",
+    "mat_massa_condutiva",
+    "mat_verniz",
+    "mat_fita",
+    "mat_fita_condutiva",
+    "mat_fita_semicondutiva",
+    "mat_fita_sacrificio",
+    "mat_fita_acabamento",
+    "mat_cadarco",
+    "mat_termoretratil",
+    "mat_solda",
+    "mat_pavio",
+    "mat_aro",
+    "mat_calco",
+    "mat_conexao",
+    "mat_barramento",
+    "mat_cunha",
+    "mat_sensor",
+}
+
+_CHAVES_ISOLACAO = {
+    "mat_isolacao",
+    "mat_isolacao_principal",
+    "mat_isolacao_panqueca",
+    "mat_isolacao_condutores",
+    "mat_iso_antiaderente",
+}
+
+_CHAVES_RESINAS = {
+    "mat_resina",
+    "mat_tinta_acabamento",
+    "mat_massa",
+    "mat_massa_isolante",
+    "mat_massa_condutiva",
+    "mat_verniz",
+}
+_CHAVES_FITAS = {
+    "mat_fita",
+    "mat_fita_condutiva",
+    "mat_fita_semicondutiva",
+    "mat_fita_sacrificio",
+    "mat_fita_acabamento",
+    "mat_cadarco",
+}
+_CHAVES_CORDOES = {"mat_pavio", "mat_aro"}
+
+
+def get_materiais_agrupados(listas: set[str] | list[str] | None = None) -> dict:
+    chaves = (
+        CHAVES_MATERIAIS_PERMITIDAS
+        if listas is None
+        else (set(listas) & CHAVES_MATERIAIS_PERMITIDAS)
+    )
+    if not chaves:
+        return {}
+
     ordem_padrao = ("codigo_material", "nome")
     prefetch_precos = ("precos_fornecedores__fornecedor", "precos_fornecedores__unidade_preco")
+    resultado: dict = {}
 
-    resinas_vernizes = (
-        ResinaVerniz.objects.filter(ativo=True)
-        .exclude(sistema_componentes=ResinaVerniz.SistemaComponentes.PARTE_SISTEMA)
-        .prefetch_related(*prefetch_precos)
-        .order_by(*ordem_padrao)
-    )
-
-    fitas = (
-        Fita.objects.filter(ativo=True)
-        .prefetch_related(*prefetch_precos)
-        .order_by(*ordem_padrao)
-    )
-
-    cordoes = (
-        CordaoPavio.objects.filter(ativo=True)
-        .prefetch_related(*prefetch_precos)
-        .order_by(*ordem_padrao)
-    )
-
-    return {
-        # Condutores
-        "condutores": Condutor.objects.filter(ativo=True)
-        .prefetch_related(*prefetch_precos)
-        .order_by(*ordem_padrao),
-
-        # Isolações
-        "mat_isolacao": Isolacao.objects.filter(ativo=True)
-        .prefetch_related(*prefetch_precos)
-        .order_by(*ordem_padrao),
-
-        "mat_iso_antiaderente": Isolacao.objects.filter(
-            ativo=True,
-            finalidades__contains=[Isolacao.Aplicacao.DESMOLDE],
+    if "condutores" in chaves:
+        resultado["condutores"] = (
+            Condutor.objects.filter(ativo=True)
+            .prefetch_related(*prefetch_precos)
+            .order_by(*ordem_padrao)
         )
-        .prefetch_related(*prefetch_precos)
-        .order_by(*ordem_padrao),
 
-        # Resinas, Tintas, Massas e Vernizes
-        "mat_resina": resinas_vernizes.filter(
-            categoria_quimica=ResinaVerniz.CategoriaQuimica.RESINA
-        ),
-        "mat_tinta_acabamento": resinas_vernizes.filter(
-            finalidades__contains=[ResinaVerniz.Finalidade.ACABAMENTO]
-        ),
-        "mat_massa": resinas_vernizes.filter(
-            categoria_quimica=ResinaVerniz.CategoriaQuimica.MASSA
-        ),
-        "mat_massa_isolante": resinas_vernizes.filter(
-            categoria_quimica=ResinaVerniz.CategoriaQuimica.MASSA,
-            finalidades__contains=[ResinaVerniz.Finalidade.ENCHIMENTO],
-        ),
-        "mat_massa_condutiva": resinas_vernizes.filter(
-            categoria_quimica=ResinaVerniz.CategoriaQuimica.MASSA,
-            finalidades__contains=[ResinaVerniz.Finalidade.CONDUTIVO],
-        ),
-        "mat_verniz": resinas_vernizes.filter(
-            categoria_quimica__in=[
-                ResinaVerniz.CategoriaQuimica.VERNIZ,
-                ResinaVerniz.CategoriaQuimica.TINTA,
-            ]
-        ),
+    if chaves & _CHAVES_ISOLACAO:
+        isolacoes_base = list(
+            Isolacao.objects.filter(ativo=True)
+            .prefetch_related(*prefetch_precos)
+            .order_by(*ordem_padrao)
+        )
+        if "mat_isolacao" in chaves:
+            resultado["mat_isolacao"] = isolacoes_base
+        for chave_iso, finalidades_aceitas in FINALIDADES_POR_LISTA_ISOLACAO.items():
+            if chave_iso in chaves:
+                resultado[chave_iso] = filtrar_materiais_por_finalidade(
+                    isolacoes_base, finalidades_aceitas, modelo_esperado="Isolacao"
+                )
 
-        # Fitas e Cadarços (separando Categoria física de Finalidade)
-        "mat_fita": fitas.exclude(categoria=Fita.Categoria.CADARCO),
-        "mat_fita_sacrificio": fitas.filter(
-            Q(finalidades__contains=[Fita.Finalidade.SACRIFICIO])
-            | Q(categoria=Fita.Categoria.FITA_CONTRATIL)
-        ),
-        "mat_fita_acabamento": fitas.filter(
-            finalidades__contains=[Fita.Finalidade.ACABAMENTO]
-        ),
-        "mat_cadarco": fitas.filter(
-            Q(categoria=Fita.Categoria.CADARCO)
-            | Q(finalidades__contains=[Fita.Finalidade.CADARCO])
-            | Q(substrato=Fita.SubstratoFita.FIBRA_VIDRO)
-        ),
-
-        # Termorretráteis e Solda
-        "mat_termoretratil": Termorretratil.objects.filter(ativo=True)
-        .prefetch_related(*prefetch_precos)
-        .order_by(*ordem_padrao),
-
-        "mat_solda": MaterialSolda.objects.filter(ativo=True)
-        .prefetch_related(*prefetch_precos)
-        .order_by(*ordem_padrao),
-
-        # Cordões, Calços, Conexões, Barramentos, Cunhas e Sensores
-        "mat_pavio": cordoes.exclude(
-            tipo__in=[CordaoPavio.TipoCordao.ARO, CordaoPavio.TipoCordao.BARBANTE_ROVING]
-        ),
-        "mat_aro": cordoes.filter(
-            tipo__in=[CordaoPavio.TipoCordao.ARO, CordaoPavio.TipoCordao.BARBANTE_ROVING]
-        ),
-
-        "mat_calco": Calco.objects.filter(ativo=True)
-        .prefetch_related(*prefetch_precos)
-        .order_by(*ordem_padrao),
-
-        "mat_conexao": MaterialAuxiliar.objects.filter(ativo=True)
-        .prefetch_related(*prefetch_precos)
-        .order_by(*ordem_padrao),
-
-        "mat_barramento": Material.objects.filter(
-            Q(
-                tipo_material=Material.TipoMaterial.AUXILIAR,
-                materialauxiliar__subtipo=MaterialAuxiliar.Subtipo.BARRAMENTO_COBRE,
+    if chaves & _CHAVES_RESINAS:
+        resinas_vernizes = (
+            ResinaVerniz.objects.filter(ativo=True)
+            .exclude(sistema_componentes=ResinaVerniz.SistemaComponentes.PARTE_SISTEMA)
+            .prefetch_related(*prefetch_precos)
+            .order_by(*ordem_padrao)
+        )
+        if "mat_resina" in chaves:
+            resultado["mat_resina"] = resinas_vernizes.filter(
+                categoria_quimica=ResinaVerniz.CategoriaQuimica.RESINA
             )
-            | Q(codigo_material__startswith="BAR-"),
-            ativo=True,
+        if "mat_tinta_acabamento" in chaves:
+            resultado["mat_tinta_acabamento"] = resinas_vernizes.filter(
+                finalidades__contains=[ResinaVerniz.Finalidade.ACABAMENTO]
+            )
+        if "mat_massa" in chaves:
+            resultado["mat_massa"] = resinas_vernizes.filter(
+                categoria_quimica=ResinaVerniz.CategoriaQuimica.MASSA
+            )
+        if "mat_massa_isolante" in chaves:
+            resultado["mat_massa_isolante"] = resinas_vernizes.filter(
+                categoria_quimica=ResinaVerniz.CategoriaQuimica.MASSA,
+                finalidades__contains=[ResinaVerniz.Finalidade.ENCHIMENTO],
+            )
+        if "mat_massa_condutiva" in chaves:
+            resultado["mat_massa_condutiva"] = resinas_vernizes.filter(
+                categoria_quimica=ResinaVerniz.CategoriaQuimica.MASSA,
+                finalidades__contains=[ResinaVerniz.Finalidade.CONDUTIVO],
+            )
+        if "mat_verniz" in chaves:
+            resultado["mat_verniz"] = resinas_vernizes.filter(
+                categoria_quimica__in=[
+                    ResinaVerniz.CategoriaQuimica.VERNIZ,
+                    ResinaVerniz.CategoriaQuimica.TINTA,
+                ]
+            )
+
+    if chaves & _CHAVES_FITAS:
+        fitas_base = list(
+            Fita.objects.filter(ativo=True)
+            .prefetch_related(*prefetch_precos)
+            .order_by(*ordem_padrao)
         )
-        .prefetch_related(*prefetch_precos)
-        .order_by(*ordem_padrao),
+        if "mat_fita" in chaves:
+            resultado["mat_fita"] = [
+                f for f in fitas_base if f.categoria != Fita.Categoria.CADARCO
+            ]
+        for chave_fita, finalidades_aceitas in FINALIDADES_POR_LISTA_FITA.items():
+            if chave_fita in chaves:
+                resultado[chave_fita] = filtrar_materiais_por_finalidade(
+                    fitas_base, finalidades_aceitas, modelo_esperado="Fita"
+                )
 
-        "mat_cunha": Cunha.objects.filter(ativo=True)
-        .prefetch_related(*prefetch_precos)
-        .order_by(*ordem_padrao),
+    if "mat_termoretratil" in chaves:
+        resultado["mat_termoretratil"] = (
+            Termorretratil.objects.filter(ativo=True)
+            .prefetch_related(*prefetch_precos)
+            .order_by(*ordem_padrao)
+        )
 
-        "mat_sensor": SensorTemperatura.objects.filter(ativo=True)
-        .prefetch_related(*prefetch_precos)
-        .order_by(*ordem_padrao),
-    }
+    if "mat_solda" in chaves:
+        resultado["mat_solda"] = (
+            MaterialSolda.objects.filter(ativo=True)
+            .prefetch_related(*prefetch_precos)
+            .order_by(*ordem_padrao)
+        )
+
+    if chaves & _CHAVES_CORDOES:
+        cordoes = (
+            CordaoPavio.objects.filter(ativo=True)
+            .prefetch_related(*prefetch_precos)
+            .order_by(*ordem_padrao)
+        )
+        if "mat_pavio" in chaves:
+            resultado["mat_pavio"] = cordoes.exclude(
+                tipo__in=[CordaoPavio.TipoCordao.ARO, CordaoPavio.TipoCordao.BARBANTE_ROVING]
+            )
+        if "mat_aro" in chaves:
+            resultado["mat_aro"] = cordoes.filter(
+                tipo__in=[CordaoPavio.TipoCordao.ARO, CordaoPavio.TipoCordao.BARBANTE_ROVING]
+            )
+
+    if "mat_calco" in chaves:
+        resultado["mat_calco"] = (
+            Calco.objects.filter(ativo=True)
+            .prefetch_related(*prefetch_precos)
+            .order_by(*ordem_padrao)
+        )
+
+    if "mat_conexao" in chaves:
+        resultado["mat_conexao"] = (
+            MaterialAuxiliar.objects.filter(ativo=True)
+            .prefetch_related(*prefetch_precos)
+            .order_by(*ordem_padrao)
+        )
+
+    if "mat_barramento" in chaves:
+        resultado["mat_barramento"] = (
+            Material.objects.filter(
+                Q(
+                    tipo_material=Material.TipoMaterial.AUXILIAR,
+                    materialauxiliar__subtipo=MaterialAuxiliar.Subtipo.BARRAMENTO_COBRE,
+                )
+                | Q(codigo_material__startswith="BAR-"),
+                ativo=True,
+            )
+            .prefetch_related(*prefetch_precos)
+            .order_by(*ordem_padrao)
+        )
+
+    if "mat_cunha" in chaves:
+        resultado["mat_cunha"] = (
+            Cunha.objects.filter(ativo=True)
+            .prefetch_related(*prefetch_precos)
+            .order_by(*ordem_padrao)
+        )
+
+    if "mat_sensor" in chaves:
+        resultado["mat_sensor"] = (
+            SensorTemperatura.objects.filter(ativo=True)
+            .prefetch_related(*prefetch_precos)
+            .order_by(*ordem_padrao)
+        )
+
+    return resultado
 
 
 @ensure_csrf_cookie
@@ -273,6 +371,21 @@ def novo_orcamento(request):
     return render(request, "orcamento/novo.html", {"initial_data": initial_data})
 
 
+def api_materiais_editor(request):
+    """Retorna apenas as listas de materiais solicitadas via ?listas=... para a Etapa 4."""
+    listas_raw = (request.GET.get("listas") or "").strip()
+    if not listas_raw:
+        return JsonResponse({"materiais": {}})
+    chaves_validas = [
+        chave
+        for chave in (item.strip() for item in listas_raw.split(","))
+        if chave in CHAVES_MATERIAIS_PERMITIDAS
+    ]
+    if not chaves_validas:
+        return JsonResponse({"materiais": {}})
+    return JsonResponse({"materiais": serializar_materiais_agrupados(listas=chaves_validas)})
+
+
 @require_POST
 def api_simular_orcamento(request):
     try:
@@ -283,6 +396,8 @@ def api_simular_orcamento(request):
         return JsonResponse({"erro": "O corpo deve ser um objeto JSON."}, status=400)
     try:
         resultado = simular_orcamento_payload(payload)
+    except ValidacaoMateriaisError as exc:
+        return JsonResponse({"erro": str(exc), "erros_campos": exc.erros_campos}, status=400)
     except Exception as exc:
         return JsonResponse({"erro": str(exc)}, status=400)
     return JsonResponse(resultado)
@@ -296,6 +411,8 @@ def api_criar_orcamento(request):
         return JsonResponse({"erro": "Corpo JSON inválido."}, status=400)
     try:
         orcamento = salvar_orcamento_payload(payload, orcamento=None)
+    except ValidacaoMateriaisError as exc:
+        return JsonResponse({"erro": str(exc), "erros_campos": exc.erros_campos}, status=400)
     except ValueError as exc:
         return JsonResponse({"erro": str(exc)}, status=400)
     return JsonResponse(
@@ -319,6 +436,8 @@ def api_salvar_orcamento(request, pk):
         return JsonResponse({"erro": "Corpo JSON inválido."}, status=400)
     try:
         orcamento = salvar_orcamento_payload(payload, orcamento=orcamento)
+    except ValidacaoMateriaisError as exc:
+        return JsonResponse({"erro": str(exc), "erros_campos": exc.erros_campos}, status=400)
     except ValueError as exc:
         return JsonResponse({"erro": str(exc)}, status=400)
     return JsonResponse(
