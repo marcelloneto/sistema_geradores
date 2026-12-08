@@ -154,6 +154,7 @@ class UsinaListView(View):
                 "api_editar_base": reverse("usinas:api_usina_editar", args=[0]),
                 "api_ug_criar_base": reverse("usinas:api_ug_criar", args=[0]),
                 "api_ug_remover_base": reverse("usinas:api_ug_remover", args=[0, 0]),
+                "api_cliente_criar": reverse("usinas:api_cliente_criar"),
             },
             "csrf_token": get_token(request),
         }
@@ -242,6 +243,78 @@ class UnidadeGeradoraApiRemoverView(View):
                 "mensagem": f"Unidade '{nome_ug}' removida.",
             }
         )
+
+
+def _criar_cliente_json(request):
+    """Cria um Cliente via JSON (POST autenticado + CSRF) e retorna JsonResponse."""
+    if not request.user.is_authenticated:
+        return JsonResponse(
+            {
+                "error": "Autenticação necessária.",
+                "errors": {"__all__": ["Autenticação necessária."]},
+            },
+            status=401,
+        )
+
+    payload = _parse_payload(request)
+    nome = str(payload.get("nome", "")).strip()
+    localizacao = str(payload.get("localizacao", "")).strip()
+    meio_contato_1 = str(payload.get("meio_contato_1", "")).strip()
+    contato_1 = str(payload.get("contato_1", "")).strip()
+    meio_contato_2 = str(payload.get("meio_contato_2", "")).strip()
+    contato_2 = str(payload.get("contato_2", "")).strip()
+
+    errors: dict[str, list[str]] = {}
+    if not nome:
+        errors["nome"] = ["Informe o nome do cliente."]
+    elif len(nome) > 150:
+        errors["nome"] = ["O nome do cliente deve ter no máximo 150 caracteres."]
+    elif Cliente.objects.filter(nome__iexact=nome).exists():
+        errors["nome"] = [f"Já existe um cliente cadastrado com o nome '{nome}'."]
+
+    if len(localizacao) > 200:
+        errors["localizacao"] = ["A localização deve ter no máximo 200 caracteres."]
+    if len(meio_contato_1) > 50:
+        errors["meio_contato_1"] = ["Máximo de 50 caracteres."]
+    if len(contato_1) > 150:
+        errors["contato_1"] = ["Máximo de 150 caracteres."]
+    if len(meio_contato_2) > 50:
+        errors["meio_contato_2"] = ["Máximo de 50 caracteres."]
+    if len(contato_2) > 150:
+        errors["contato_2"] = ["Máximo de 150 caracteres."]
+
+    if errors:
+        first_msg = next(iter(errors.values()))[0]
+        return JsonResponse({"error": first_msg, "errors": errors}, status=400)
+
+    cliente = Cliente.objects.create(
+        nome=nome,
+        localizacao=localizacao,
+        meio_contato_1=meio_contato_1,
+        contato_1=contato_1,
+        meio_contato_2=meio_contato_2,
+        contato_2=contato_2,
+    )
+    return JsonResponse(
+        {
+            "cliente": {
+                "id": cliente.id,
+                "nome": cliente.nome,
+                "localizacao": cliente.localizacao,
+                "meio_contato_1": cliente.meio_contato_1,
+                "contato_1": cliente.contato_1,
+                "meio_contato_2": cliente.meio_contato_2,
+                "contato_2": cliente.contato_2,
+            },
+            "mensagem": f"Cliente '{cliente.nome}' cadastrado com sucesso.",
+        },
+        status=201,
+    )
+
+
+class ClienteApiCriarView(View):
+    def post(self, request):
+        return _criar_cliente_json(request)
 
 
 # ==============================================================================

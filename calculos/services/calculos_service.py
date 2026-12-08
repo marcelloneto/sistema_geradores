@@ -46,18 +46,31 @@ class CalculosMaquinaService:
             return model_cls.objects.filter(pk=val).first()
         return obj_padrao
 
+    def _obter_materiais_por_posicao(self):
+        if not self.maquina:
+            return None, None, None
+        estator = getattr(self.maquina, "dados_estator", None)
+        eh_multiespiras = bool(estator and estator.tipo_bobina == "multiespiras")
+        qs = self.maquina.materiais_bobinagem.all()
+        if eh_multiespiras:
+            mat_unica = qs.filter(posicao="unica").first() or getattr(self.maquina, "dados_bobinagem_roebel", None)
+            return mat_unica, mat_unica, mat_unica
+        mat_topo = qs.filter(posicao="topo").first() or getattr(self.maquina, "dados_bobinagem_roebel", None)
+        mat_fundo = qs.filter(posicao="fundo").first() or mat_topo
+        return mat_topo, mat_fundo, (mat_topo or mat_fundo)
+
     def _montar_overrides(self) -> dict:
         if not self.maquina:
             return {}
 
-        mat = getattr(self.maquina, "dados_bobinagem_roebel", None)
+        mat_topo, mat_fundo, mat = self._obter_materiais_por_posicao()
         geom = getattr(self.maquina, "dados_geometricos", None)
         sim = self.request.session.get("simulacao_calculos", {})
-        cond_fundo = self._obter_obj_ou_padrao(Condutor, "condutor_fundo_id", getattr(mat, "condutor", None))
+        cond_fundo = self._obter_obj_ou_padrao(Condutor, "condutor_fundo_id", getattr(mat_fundo, "condutor", None))
         cond_topo = self._obter_obj_ou_padrao(
             Condutor,
             "condutor_topo_id",
-            getattr(mat, "condutor_topo", None) or cond_fundo,
+            getattr(mat_topo, "condutor", None) or getattr(mat_topo, "condutor_topo", None) or cond_fundo,
         )
 
         overrides = {
@@ -101,7 +114,7 @@ class CalculosMaquinaService:
     def contexto_base(self) -> dict:
         calculos = self.compilar()
         overrides = self._montar_overrides()
-        mat = getattr(self.maquina, "dados_bobinagem_roebel", None)
+        _, _, mat = self._obter_materiais_por_posicao()
 
         return {
             "ordens": self.ordens,

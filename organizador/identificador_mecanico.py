@@ -39,6 +39,70 @@ from materiais.services.config_service import (
 )
 
 
+TIPOS_CATALOGO_ESTRUTURAL: frozenset[str] = frozenset(
+    tipo.value if hasattr(tipo, "value") else str(tipo)
+    for tipo, grupo in Material.GRUPO_PADRAO_POR_TIPO.items()
+    if grupo == Material.GrupoMaterial.ESTRUTURAL_METALICO
+)
+TIPOS_CATALOGO_FIXADOR: frozenset[str] = frozenset(
+    tipo.value if hasattr(tipo, "value") else str(tipo)
+    for tipo, grupo in Material.GRUPO_PADRAO_POR_TIPO.items()
+    if grupo == Material.GrupoMaterial.FIXACAO
+)
+TIPOS_CATALOGO_TRANSMISSAO: frozenset[str] = frozenset(
+    tipo.value if hasattr(tipo, "value") else str(tipo)
+    for tipo, grupo in Material.GRUPO_PADRAO_POR_TIPO.items()
+    if grupo == Material.GrupoMaterial.TRANSMISSAO_MOVIMENTACAO
+)
+TIPOS_CATALOGO_MATERIA_PRIMA: frozenset[str] = frozenset(
+    tipo.value
+    for tipo in Material.TipoMaterial
+    if tipo.value not in TIPOS_CATALOGO_ESTRUTURAL
+    and tipo.value not in TIPOS_CATALOGO_FIXADOR
+    and tipo.value not in TIPOS_CATALOGO_TRANSMISSAO
+)
+ROTULOS_TIPO_MATERIAL_CATALOGO: dict[str, str] = dict(Material.TipoMaterial.choices)
+
+
+def rotulo_tipo_material_catalogo(tipo_material: str) -> str:
+    """Retorna o rótulo oficial da família no catálogo (`Material.TipoMaterial`)."""
+    chave = (tipo_material or "").strip().lower()
+    return ROTULOS_TIPO_MATERIAL_CATALOGO.get(chave, "")
+
+
+def categoria_lm_para_tipo_catalogo(tipo_material: str) -> str:
+    """
+    Mapeia uma família oficial do catálogo (`Material.TipoMaterial`) para a
+    categoria correspondente na Lista de Materiais, sem confundir os conceitos.
+    """
+    chave = (tipo_material or "").strip().lower()
+    if not chave:
+        return ""
+    if chave in TIPOS_CATALOGO_FIXADOR:
+        return "fixador"
+    if chave in TIPOS_CATALOGO_TRANSMISSAO:
+        return "transmissao"
+    if chave in TIPOS_CATALOGO_ESTRUTURAL:
+        return "estrutural"
+    if chave in TIPOS_CATALOGO_MATERIA_PRIMA:
+        return "materia_prima"
+    return ""
+
+
+def tipos_catalogo_para_categoria_lm(categoria_lm: str) -> frozenset[str]:
+    """Retorna as famílias oficiais do catálogo priorizadas para uma categoria da LM."""
+    cat = (categoria_lm or "").strip().lower()
+    if cat == "fixador":
+        return TIPOS_CATALOGO_FIXADOR
+    if cat == "transmissao":
+        return TIPOS_CATALOGO_TRANSMISSAO
+    if cat == "estrutural":
+        return TIPOS_CATALOGO_ESTRUTURAL
+    if cat == "materia_prima":
+        return TIPOS_CATALOGO_MATERIA_PRIMA
+    return frozenset()
+
+
 def _sem_acentos(texto: str) -> str:
     nfkd = unicodedata.normalize("NFKD", texto or "")
     return "".join(ch for ch in nfkd if not unicodedata.combining(ch))
@@ -519,8 +583,8 @@ def sugerir_cadastro_catalogo(
     elif nro:
         params["descricao"] = f"Origem BOM PDF — {desc} ({nro})"
 
-    familia = "auxiliar"
-    label = "Material Auxiliar"
+    familia = Material.TipoMaterial.AUXILIAR.value
+    label = rotulo_tipo_material_catalogo(familia)
 
     norma_fix_cfg = buscar_norma_por_texto(texto_full, categoria_lm="fixador")
     regra_fix_cfg = identificar_regra_por_texto(texto_full, tipo_material="fixador")
@@ -608,6 +672,7 @@ def sugerir_cadastro_catalogo(
     if codigo_sugerido:
         params["codigo_material"] = codigo_sugerido
 
+    label = rotulo_tipo_material_catalogo(familia) or label
     params["tipo"] = familia
     try:
         base_url = reverse("materiais:material_novo")
@@ -718,39 +783,42 @@ def classificar_categoria_item(
     tem_doc_referencia: bool = False,
 ) -> str:
     """
-    Classifica o item da Lista de Materiais em uma das 4 categorias enxutas:
+    Classifica o item da Lista de Materiais em uma das categorias oficiais:
       - 'submontagem': qualquer montagem/subconjunto presente
       - 'peca': peça própria com desenho registrado (DT...)
       - 'fixador': parafusos, porcas, arruelas, anéis elásticos, chavetas comerciais
+      - 'transmissao': rolamentos, mancais, retentores, acoplamentos, etc.
       - 'estrutural': chapas, barras chatas, cantoneiras, tubos, perfis, tarugos
+      - 'materia_prima': demais famílias do catálogo (elétricas, químicas, térmicas e auxiliares)
     """
     desc_up = _sem_acentos(descricao or "").upper().strip()
     nro_up = _sem_acentos(numero_peca or "").upper().strip()
     texto_full = f"{desc_up} {nro_up}"
     eh_codigo_desenho = bool(re.match(r"^(?:DT|RT|CRO|PRO|LM|MC)\.[A-Z0-9]+\.\d+\.\d+", nro_up))
 
-    if tipo_item_mecanico in ("chapa", "barra_chata", "cantoneira", "tubo_perfil"):
-        return "estrutural"
+    cat_por_tipo = categoria_lm_para_tipo_catalogo(tipo_item_mecanico)
+    if cat_por_tipo:
+        return cat_por_tipo
+
     if re.match(r"^(?:CHAPA|CH\.?|BARRA\s+CHATA|B\.?\s*CHATA|BC\.?|CANTONEIRA|CANT\.?|PERFIL|TUBO|METALON|TARUGO)\s+", desc_up):
         return "estrutural"
 
-    if tipo_item_mecanico == "transmissao_movimentacao":
-        return "transmissao"
     if not tem_doc_referencia and not eh_codigo_desenho:
         if (
             identificar_regra_por_texto(texto_full, categoria_lm="transmissao")
             or buscar_norma_por_texto(texto_full, categoria_lm="transmissao")
         ):
             return "transmissao"
-
-    if tipo_item_mecanico == "fixador":
-        return "fixador"
-    if not tem_doc_referencia and not eh_codigo_desenho:
         if (
             identificar_regra_por_texto(texto_full, categoria_lm="fixador")
             or buscar_norma_por_texto(texto_full, categoria_lm="fixador")
         ):
             return "fixador"
+        if (
+            identificar_regra_por_texto(texto_full, categoria_lm="materia_prima")
+            or buscar_norma_por_texto(texto_full, categoria_lm="materia_prima")
+        ):
+            return "materia_prima"
 
     if "MONTAGEM" in desc_up or "CONJUNTO" in desc_up:
         return "submontagem"
@@ -759,7 +827,7 @@ def classificar_categoria_item(
         return "peca"
 
     if tipo_item_mecanico:
-        return "estrutural"
+        return "materia_prima"
     return "peca"
 
 
@@ -821,8 +889,10 @@ def identificar_item_mecanico(
         "material_catalogo_id": None,
         "codigo_interno": "",
         "material_catalogo_nome": "",
+        "material_catalogo_tipo": "",
+        "material_catalogo_tipo_display": "",
         "tipo_item_mecanico": "",
-        "categoria_item": "estrutural",
+        "categoria_item": "peca",
         "bitola_identificada": "",
         "dimensoes_mm": "",
         "area_unitaria_m2": None,
@@ -836,6 +906,9 @@ def identificar_item_mecanico(
     }
 
     def _finalizar(res: dict[str, Any]) -> dict[str, Any]:
+        if res.get("material_catalogo_id") and not res.get("material_catalogo_tipo") and res.get("tipo_item_mecanico"):
+            res["material_catalogo_tipo"] = res["tipo_item_mecanico"]
+            res["material_catalogo_tipo_display"] = rotulo_tipo_material_catalogo(res["tipo_item_mecanico"])
         res["categoria_item"] = classificar_categoria_item(
             descricao=descricao,
             numero_peca=numero_peca,

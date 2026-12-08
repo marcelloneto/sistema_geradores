@@ -1,0 +1,31 @@
+from .pcp_service import (
+    alocar_ou_atualizar_programacao,
+    alterar_status_recurso,
+    atualizar_funcionario,
+    concluir_execucao,
+    construir_contexto_pcp,
+    criar_funcionario,
+    criar_recurso_rapido,
+    iniciar_execucao,
+    pausar_execucao,
+    reabrir_execucao,
+    usuario_pode_apontar_pcp,
+    usuario_pode_gerenciar_recursos_pcp,
+    usuario_pode_planejar_pcp,
+)
+
+__all__ = [
+    "alocar_ou_atualizar_programacao",
+    "alterar_status_recurso",
+    "atualizar_funcionario",
+    "concluir_execucao",
+    "construir_contexto_pcp",
+    "criar_funcionario",
+    "criar_recurso_rapido",
+    "iniciar_execucao",
+    "pausar_execucao",
+    "reabrir_execucao",
+    "usuario_pode_apontar_pcp",
+    "usuario_pode_gerenciar_recursos_pcp",
+    "usuario_pode_planejar_pcp",
+]

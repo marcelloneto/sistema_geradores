@@ -5,13 +5,13 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Catálogo de Materiais | Sistema de Geradores</title>
-    <link rel="stylesheet" href="{% static 'react/styles.css' %}?v=14">
+    <link rel="stylesheet" href="{% static 'react/styles.css' %}?v={{ react_build_version }}">
 </head>
 <body>
     <div id="react-materiais-root"></div>
 
     {{ initial_data|json_script:"materiais-initial-data" }}
     <script src="{% static 'materiais/js/multi_finalidades.js' %}"></script>
-    <script type="module" src="{% static 'react/materiais.js' %}?v=11"></script>
+    <script type="module" src="{% static 'react/materiais.js' %}?v={{ react_build_version }}"></script>
 </body>
 </html>

@@ -1,0 +1,216 @@
+import { AlertTriangle, Calculator, ClipboardList, Loader2, RefreshCw } from "lucide-react";
+import type { SimulacaoOrcamentoResult } from "../../editorTypes";
+
+interface EtapaResultadosProps {
+  qtdItensAtivos: number;
+  isMultiespira: boolean;
+  simulacao: SimulacaoOrcamentoResult | null;
+  simulando: boolean;
+  erroSimulacao: string;
+  onRecalcular: () => void;
+}
+
+export function EtapaResultados({
+  qtdItensAtivos,
+  isMultiespira,
+  simulacao,
+  simulando,
+  erroSimulacao,
+  onRecalcular,
+}: EtapaResultadosProps) {
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-bold text-slate-900">5. Resultados Técnicos & Valores do Orçamento</h2>
+          <p className="text-sm text-slate-500">
+            Apresentando exclusivamente os <strong>{qtdItensAtivos}</strong> itens selecionados no escopo.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onRecalcular}
+          disabled={simulando}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+        >
+          <RefreshCw className={`h-3.5 w-3.5 ${simulando ? "animate-spin" : ""}`} />
+          Recalcular
+        </button>
+      </div>
+
+      {erroSimulacao && (
+        <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+          {erroSimulacao}
+        </div>
+      )}
+
+      {simulando && !simulacao && (
+        <div className="flex items-center justify-center gap-2 py-12 text-sm text-slate-500">
+          <Loader2 className="h-5 w-5 animate-spin text-blue-600" />
+          Calculando resultados do escopo selecionado...
+        </div>
+      )}
+
+      {simulacao && (
+        <div className="space-y-6">
+          {/* KPIs Financeiros */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+              <div className="text-[11px] font-semibold uppercase text-slate-500">Total Calculado</div>
+              <div className="mt-1 text-xl font-bold text-slate-900">
+                {simulacao.financeiro.total_calculado_fmt}
+              </div>
+            </div>
+            <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-4">
+              <div className="text-[11px] font-semibold uppercase text-blue-700">
+                Total Recomendado (c/ seg.)
+              </div>
+              <div className="mt-1 text-xl font-bold text-blue-800">
+                {simulacao.financeiro.total_recomendado_fmt}
+              </div>
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+              <div className="text-[11px] font-semibold uppercase text-slate-500">
+                Custo por {isMultiespira ? "Bobina" : "Barra"}
+              </div>
+              <div className="mt-1 text-xl font-bold text-slate-900">
+                {simulacao.financeiro.custo_por_barra_fmt}
+              </div>
+              <div className="text-[11px] text-slate-500">
+                Base: {simulacao.quantidade_barras_considerada} {isMultiespira ? "bobinas" : "barras"}
+              </div>
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+              <div className="text-[11px] font-semibold uppercase text-slate-500">Itens no Escopo</div>
+              <div className="mt-1 text-xl font-bold text-slate-900">
+                {simulacao.financeiro.total_itens}
+              </div>
+              <div className="text-[11px] text-slate-500">
+                {simulacao.financeiro.qtd_sem_preco > 0
+                  ? `${simulacao.financeiro.qtd_sem_preco} sem preço cadastrado`
+                  : "Todos com preço"}
+              </div>
+            </div>
+          </div>
+
+          {/* Pendências focadas */}
+          {simulacao.pendencias.length > 0 && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
+              <div className="mb-2 flex items-center gap-2 text-xs font-bold uppercase text-amber-800">
+                <AlertTriangle className="h-4 w-4" />
+                Pendências nos Itens Selecionados ({simulacao.pendencias.length})
+              </div>
+              <ul className="space-y-1 text-xs text-amber-900">
+                {simulacao.pendencias.map((p, idx) => (
+                  <li key={idx}>
+                    <strong>{p.item}:</strong> {p.motivo}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {/* Cards Técnicos */}
+          {simulacao.cards_tecnicos.length > 0 && (
+            <div>
+              <h3 className="mb-3 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-600">
+                <Calculator className="h-4 w-4 text-blue-600" />
+                Resumo Técnico (Quantitativos Calculados)
+              </h3>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {simulacao.cards_tecnicos.map((card) => (
+                  <div
+                    key={`${card.setor_id}-${card.item_id}`}
+                    className="rounded-xl border border-slate-200 bg-white p-4"
+                  >
+                    <div className="text-xs font-semibold text-slate-500">{card.titulo}</div>
+                    <div className="mt-1 text-lg font-bold text-slate-900">{card.valor_principal}</div>
+                    <div className="mt-1.5 space-y-0.5">
+                      {card.detalhes.map((d, i) => (
+                        <div key={i} className="text-[11px] text-slate-500">
+                          {d}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Tabela Financeira Agrupada por Setor */}
+          <div className="space-y-4">
+            <h3 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-600">
+              <ClipboardList className="h-4 w-4 text-blue-600" />
+              Detalhamento Financeiro por Setor
+            </h3>
+
+            {simulacao.financeiro.setores_resumo.length === 0 ? (
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-5 text-center text-sm text-slate-500">
+                Preencha os materiais e medidas na Etapa 4 para visualizar os custos por setor.
+              </div>
+            ) : (
+              simulacao.financeiro.setores_resumo.map((setorRes) => {
+                const todasLinhas = [
+                  ...setorRes.itens_quantificados,
+                  ...setorRes.itens_complementares,
+                ];
+                return (
+                  <div
+                    key={setorRes.id}
+                    className="overflow-hidden rounded-xl border border-slate-200 bg-white"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-2.5">
+                      <span className="text-sm font-bold text-slate-800">{setorRes.nome}</span>
+                      <div className="flex items-center gap-4 text-xs">
+                        <span className="text-slate-500">
+                          Calc.: <strong className="text-slate-800">{setorRes.subtotal_calc_fmt}</strong>
+                        </span>
+                        <span className="text-blue-700">
+                          Recom.: <strong>{setorRes.subtotal_rec_fmt}</strong>
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead className="border-b border-slate-200 bg-slate-50/50 text-[11px] uppercase text-slate-500">
+                          <tr>
+                            <th className="px-4 py-2">Item / Material</th>
+                            <th className="px-3 py-2">Qtd. Calc.</th>
+                            <th className="px-3 py-2">Qtd. Recom.</th>
+                            <th className="px-3 py-2">Preço Unit.</th>
+                            <th className="px-4 py-2 text-right">Subtotal Recom.</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {todasLinhas.map((linha, idx) => (
+                            <tr key={idx} className="hover:bg-slate-50/60">
+                              <td className="px-4 py-2.5">
+                                <div className="font-semibold text-slate-800">{linha.etapa}</div>
+                                <div className="text-[11px] text-slate-500">
+                                  {linha.codigo} • {linha.nome}
+                                  {linha.detalhe ? ` (${linha.detalhe})` : ""}
+                                </div>
+                              </td>
+                              <td className="px-3 py-2.5 text-slate-700">{linha.qtd_calc_fmt}</td>
+                              <td className="px-3 py-2.5 font-medium text-slate-800">{linha.qtd_rec_fmt}</td>
+                              <td className="px-3 py-2.5 text-slate-600">{linha.preco_unitario_fmt}</td>
+                              <td className="px-4 py-2.5 text-right font-bold text-slate-900">
+                                {linha.subtotal_rec_fmt}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

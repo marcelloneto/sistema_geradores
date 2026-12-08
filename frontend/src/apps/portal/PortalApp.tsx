@@ -8,6 +8,7 @@ import {
   FileSpreadsheet,
   FileText,
   FolderOpen,
+  Gauge,
   Layers,
   Search,
   Settings,
@@ -33,6 +34,7 @@ export interface PortalInitialData {
     ensaios: string
     materiais: string
     organizador: string
+    pcp: string
   }
 }
 
@@ -239,6 +241,25 @@ export function PortalApp({ initialData }: Props) {
         hoverBorder: 'hover:border-slate-500',
         Icon: FileText,
       },
+      {
+        id: 'pcp',
+        titulo: 'PCP — Produção',
+        descricao:
+          'Acompanhe a ocupação de setores e máquinas, filtre a carteira global de processos e controle serviços em execução no chão de fábrica.',
+        tag: 'Produção',
+        cta: 'Abrir painel PCP',
+        href: urls.pcp,
+        categoria: 'gestao',
+        keywords: 'pcp producao planejamento controle maquinas setores ocupacao fila processos apontamento fabrica',
+        accentTop: 'bg-orange-600',
+        iconBg: 'bg-orange-50',
+        iconColor: 'text-orange-600',
+        pillBg: 'bg-orange-50',
+        pillColor: 'text-orange-700',
+        footerColor: 'text-orange-600',
+        hoverBorder: 'hover:border-orange-400',
+        Icon: Gauge,
+      },
     ],
     [stats, urls]
   )
@@ -253,13 +274,7 @@ export function PortalApp({ initialData }: Props) {
   }, [modulos, busca, categoria])
 
   return (
-    <div
-      className="flex min-h-screen flex-col bg-slate-100 text-slate-900"
-      style={{
-        backgroundImage: 'radial-gradient(#cbd5e1 1px, transparent 1px)',
-        backgroundSize: '22px 22px',
-      }}
-    >
+    <div className="sg-portal-bg flex min-h-screen flex-col bg-slate-100 text-slate-900">
       {/* Hero Header */}
       <header className="relative overflow-hidden bg-gradient-to-br from-slate-900 via-slate-800 to-blue-950 text-white">
         <div className="pointer-events-none absolute -right-20 -top-20 h-80 w-80 rounded-full border-[40px] border-blue-400/10" />

@@ -81,6 +81,7 @@ export interface UsinasInitialData {
     api_editar_base: string
     api_ug_criar_base: string
     api_ug_remover_base: string
+    api_cliente_criar: string
   }
   csrf_token: string
 }

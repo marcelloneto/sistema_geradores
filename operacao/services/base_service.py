@@ -202,6 +202,7 @@ class BaseService:
         DadosGeometricosMaquina.objects.get_or_create(maquina=maquina)
         DadosConstrutivosBobina.objects.get_or_create(maquina=maquina)
         ResIsolamento.objects.get_or_create(maquina=maquina)
-        MateriaisBobinagemRoebel.objects.get_or_create(maquina=maquina)
+        MateriaisBobinagemRoebel.objects.get_or_create(maquina=maquina, posicao="topo")
+        MateriaisBobinagemRoebel.objects.get_or_create(maquina=maquina, posicao="fundo")
 
         return os_obj

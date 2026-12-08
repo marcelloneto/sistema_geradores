@@ -101,9 +101,14 @@ class MaquinaListView(View):
             "tipos_maquina": [
                 {"value": cod, "label": label} for cod, label in Maquina.Tipo.choices
             ],
+            "tipos_usina": [
+                {"value": cod, "label": label} for cod, label in Usinas.TipoUsina.choices
+            ],
             "urls": {
                 "portal_home": reverse("portal:home"),
                 "api_criar": reverse("maquinas:api_nova_maquina"),
+                "api_cliente_criar": reverse("maquinas:api_cliente_criar"),
+                "api_usina_criar": reverse("maquinas:api_usina_criar"),
             },
             "csrf_token": get_token(request),
         }
@@ -125,19 +130,23 @@ class ListaOSView(View):
             'ordens': ordens
         })
 
-class MaquinaHomeView(View):
-    def _context(self, maquina, form):
-        return {
-            'maquina': maquina,
-            'form_maquina': form,
-            'campos_identificacao': form.obter_identificacao(),
-            'campos_caracteristicas': form.obter_caracteristicas(),
-        }
+def _render_prontuario_react(request, pk, active_tab: str):
+    from .prontuario_service import serializar_prontuario_completo
 
+    maquina = get_object_or_404(Maquina.objects.select_related("cliente", "usina"), pk=pk)
+    initial_data = serializar_prontuario_completo(maquina, active_tab)
+    initial_data["csrf_token"] = get_token(request)
+    return render(
+        request,
+        "maquinas/prontuario_react.html",
+        {"maquina": maquina, "initial_data": initial_data},
+    )
+
+
+@method_decorator(ensure_csrf_cookie, name="dispatch")
+class MaquinaHomeView(View):
     def get(self, request, pk):
-        maquina = get_object_or_404(Maquina, pk=pk)
-        form = DadosMaquinaForm(instance=maquina)
-        return render(request, 'maquinas/home.html', self._context(maquina, form))
+        return _render_prontuario_react(request, pk, "dados_gerais")
 
     def post(self, request, pk):
         maquina = get_object_or_404(Maquina, pk=pk)
@@ -146,23 +155,13 @@ class MaquinaHomeView(View):
             form.save()
             messages.success(request, "Dados gerais da máquina atualizados com sucesso.")
             return redirect('maquinas:home', pk=maquina.id)
-        return render(request, 'maquinas/home.html', self._context(maquina, form))
+        return _render_prontuario_react(request, pk, "dados_gerais")
 
 
+@method_decorator(ensure_csrf_cookie, name="dispatch")
 class EstatorView(View):
-    def _context(self, maquina, form):
-        return {
-            'maquina': maquina,
-            'form': form,
-            'campos_bobinado': form.obter_bobinado(),
-            'campos_nucleo': form.obter_nucleo(),
-        }
-
     def get(self, request, pk):
-        maquina = get_object_or_404(Maquina, pk=pk)
-        dados, _ = DadosEstator.objects.get_or_create(maquina=maquina)
-        form = DadosEstatorForm(instance=dados)
-        return render(request, 'maquinas/estator.html', self._context(maquina, form))
+        return _render_prontuario_react(request, pk, "estator")
 
     def post(self, request, pk):
         maquina = get_object_or_404(Maquina, pk=pk)
@@ -172,24 +171,13 @@ class EstatorView(View):
             form.save()
             messages.success(request, "Dados do estator atualizados com sucesso.")
             return redirect('maquinas:estator', pk=maquina.id)
-        return render(request, 'maquinas/estator.html', self._context(maquina, form))
+        return _render_prontuario_react(request, pk, "estator")
 
+
+@method_decorator(ensure_csrf_cookie, name="dispatch")
 class GeometricosView(View):
-    def _context(self, maquina, form):
-        return {
-            'maquina': maquina,
-            'form': form,
-            'campos_ranhura': form.obter_ranhura(),
-            'campos_bobina': form.obter_bobina(),
-            'campos_condutor': form.obter_condutor(),
-            'campos_calco': form.obter_calco(),
-        }
-
     def get(self, request, pk):
-        maquina = get_object_or_404(Maquina, pk=pk)
-        dados, _ = DadosGeometricosMaquina.objects.get_or_create(maquina=maquina)
-        form = DadosGeometricosForm(instance=dados)
-        return render(request, 'maquinas/geometricos.html', self._context(maquina, form))
+        return _render_prontuario_react(request, pk, "geometricos")
 
     def post(self, request, pk):
         maquina = get_object_or_404(Maquina, pk=pk)
@@ -199,24 +187,13 @@ class GeometricosView(View):
             form.save()
             messages.success(request, "Dados geométricos atualizados com sucesso.")
             return redirect('maquinas:geometricos', pk=maquina.id)
-        return render(request, 'maquinas/geometricos.html', self._context(maquina, form))
+        return _render_prontuario_react(request, pk, "geometricos")
 
+
+@method_decorator(ensure_csrf_cookie, name="dispatch")
 class PerifericosView(View):
-    def _context(self, maquina, form):
-        return {
-            'maquina': maquina,
-            'form': form,
-            'campos_aro': form.obter_aro(),
-            'campos_calco': form.obter_n_calco(),
-            'campos_obs_calco': form.obter_obs_calco(),
-            'campos_inferior': form.obter_inferior(),
-        }
-
     def get(self, request, pk):
-        maquina = get_object_or_404(Maquina, pk=pk)
-        dados, _ = DadosPerifericos.objects.get_or_create(maquina=maquina)
-        form = DadosPerifericosForm(instance=dados)
-        return render(request, 'maquinas/perifericos.html', self._context(maquina, form))
+        return _render_prontuario_react(request, pk, "perifericos")
 
     def post(self, request, pk):
         maquina = get_object_or_404(Maquina, pk=pk)
@@ -226,22 +203,13 @@ class PerifericosView(View):
             form.save()
             messages.success(request, "Dados periféricos atualizados com sucesso.")
             return redirect('maquinas:perifericos', pk=maquina.id)
-        return render(request, 'maquinas/perifericos.html', self._context(maquina, form))
+        return _render_prontuario_react(request, pk, "perifericos")
 
+
+@method_decorator(ensure_csrf_cookie, name="dispatch")
 class EnsaiosView(View):
-    def _context(self, maquina, form):
-        return {
-            'maquina': maquina,
-            'form': form,
-            'campos_parte1': form.obter_parte1(),
-            'campos_parte2': form.obter_parte2(),
-        }
-
     def get(self, request, pk):
-        maquina = get_object_or_404(Maquina, pk=pk)
-        dados, _ = ResIsolamento.objects.get_or_create(maquina=maquina)
-        form = DadosEnsaiosForm(instance=dados)
-        return render(request, 'maquinas/ensaios.html', self._context(maquina, form))
+        return _render_prontuario_react(request, pk, "ensaios")
 
     def post(self, request, pk):
         maquina = get_object_or_404(Maquina, pk=pk)
@@ -251,53 +219,13 @@ class EnsaiosView(View):
             form.save()
             messages.success(request, "Dados de ensaios atualizados com sucesso.")
             return redirect('maquinas:ensaios', pk=maquina.id)
-        return render(request, 'maquinas/ensaios.html', self._context(maquina, form))
+        return _render_prontuario_react(request, pk, "ensaios")
 
+
+@method_decorator(ensure_csrf_cookie, name="dispatch")
 class ConstrutivosView(View):
-    def _montar_secoes(self, maquina, form):
-        # Lógica para descobrir o tipo de bobina a partir do Estator
-        try:
-            estator = DadosEstator.objects.get(maquina=maquina)
-            tipo_bobina = estator.tipo_bobina or "barra_roebel"
-            tipo_bobinado = estator.tipo_bobinado or "imbricado"
-        except DadosEstator.DoesNotExist:
-            tipo_bobina = "barra_roebel"
-            tipo_bobinado = "imbricado"
-
-        if tipo_bobina == "barra_roebel":
-            img_croqui = (
-                "operacao/img/croqui_roebel_ondulado.png"
-                if tipo_bobinado == "ondulado"
-                else "operacao/img/croqui_roebel_imbricado.png"
-            )
-            img_amarracao = (
-                "operacao/img/amarracao_roebel_ondulado.png"
-                if tipo_bobinado == "ondulado"
-                else "operacao/img/amarracao_roebel_imbricado.png"
-            )
-            return [
-                {"titulo": "Croqui — Barra de Fundo", "campos": form.obter_croqui_roebel_fundo(), "caminho_imagem": img_croqui},
-                {"titulo": "Croqui — Barra de Topo", "campos": form.obter_croqui_roebel_topo(), "caminho_imagem": img_croqui},
-                {"titulo": "Amarração", "campos": form.obter_amarracao(), "caminho_imagem": img_amarracao},
-                {"titulo": "Configuração", "campos": form.obter_configuracao(), "caminho_imagem": "operacao/img/configuracao.png"},
-                {"titulo": "Bobina Montada", "campos": form.obter_montada(), "caminho_imagem": "operacao/img/montada.png"},
-            ]
-        return [
-            {"titulo": "Croqui", "campos": form.obter_croqui(), "caminho_imagem": "operacao/img/croqui_multiespiras.png"},
-            {"titulo": "Amarração", "campos": form.obter_amarracao(), "caminho_imagem": "operacao/img/amarracao_multiespiras.png"},
-            {"titulo": "Configuração", "campos": form.obter_configuracao(), "caminho_imagem": "operacao/img/configuracao.png"},
-            {"titulo": "Bobina Montada", "campos": form.obter_montada(), "caminho_imagem": "operacao/img/montada.png"},
-        ]
-
     def get(self, request, pk):
-        maquina = get_object_or_404(Maquina, pk=pk)
-        dados, _ = DadosConstrutivosBobina.objects.get_or_create(maquina=maquina)
-        form = DadosBobinaForm(instance=dados)
-        return render(request, 'maquinas/construtivos.html', {
-            'maquina': maquina,
-            'form': form,
-            'secoes': self._montar_secoes(maquina, form),
-        })
+        return _render_prontuario_react(request, pk, "construtivos")
 
     def post(self, request, pk):
         maquina = get_object_or_404(Maquina, pk=pk)
@@ -307,42 +235,23 @@ class ConstrutivosView(View):
             form.save()
             messages.success(request, "Dados construtivos da bobina atualizados com sucesso.")
             return redirect('maquinas:construtivos', pk=maquina.id)
-        return render(request, 'maquinas/construtivos.html', {
-            'maquina': maquina,
-            'form': form,
-            'secoes': self._montar_secoes(maquina, form),
-        })
+        return _render_prontuario_react(request, pk, "construtivos")
 
 
+@method_decorator(ensure_csrf_cookie, name="dispatch")
 class BobinagemRoebelView(View):
-    def _context(self, maquina, form):
-        return {
-            'maquina': maquina,
-            'form': form,
-            'campos_condutor_isolamento': form.obter_condutor_isolamento(),
-            'campos_resinas': form.obter_resinas(),
-            'campos_condutivo': form.obter_condutivo(),
-            'campos_semicondutivo': form.obter_semicondutivo(),
-            'campos_acabamento': form.obter_acabamento(),
-            'campos_componentes': form.obter_componentes(),
-            'campos_parametros': form.obter_parametros(),
-        }
-
     def get(self, request, pk):
-        maquina = get_object_or_404(Maquina, pk=pk)
-        dados, _ = MateriaisBobinagemRoebel.objects.get_or_create(maquina=maquina)
-        form = MateriaisBobinagemRoebelForm(instance=dados)
-        return render(request, 'maquinas/bobinagem_roebel.html', self._context(maquina, form))
+        return _render_prontuario_react(request, pk, "bobinagem")
 
     def post(self, request, pk):
         maquina = get_object_or_404(Maquina, pk=pk)
-        dados, _ = MateriaisBobinagemRoebel.objects.get_or_create(maquina=maquina)
+        dados, _ = MateriaisBobinagemRoebel.objects.get_or_create(maquina=maquina, posicao="topo")
         form = MateriaisBobinagemRoebelForm(request.POST, instance=dados)
         if form.is_valid():
             form.save()
             messages.success(request, "Materiais de bobinagem atualizados com sucesso.")
             return redirect('maquinas:bobinagem_roebel', pk=maquina.id)
-        return render(request, 'maquinas/bobinagem_roebel.html', self._context(maquina, form))
+        return _render_prontuario_react(request, pk, "bobinagem")
 
 class NovaMaquinaView(View):
     @transaction.atomic
@@ -358,7 +267,8 @@ class NovaMaquinaView(View):
             DadosGeometricosMaquina.objects.get_or_create(maquina=maquina)
             DadosConstrutivosBobina.objects.get_or_create(maquina=maquina)
             ResIsolamento.objects.get_or_create(maquina=maquina)
-            MateriaisBobinagemRoebel.objects.get_or_create(maquina=maquina)
+            MateriaisBobinagemRoebel.objects.get_or_create(maquina=maquina, posicao="topo")
+            MateriaisBobinagemRoebel.objects.get_or_create(maquina=maquina, posicao="fundo")
 
             # 3. Redireciona DIRETAMENTE para o prontuário da máquina criada!
             return redirect('maquinas:home', pk=maquina.id)
@@ -386,7 +296,8 @@ class NovaMaquinaApiView(View):
             DadosGeometricosMaquina.objects.get_or_create(maquina=maquina)
             DadosConstrutivosBobina.objects.get_or_create(maquina=maquina)
             ResIsolamento.objects.get_or_create(maquina=maquina)
-            MateriaisBobinagemRoebel.objects.get_or_create(maquina=maquina)
+            MateriaisBobinagemRoebel.objects.get_or_create(maquina=maquina, posicao="topo")
+            MateriaisBobinagemRoebel.objects.get_or_create(maquina=maquina, posicao="fundo")
 
             return JsonResponse(
                 {
@@ -749,3 +660,102 @@ class ListagemMateriaisMaquinaApiView(View):
             "total_itens": len(itens),
             "itens": itens,
         })
+
+
+class ClienteApiCriarMaquinasView(View):
+    def post(self, request):
+        from usinas.views import _criar_cliente_json
+
+        return _criar_cliente_json(request)
+
+
+class UsinaApiCriarMaquinasView(View):
+    def post(self, request):
+        from usinas.forms import UsinaForm
+        from usinas.views import _formatar_erros_form, _parse_payload
+
+        if not request.user.is_authenticated:
+            return JsonResponse(
+                {
+                    "error": "Autenticação necessária.",
+                    "errors": {"__all__": ["Autenticação necessária."]},
+                },
+                status=401,
+            )
+
+        payload = _parse_payload(request)
+        nome = str(payload.get("nome", "")).strip()
+        if nome and Usinas.objects.filter(nome__iexact=nome).exists():
+            msg = f"Já existe uma instalação cadastrada com o nome '{nome}'."
+            return JsonResponse({"error": msg, "errors": {"nome": [msg]}}, status=400)
+
+        form = UsinaForm(payload)
+        if form.is_valid():
+            usina = form.save()
+            return JsonResponse(
+                {
+                    "usina": {
+                        "id": usina.id,
+                        "nome": usina.nome,
+                        "tipo": usina.tipo or "",
+                        "codigo_ceg": usina.codigo_ceg or "",
+                        "operadora_id": usina.operadora_id,
+                        "operadora_nome": usina.operadora.nome if usina.operadora else "",
+                    },
+                    "mensagem": f"Instalação '{usina.nome}' cadastrada com sucesso.",
+                },
+                status=201,
+            )
+
+        erros = _formatar_erros_form(form)
+        first_msg = next(iter(erros.values()))[0] if erros else "Dados inválidos."
+        return JsonResponse({"error": first_msg, "errors": erros}, status=400)
+
+
+class ProntuarioSalvarApiView(View):
+    def post(self, request, pk):
+        from .prontuario_service import salvar_secao_prontuario
+
+        if not request.user.is_authenticated:
+            return JsonResponse({"error": "Autenticação necessária."}, status=401)
+
+        maquina = get_object_or_404(Maquina, pk=pk)
+        try:
+            body = json.loads(request.body.decode("utf-8") or "{}")
+        except (ValueError, UnicodeDecodeError):
+            return JsonResponse({"error": "JSON inválido."}, status=400)
+
+        tab_id = str(body.get("tab_id") or "").strip()
+        fields_data = body.get("fields") or {}
+        posicao = body.get("posicao")
+        copiar_topo_campos = body.get("copiar_topo_campos")
+        if not tab_id or not isinstance(fields_data, dict):
+            return JsonResponse({"error": "Parâmetros inválidos."}, status=400)
+
+        ok, resp_data = salvar_secao_prontuario(
+            maquina,
+            tab_id,
+            fields_data,
+            posicao=posicao,
+            copiar_topo_campos=copiar_topo_campos,
+        )
+        return JsonResponse(resp_data, status=200 if ok else 400)
+
+
+class BobinagemCalcularApiView(View):
+    def post(self, request, pk):
+        from .prontuario_service import calcular_bobinagem_dinamico
+
+        if not request.user.is_authenticated:
+            return JsonResponse({"error": "Autenticação necessária."}, status=401)
+
+        maquina = get_object_or_404(Maquina, pk=pk)
+        try:
+            body = json.loads(request.body.decode("utf-8") or "{}")
+        except (ValueError, UnicodeDecodeError):
+            body = {}
+
+        overrides = body.get("overrides") if isinstance(body, dict) else None
+        posicao = body.get("posicao") if isinstance(body, dict) else None
+        resultado = calcular_bobinagem_dinamico(maquina, overrides=overrides, posicao=posicao)
+        return JsonResponse(resultado)

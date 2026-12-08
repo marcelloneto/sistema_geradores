@@ -35,6 +35,7 @@ def home(request):
             "ensaios": reverse("ensaios:lista"),
             "materiais": reverse("materiais:lista_materiais"),
             "organizador": reverse("organizador:lista_os"),
+            "pcp": reverse("pcp:painel"),
         },
     }
 

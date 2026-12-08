@@ -762,7 +762,7 @@ class MateriaisBobinagemRoebelAdmin(ImportExportModelAdmin):
         if db_field.name in MateriaisBobinagemRoebelResource.MODELS_POR_CAMPO:
             kwargs["queryset"] = db_field.related_model.objects.filter(
                 ativo=True
-            ).order_by("prioridade", "codigo_material")
+            ).order_by("codigo_material", "nome")
 
         return super().formfield_for_foreignkey(db_field, request, **kwargs)
 

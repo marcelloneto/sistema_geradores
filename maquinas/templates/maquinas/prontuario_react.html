@@ -1,0 +1,16 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Prontuário {{ maquina.numero_serie }} | Sistema de Geradores</title>
+    <link rel="stylesheet" href="{% static 'react/styles.css' %}?v={{ react_build_version }}">
+</head>
+<body>
+    <div id="react-maquina-prontuario-root"></div>
+
+    {{ initial_data|json_script:"maquina-prontuario-initial-data" }}
+    <script type="module" src="{% static 'react/maquina_prontuario.js' %}?v={{ react_build_version }}"></script>
+</body>
+</html>

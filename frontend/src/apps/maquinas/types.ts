@@ -46,9 +46,12 @@ export interface MaquinasInitialData {
   tipos_planta: ChoiceOption[]
   tipos_acionamento: ChoiceOption[]
   tipos_maquina: ChoiceOption[]
+  tipos_usina: ChoiceOption[]
   urls: {
     portal_home: string
     api_criar: string
+    api_cliente_criar: string
+    api_usina_criar: string
   }
   csrf_token: string
 }

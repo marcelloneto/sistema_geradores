@@ -5,12 +5,12 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Sistema de Geradores | Portal de Engenharia</title>
-    <link rel="stylesheet" href="{% static 'react/styles.css' %}?v=5">
+    <link rel="stylesheet" href="{% static 'react/styles.css' %}?v={{ react_build_version }}">
 </head>
 <body>
     <div id="react-portal-root"></div>
 
     {{ initial_data|json_script:"portal-initial-data" }}
-    <script type="module" src="{% static 'react/portal.js' %}?v=5"></script>
+    <script type="module" src="{% static 'react/portal.js' %}?v={{ react_build_version }}"></script>
 </body>
 </html>

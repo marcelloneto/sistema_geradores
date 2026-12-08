@@ -11,6 +11,7 @@ import io
 import json
 import logging
 import os
+import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -29,14 +30,12 @@ CADEIA_MODELOS_LM: tuple[dict[str, Any], ...] = (
         "model": "gemma-4-26b-a4b-it",
         "label": "Gemma 4 26B (primário)",
         "generation_config": {"thinking_level": "minimal"},
-        "resolution": "medium",
         "timeout": 22.0,
     },
     {
         "model": "gemma-4-31b-it",
         "label": "Gemma 4 31B (secundário)",
         "generation_config": {"thinking_level": "minimal"},
-        "resolution": "medium",
         "timeout": 20.0,
     },
     {
@@ -284,10 +283,14 @@ def extrair_lista_materiais_pdf(
     interaction = None
     dados: dict[str, Any] | None = None
     modelo_usado = ""
+    modelo_usado_label = ""
     erros_tentativas: list[str] = []
+    tentativas_modelos: list[dict[str, Any]] = []
 
-    for cfg in cadeia:
+    for ordem_tentativa, cfg in enumerate(cadeia, start=1):
         modelo_atual = cfg["model"]
+        label_atual = cfg.get("label") or modelo_atual
+        t_inicio = time.perf_counter()
         img_part: dict[str, Any] = {
             "type": "image",
             "data": img_b64,
@@ -317,16 +320,51 @@ def extrair_lista_materiais_pdf(
                 raise RuntimeError("resposta vazia")
             parsed = json.loads(raw_text)
             itens_brutos = parsed.get("itens") or []
+            duracao_ms = int((time.perf_counter() - t_inicio) * 1000)
             # Se vier lista vazia e ainda houver modelo de fallback na cadeia, tenta o próximo
             if not itens_brutos and len(cadeia) > 1 and cfg is not cadeia[-1]:
-                erros_tentativas.append(f"{modelo_atual}: nenhum item detectado")
+                motivo_vazio = "nenhum item detectado"
+                erros_tentativas.append(f"{modelo_atual}: {motivo_vazio}")
+                tentativas_modelos.append(
+                    {
+                        "ordem": ordem_tentativa,
+                        "model": modelo_atual,
+                        "label": label_atual,
+                        "status": "falha",
+                        "motivo": motivo_vazio,
+                        "duracao_ms": duracao_ms,
+                    }
+                )
                 continue
             interaction = inter
             dados = parsed
             modelo_usado = modelo_atual
+            modelo_usado_label = label_atual
+            tentativas_modelos.append(
+                {
+                    "ordem": ordem_tentativa,
+                    "model": modelo_atual,
+                    "label": label_atual,
+                    "status": "sucesso",
+                    "motivo": "",
+                    "duracao_ms": duracao_ms,
+                }
+            )
             break
         except Exception as exc:
-            erros_tentativas.append(f"{modelo_atual}: {exc}")
+            duracao_ms = int((time.perf_counter() - t_inicio) * 1000)
+            motivo_erro = str(exc).strip() or exc.__class__.__name__
+            erros_tentativas.append(f"{modelo_atual}: {motivo_erro}")
+            tentativas_modelos.append(
+                {
+                    "ordem": ordem_tentativa,
+                    "model": modelo_atual,
+                    "label": label_atual,
+                    "status": "falha",
+                    "motivo": motivo_erro[:240],
+                    "duracao_ms": duracao_ms,
+                }
+            )
 
     if dados is None or interaction is None:
         resumo_erros = " | ".join(erros_tentativas) or "nenhum modelo respondeu"
@@ -385,6 +423,8 @@ def extrair_lista_materiais_pdf(
             it["documento_referencia_codigo"] = ident["documento_referencia_codigo"]
             it["material_catalogo_id"] = ident["material_catalogo_id"]
             it["material_catalogo_nome"] = ident["material_catalogo_nome"]
+            it["material_catalogo_tipo"] = ident.get("material_catalogo_tipo", "")
+            it["material_catalogo_tipo_display"] = ident.get("material_catalogo_tipo_display", "")
             it["codigo_interno"] = ident["codigo_interno"]
             it["tipo_item_mecanico"] = ident["tipo_item_mecanico"]
             it["categoria_item"] = ident["categoria_item"]
@@ -432,7 +472,11 @@ def extrair_lista_materiais_pdf(
 
     return {
         "modelo": modelo_usado or MODELO_GEMINI_PADRAO,
+        "modelo_label": modelo_usado_label or modelo_usado or MODELO_GEMINI_PADRAO,
+        "modo_cascata": len(cadeia) > 1,
+        "executou_fallback": len(erros_tentativas) > 0,
         "fallbacks_acionados": erros_tentativas,
+        "tentativas_modelos": tentativas_modelos,
         "formato": recorte.formato,
         "tipo_desenho": tipo_final,
         "tipo_desenho_display": "Montagem" if tipo_final == "montagem" else "Peça",

@@ -1,3 +1,5 @@
+import type { ResumoProcessoArvore } from './processos/types'
+
 export interface OrganizadorOsResumo {
   id: number
   numero_os: string
@@ -90,6 +92,8 @@ export interface ItemNode {
   criado_por?: string
   subconjunto_id?: number
   documentos: DocumentoItemNode[]
+  processos_url?: string
+  processos_resumo?: ResumoProcessoArvore | null
   novo_documento_url: string
   editar_url: string
   excluir_url: string
@@ -101,6 +105,8 @@ export interface SubconjuntoNode {
   titulo_2: string
   criado_por?: string
   itens: ItemNode[]
+  processos_url?: string
+  processos_resumo?: ResumoProcessoArvore | null
   novo_item_url: string
   editar_url: string
   excluir_url: string
@@ -115,6 +121,8 @@ export interface ConjuntoNode {
   disciplina: string
   criado_por?: string
   subconjuntos: SubconjuntoNode[]
+  processos_url?: string
+  processos_resumo?: ResumoProcessoArvore | null
   novo_subconjunto_url: string
   novo_item_url?: string
   editar_url: string

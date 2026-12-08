@@ -22,6 +22,7 @@ class NormaTecnica(models.Model):
         FIXADOR = "fixador", "Fixadores"
         TRANSMISSAO = "transmissao", "Transmissão e Movimentação"
         ESTRUTURAL = "estrutural", "Estruturais (Chapas / Barras / Perfis)"
+        MATERIA_PRIMA = "materia_prima", "Matérias-primas"
         GERAL = "geral", "Geral"
 
     codigo = models.CharField(
@@ -250,6 +251,7 @@ class RegraCodificacaoMaterial(models.Model):
         FIXADOR = "fixador", "Fixadores"
         TRANSMISSAO = "transmissao", "Transmissão e Movimentação"
         ESTRUTURAL = "estrutural", "Estruturais"
+        MATERIA_PRIMA = "materia_prima", "Matérias-primas"
 
     tipo_material = models.CharField(
         "Tipo de Material no Catálogo",

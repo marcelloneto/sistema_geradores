@@ -1,0 +1,142 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Entrar | Sistema de Geradores</title>
+    <link rel="stylesheet" href="{% static 'react/styles.css' %}?v={{ react_build_version }}">
+    <style>
+        .sg-login-page {
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 1.5rem;
+            background: radial-gradient(circle at top, #1e293b 0%, #0f172a 60%, #090f1d 100%);
+        }
+        .sg-login-card {
+            width: 100%;
+            max-width: 26rem;
+            background: #ffffff;
+            border-radius: 1.25rem;
+            padding: 2.25rem 2rem;
+            box-shadow: 0 25px 50px -12px rgba(2, 6, 23, 0.55);
+            border: 1px solid rgba(226, 232, 240, 0.9);
+        }
+        .sg-login-header {
+            text-align: center;
+            margin-bottom: 1.75rem;
+        }
+        .sg-login-form {
+            display: flex;
+            flex-direction: column;
+            gap: 1.15rem;
+        }
+        .sg-login-field label {
+            display: block;
+            margin-bottom: 0.4rem;
+            font-size: 0.78rem;
+            font-weight: 600;
+            color: #334155;
+        }
+        .sg-login-field input {
+            width: 100%;
+            border-radius: 0.75rem;
+            border: 1px solid #cbd5e1;
+            background: #f8fafc;
+            padding: 0.7rem 0.95rem;
+            font-size: 0.9rem;
+            color: #0f172a;
+            transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+        }
+        .sg-login-field input:focus {
+            background: #ffffff;
+            border-color: #059669;
+            outline: none;
+            box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.18);
+        }
+        .sg-login-submit {
+            margin-top: 0.4rem;
+            width: 100%;
+            border: none;
+            border-radius: 0.75rem;
+            background: #059669;
+            padding: 0.75rem 1rem;
+            font-size: 0.9rem;
+            font-weight: 700;
+            color: #ffffff;
+            cursor: pointer;
+            transition: background-color 0.15s ease, transform 0.1s ease;
+        }
+        .sg-login-submit:hover {
+            background: #047857;
+        }
+        .sg-login-submit:active {
+            transform: translateY(1px);
+        }
+        .sg-login-footer {
+            margin-top: 1.5rem;
+            text-align: center;
+            font-size: 0.72rem;
+            color: #94a3b8;
+        }
+    </style>
+</head>
+<body class="sg-login-page">
+    <div class="sg-login-card">
+        <div class="sg-login-header">
+            <span class="inline-block rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold uppercase tracking-wider text-emerald-700 ring-1 ring-emerald-200">
+                Sistema de Geradores
+            </span>
+            <h1 class="mt-3 text-xl font-bold text-slate-900">Acesso Restrito</h1>
+            <p class="mt-1.5 text-xs text-slate-500">Entre com suas credenciais para continuar.</p>
+        </div>
+
+        {% if form.errors %}
+            <div class="mb-5 rounded-xl bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700 ring-1 ring-rose-200">
+                Usuário ou senha inválidos. Verifique seus dados e tente novamente.
+            </div>
+        {% endif %}
+
+        <form method="post" class="sg-login-form">
+            {% csrf_token %}
+            {% if next %}
+                <input type="hidden" name="next" value="{{ next }}">
+            {% endif %}
+
+            <div class="sg-login-field">
+                <label for="id_username">Usuário</label>
+                <input
+                    type="text"
+                    name="username"
+                    id="id_username"
+                    required
+                    autofocus
+                    autocomplete="username"
+                    value="{{ form.username.value|default:'' }}"
+                >
+            </div>
+
+            <div class="sg-login-field">
+                <label for="id_password">Senha</label>
+                <input
+                    type="password"
+                    name="password"
+                    id="id_password"
+                    required
+                    autocomplete="current-password"
+                >
+            </div>
+
+            <button type="submit" class="sg-login-submit">
+                Entrar
+            </button>
+        </form>
+
+        <div class="sg-login-footer">
+            Ambiente Interno de Engenharia &amp; PCP
+        </div>
+    </div>
+</body>
+</html>

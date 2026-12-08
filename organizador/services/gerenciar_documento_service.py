@@ -29,6 +29,7 @@ ORDEM_CATEGORIAS_LM = [
     ("fixador", "Fixadores"),
     ("transmissao", "Transmissão e Movimentação"),
     ("estrutural", "Estruturais"),
+    ("materia_prima", "Matérias-primas"),
 ]
 
 
@@ -129,6 +130,10 @@ def _serializar_item_lm(it_lm) -> dict:
         "ref_lm_count": getattr(it_lm, "ref_lm_count", 0) or 0,
         "material_catalogo_id": it_lm.material_catalogo_id,
         "material_catalogo_nome": it_lm.material_catalogo.nome if it_lm.material_catalogo else "",
+        "material_catalogo_tipo": it_lm.material_catalogo.tipo_material if it_lm.material_catalogo else "",
+        "material_catalogo_tipo_display": (
+            it_lm.material_catalogo.get_tipo_material_display() if it_lm.material_catalogo else ""
+        ),
         "url_catalogo": url_catalogo,
         "codigo_interno": cod_efetivo,
         "bitola_identificada": it_lm.bitola_identificada or "",
@@ -293,6 +298,8 @@ def explodir_lista_materiais_documento(
                 "documento_referencia_pdf_url": ser["documento_referencia_pdf_url"],
                 "material_catalogo_id": ser["material_catalogo_id"],
                 "material_catalogo_nome": ser["material_catalogo_nome"],
+                "material_catalogo_tipo": ser["material_catalogo_tipo"],
+                "material_catalogo_tipo_display": ser["material_catalogo_tipo_display"],
                 "url_catalogo": ser["url_catalogo"],
                 "codigo_interno": ser["codigo_interno"],
                 "bitola_identificada": ser["bitola_identificada"],
@@ -442,6 +449,8 @@ def explodir_lista_materiais_documento(
                 "documento_referencia_pdf_url": grp["documento_referencia_pdf_url"],
                 "material_catalogo_id": grp["material_catalogo_id"],
                 "material_catalogo_nome": grp["material_catalogo_nome"],
+                "material_catalogo_tipo": grp["material_catalogo_tipo"],
+                "material_catalogo_tipo_display": grp["material_catalogo_tipo_display"],
                 "url_catalogo": grp["url_catalogo"],
                 "codigo_interno": grp["codigo_interno"],
                 "bitola_identificada": grp["bitola_identificada"],
@@ -546,11 +555,17 @@ def montar_initial_data_gerenciar_documento(
             return []
         return [{"value": str(k), "label": str(v)} for k, v in f.choices]
 
-    os_obj = doc.item.subconjunto.conjunto.os
+    item_obj = doc.item
+    os_obj = item_obj.subconjunto.conjunto.os
 
     return {
         "doc": {
             "id": doc.id,
+            "item_id": item_obj.id,
+            "item_codigo": item_obj.acronimo_tt,
+            "item_titulo": item_obj.titulo_3 or "",
+            "item_rotulo": str(item_obj),
+            "os_id": os_obj.id,
             "codigo_completo": doc.codigo_completo,
             "nome_arquivo_padrao": doc.nome_arquivo_padrao,
             "tipo_documento": doc.tipo_documento,
@@ -606,7 +621,9 @@ def montar_initial_data_gerenciar_documento(
             "voltar_os": reverse("organizador:detalhe_os", args=[os_obj.id]),
             "visualizar_pdf": reverse("organizador:visualizar_pdf", args=[doc.id]),
             "baixar_pdf": reverse("organizador:baixar_arquivo", args=[doc.id, "pdf"]),
+            "desanexar_pdf": reverse("organizador:desanexar_arquivo_pdf", args=[doc.id]),
             "baixar_editavel": reverse("organizador:baixar_arquivo", args=[doc.id, "editavel"]),
+            "desanexar_editavel": reverse("organizador:desanexar_arquivo_editavel", args=[doc.id]),
             "baixar_adicional": reverse("organizador:baixar_arquivo", args=[doc.id, "adicional"]),
             "abrir_modelo_3d": reverse("organizador:abrir_arquivo_cad", args=[doc.id, "modelo_3d"]),
             "abrir_detalhamento_2d": reverse("organizador:abrir_arquivo_cad", args=[doc.id, "detalhamento_2d"]),

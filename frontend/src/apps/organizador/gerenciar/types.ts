@@ -1,4 +1,10 @@
-export type CategoriaLm = 'submontagem' | 'peca' | 'fixador' | 'transmissao' | 'estrutural'
+export type CategoriaLm =
+  | 'submontagem'
+  | 'peca'
+  | 'fixador'
+  | 'transmissao'
+  | 'estrutural'
+  | 'materia_prima'
 
 export interface SelectOption {
   value: string
@@ -64,6 +70,8 @@ export interface ItemLm {
   ref_lm_count?: number
   material_catalogo_id: number | null
   material_catalogo_nome?: string
+  material_catalogo_tipo?: string
+  material_catalogo_tipo_display?: string
   url_catalogo?: string
   codigo_interno: string
   bitola_identificada?: string
@@ -85,7 +93,9 @@ export interface SugestaoCatalogoAutocomplete {
   id: number
   codigo_material: string
   nome: string
+  tipo_material?: string
   tipo_display: string
+  categoria_lm_sugerida?: CategoriaLm | ''
   liga_metalica?: string
   norma?: string
   placeholder_dimensoes?: string
@@ -96,6 +106,7 @@ export interface MaterialRapidoCriado {
   codigo_material: string
   nome: string
   tipo_material: string
+  tipo_material_display?: string
   liga_metalica: string
   norma: string
   categoria_item: CategoriaLm
@@ -122,6 +133,8 @@ export interface ItemLmConsolidado {
   documento_referencia_pdf_url?: string
   material_catalogo_id: number | null
   material_catalogo_nome?: string
+  material_catalogo_tipo?: string
+  material_catalogo_tipo_display?: string
   url_catalogo?: string
   codigo_interno: string
   bitola_identificada?: string
@@ -161,6 +174,11 @@ export interface ResumoExplosaoLm {
 export interface GerenciarDocumentoInitialData {
   doc: {
     id: number
+    item_id?: number
+    item_codigo?: string
+    item_titulo?: string
+    item_rotulo?: string
+    os_id?: number
     codigo_completo: string
     nome_arquivo_padrao: string
     tipo_documento: string
@@ -208,7 +226,9 @@ export interface GerenciarDocumentoInitialData {
     voltar_os: string
     visualizar_pdf: string
     baixar_pdf: string
+    desanexar_pdf?: string
     baixar_editavel: string
+    desanexar_editavel?: string
     baixar_adicional: string
     abrir_modelo_3d: string
     abrir_detalhamento_2d: string
@@ -277,6 +297,15 @@ export const CATEGORIAS_LM_CONFIG: Array<{
     badgeClass: 'bg-emerald-600 text-white',
     dotClass: 'bg-emerald-600',
     borderClass: 'border-l-emerald-600',
+    usaCatalogo: true,
+  },
+  {
+    codigo: 'materia_prima',
+    titulo: 'Matérias-primas',
+    tituloCurto: 'Mat.-prima',
+    badgeClass: 'bg-violet-600 text-white',
+    dotClass: 'bg-violet-600',
+    borderClass: 'border-l-violet-600',
     usaCatalogo: true,
   },
 ]

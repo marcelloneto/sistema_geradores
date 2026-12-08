@@ -22,7 +22,11 @@ import {
   Zap,
 } from 'lucide-react'
 import { CountFilterDropdown } from '../../components/CountFilterDropdown'
-import type { MaquinaItem, MaquinasInitialData } from './types'
+import {
+  NovaInstalacaoModal,
+  NovoClienteModal,
+} from '../../components/QuickAddCadastrosModals'
+import type { ClienteOption, MaquinaItem, MaquinasInitialData, UsinaOption } from './types'
 
 type SortField =
   | 'numero_serie'
@@ -93,6 +97,8 @@ interface Props {
 
 export function MaquinasApp({ initialData }: Props) {
   const [maquinas, setMaquinas] = useState<MaquinaItem[]>(initialData.maquinas)
+  const [clientes, setClientes] = useState<ClienteOption[]>(initialData.clientes)
+  const [usinas, setUsinas] = useState<UsinaOption[]>(initialData.usinas)
   const [busca, setBusca] = useState('')
   const [clienteFiltro, setClienteFiltro] = useState('')
   const [tipoPlantaFiltro, setTipoPlantaFiltro] = useState('')
@@ -107,6 +113,10 @@ export function MaquinasApp({ initialData }: Props) {
   const [errosNovo, setErrosNovo] = useState<Record<string, string[]>>({})
   const [salvandoNovo, setSalvandoNovo] = useState(false)
 
+  // Modais de adição rápida (Cliente e Instalação)
+  const [modalClienteAberto, setModalClienteAberto] = useState(false)
+  const [modalInstalacaoAberto, setModalInstalacaoAberto] = useState(false)
+
   // Modal Excluir Máquina
   const [maquinaParaExcluir, setMaquinaParaExcluir] = useState<MaquinaItem | null>(null)
   const [excluindo, setExcluindo] = useState(false)
@@ -119,12 +129,15 @@ export function MaquinasApp({ initialData }: Props) {
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key === 'Escape') {
+        if (modalClienteAberto || modalInstalacaoAberto) return
         if (modalNovoAberto && !salvandoNovo) setModalNovoAberto(false)
         if (maquinaParaExcluir && !excluindo) setMaquinaParaExcluir(null)
       }
       if (
         e.key === '/' &&
         !modalNovoAberto &&
+        !modalClienteAberto &&
+        !modalInstalacaoAberto &&
         !maquinaParaExcluir &&
         document.activeElement?.tagName !== 'INPUT' &&
         document.activeElement?.tagName !== 'SELECT' &&
@@ -136,7 +149,7 @@ export function MaquinasApp({ initialData }: Props) {
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [modalNovoAberto, salvandoNovo, maquinaParaExcluir, excluindo])
+  }, [modalNovoAberto, modalClienteAberto, modalInstalacaoAberto, salvandoNovo, maquinaParaExcluir, excluindo])
 
   useEffect(() => {
     if (!toast) return
@@ -959,16 +972,26 @@ export function MaquinasApp({ initialData }: Props) {
                 </div>
 
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Cliente Proprietário
-                  </label>
+                  <div className="mb-1 flex items-center justify-between gap-2">
+                    <label className="block text-xs font-semibold text-slate-700">
+                      Cliente Proprietário
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setModalClienteAberto(true)}
+                      className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-semibold text-emerald-700 transition hover:bg-emerald-50"
+                    >
+                      <Plus className="h-3 w-3" />
+                      Novo Cliente
+                    </button>
+                  </div>
                   <select
                     value={formNovo.cliente}
                     onChange={(e) => setFormNovo({ ...formNovo, cliente: e.target.value })}
                     className={inputBase}
                   >
                     <option value="">Selecione um cliente</option>
-                    {initialData.clientes.map((c) => (
+                    {clientes.map((c) => (
                       <option key={c.id} value={String(c.id)}>
                         {c.nome}
                       </option>
@@ -1007,16 +1030,26 @@ export function MaquinasApp({ initialData }: Props) {
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {formNovo.tipo_planta === 'usina' ? (
                   <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-700">
-                      Usina Vinculada
-                    </label>
+                    <div className="mb-1 flex items-center justify-between gap-2">
+                      <label className="block text-xs font-semibold text-slate-700">
+                        Usina Vinculada
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setModalInstalacaoAberto(true)}
+                        className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-semibold text-emerald-700 transition hover:bg-emerald-50"
+                      >
+                        <Plus className="h-3 w-3" />
+                        Nova Instalação
+                      </button>
+                    </div>
                     <select
                       value={formNovo.usina}
                       onChange={(e) => setFormNovo({ ...formNovo, usina: e.target.value })}
                       className={inputBase}
                     >
                       <option value="">Selecione uma usina</option>
-                      {initialData.usinas.map((u) => (
+                      {usinas.map((u) => (
                         <option key={u.id} value={String(u.id)}>
                           {u.nome}
                         </option>
@@ -1145,6 +1178,52 @@ export function MaquinasApp({ initialData }: Props) {
           </div>
         </div>
       )}
+
+      {/* Modais de Adição Rápida (Cliente e Instalação) */}
+      <NovoClienteModal
+        aberto={modalClienteAberto}
+        apiUrl={initialData.urls.api_cliente_criar}
+        csrfToken={csrfToken}
+        accent="emerald"
+        onFechar={() => setModalClienteAberto(false)}
+        onCriado={(novoCliente, mensagem) => {
+          setClientes((prev) =>
+            [...prev.filter((c) => c.id !== novoCliente.id), novoCliente].sort((a, b) =>
+              a.nome.localeCompare(b.nome, 'pt-BR')
+            )
+          )
+          setFormNovo((prev) => ({ ...prev, cliente: String(novoCliente.id) }))
+          setToast({ type: 'success', text: mensagem })
+        }}
+      />
+
+      <NovaInstalacaoModal
+        aberto={modalInstalacaoAberto}
+        apiUrl={initialData.urls.api_usina_criar}
+        apiClienteUrl={initialData.urls.api_cliente_criar}
+        csrfToken={csrfToken}
+        clientes={clientes}
+        tiposUsina={initialData.tipos_usina}
+        clienteInicial={formNovo.cliente}
+        onFechar={() => setModalInstalacaoAberto(false)}
+        onClienteCriado={(novoCliente, mensagem) => {
+          setClientes((prev) =>
+            [...prev.filter((c) => c.id !== novoCliente.id), novoCliente].sort((a, b) =>
+              a.nome.localeCompare(b.nome, 'pt-BR')
+            )
+          )
+          setToast({ type: 'success', text: mensagem })
+        }}
+        onCriada={(novaUsina, mensagem) => {
+          setUsinas((prev) =>
+            [...prev.filter((u) => u.id !== novaUsina.id), novaUsina].sort((a, b) =>
+              a.nome.localeCompare(b.nome, 'pt-BR')
+            )
+          )
+          setFormNovo((prev) => ({ ...prev, usina: String(novaUsina.id) }))
+          setToast({ type: 'success', text: mensagem })
+        }}
+      />
 
       {/* Modal Único de Confirmação de Exclusão */}
       {maquinaParaExcluir && (

@@ -105,7 +105,6 @@ class DadosGeometricosForm(forms.ModelForm):
         "bobina_f",
         "bobina_g",
         "bobina_h",
-        "sobreposicao_isolante",
     ]
 
     CONDUTOR = [
@@ -133,10 +132,14 @@ class DadosGeometricosForm(forms.ModelForm):
         "folga_ranhura": "Folga da Ranhura [mm]",
 
         # Bobina
-        "bobina_e": "e",
-        "bobina_f": "f",
-        "bobina_g": "g",
-        "bobina_h": "h",
+        "bobina_e": "E",
+        "bobina_f": "F",
+        "bobina_g": "G",
+        "bobina_h": "H",
+        "bobina_topo_e": "E",
+        "bobina_topo_f": "F",
+        "bobina_topo_g": "G",
+        "bobina_topo_h": "H",
         "sobreposicao_isolante": "Sobreposição da Fita Isolante [%]",
 
         # Condutor
@@ -228,17 +231,15 @@ class DadosPerifericosForm(forms.ModelForm):
         "densidade_corrente",
         "tensao_cabo",
         "classe_termica_cabo",
-        "comprimento_cabo_interno",
         "descricao_terminal",
-        "comprimento_cabo_externo",
     ]
 
     LABELS = {
         # aro
-        "aro_amarracao_ll": "LL",
-        "aro_amarracao_lol": "LOL",
-        "material_aro_ll": "LL",
-        "material_aro_lol": "LOL",
+        "aro_amarracao_ll": "Quantidade LL",
+        "aro_amarracao_lol": "Quantidade LOL",
+        "material_aro_ll": "Material LL",
+        "material_aro_lol": "Material LOL",
 
         # calco
         "calco_amarracao_inferior_ll": "Inferior LL",
@@ -247,10 +248,10 @@ class DadosPerifericosForm(forms.ModelForm):
         "calco_amarracao_superior_lol": "Superior LOL",
 
         # obs calco
-        "obs_calco_amarracao_inferior_ll": "",
-        "obs_calco_amarracao_superior_ll": "",
-        "obs_calco_amarracao_inferior_lol": "",
-        "obs_calco_amarracao_superior_lol": "",
+        "obs_calco_amarracao_inferior_ll": "Obs. calço amarração inferior LL",
+        "obs_calco_amarracao_superior_ll": "Obs. calço amarração superior LL",
+        "obs_calco_amarracao_inferior_lol": "Obs. calço amarração inferior LOL",
+        "obs_calco_amarracao_superior_lol": "Obs. calço amarração superior LOL",
 
         # Calço
         "material_calcos": "Material do calços",
@@ -258,9 +259,7 @@ class DadosPerifericosForm(forms.ModelForm):
         "densidade_corrente": "Densidade de Corrente",
         "tensao_cabo": "Tensão do Cabo",
         "classe_termica_cabo": "Classe térmica do cabo",
-        "comprimento_cabo_interno": "Comp. do cabo (barra à terminal)",
         "descricao_terminal": "Descrição do terminal",
-        "comprimento_cabo_externo": "Comp. do cabo (fora da carcaça)",
     }
 
     class Meta:
@@ -286,6 +285,10 @@ class DadosPerifericosForm(forms.ModelForm):
                     "step": "1",
                     "min": "0"
                 })
+
+        for campo in self.OBS_CALCO:
+            if campo in self.fields:
+                self.fields[campo].widget = forms.Textarea(attrs={"rows": 2, "class": "form-control"})
 
         for campo, label in self.LABELS.items():
             if campo in self.fields:
@@ -619,11 +622,13 @@ class MateriaisBobinagemRoebelForm(forms.ModelForm):
     ]
 
     CONDUTIVO = [
+        "protecao_condutiva_tipo",
         "verniz_condutivo",
         "fita_condutiva",
     ]
 
     SEMICONDUTIVO = [
+        "protecao_semicondutiva_tipo",
         "verniz_semicondutivo",
         "fita_semicondutiva",
     ]
@@ -658,7 +663,7 @@ class MateriaisBobinagemRoebelForm(forms.ModelForm):
 
     class Meta:
         model = MateriaisBobinagemRoebel
-        exclude = ["maquina"]
+        exclude = ["maquina", "posicao", "copiar_topo_campos"]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -669,7 +674,7 @@ class MateriaisBobinagemRoebelForm(forms.ModelForm):
                 atual_id = getattr(self.instance, f"{nome}_id", None) if self.instance and self.instance.pk else None
                 filtro = Q(ativo=True) | Q(pk=atual_id) if atual_id else Q(ativo=True)
                 field.queryset = field.queryset.filter(filtro).order_by(
-                    "prioridade", "codigo_material", "nome"
+                    "codigo_material", "nome"
                 )
             else:
                 field.widget.attrs.update({"class": "form-control"})

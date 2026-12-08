@@ -7,6 +7,8 @@ urlpatterns = [
     path('', views.MaquinaListView.as_view(), name='lista'),
     path('nova/', views.NovaMaquinaView.as_view(), name='nova_maquina'), # <- Nova Rota
     path('api/nova/', views.NovaMaquinaApiView.as_view(), name='api_nova_maquina'),
+    path('api/clientes/novo/', views.ClienteApiCriarMaquinasView.as_view(), name='api_cliente_criar'),
+    path('api/usinas/nova/', views.UsinaApiCriarMaquinasView.as_view(), name='api_usina_criar'),
     
     path('<int:pk>/', views.MaquinaHomeView.as_view(), name='home'),
     path('<int:pk>/os/', views.ListaOSView.as_view(), name='lista_os'),
@@ -18,6 +20,8 @@ urlpatterns = [
     path('<int:pk>/bobinagem-roebel/', views.BobinagemRoebelView.as_view(), name='bobinagem_roebel'),
     path('<int:pk>/ir-calculos/', views.IrParaCalculosView.as_view(), name='ir_calculos'),
     path('<int:pk>/api/listagem-materiais/', views.ListagemMateriaisMaquinaApiView.as_view(), name='api_listagem_materiais'),
+    path('<int:pk>/api/prontuario/salvar/', views.ProntuarioSalvarApiView.as_view(), name='api_prontuario_salvar'),
+    path('<int:pk>/api/bobinagem/calcular/', views.BobinagemCalcularApiView.as_view(), name='api_bobinagem_calcular'),
     path('<int:pk>/deletar/', views.DeletarMaquinaView.as_view(), name='deletar_maquina'),
     path("usinas/<int:usina_id>/unidades/", views.UnidadesPorUsinaView.as_view(), name="unidades_por_usina"),
 ]

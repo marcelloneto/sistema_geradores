@@ -45,6 +45,23 @@ interface Props {
   onSalvo?: () => void | Promise<void>
 }
 
+interface TentativaModeloIa {
+  ordem: number
+  model: string
+  label: string
+  status: 'sucesso' | 'falha'
+  motivo: string
+  duracao_ms: number
+}
+
+interface ExecucaoIaInfo {
+  modelo: string
+  modeloLabel: string
+  modoCascata: boolean
+  executouFallback: boolean
+  tentativas: TentativaModeloIa[]
+}
+
 let uidSeq = 1
 function gerarUid(): string {
   uidSeq += 1
@@ -62,6 +79,9 @@ function normalizarItem(raw: Partial<ItemLm>): ItemLm {
     numero_peca: raw.numero_peca || '',
     documento_referencia_codigo: raw.documento_referencia_codigo || '',
     material_catalogo_id: raw.material_catalogo_id ?? null,
+    material_catalogo_nome: raw.material_catalogo_nome || '',
+    material_catalogo_tipo: raw.material_catalogo_tipo || '',
+    material_catalogo_tipo_display: raw.material_catalogo_tipo_display || '',
     codigo_interno: raw.codigo_interno || '',
     bitola_identificada: raw.bitola_identificada || '',
     dimensoes_mm: raw.dimensoes_mm || '',
@@ -103,6 +123,8 @@ export function ListaMaterialModal({
   const [pagina, setPagina] = useState(1)
   const [totalPaginas, setTotalPaginas] = useState(1)
   const [metaStats, setMetaStats] = useState<string[]>([])
+  const [execucaoIa, setExecucaoIa] = useState<ExecucaoIaInfo | null>(null)
+  const [mostrarDetalhesFallback, setMostrarDetalhesFallback] = useState(false)
   const [previewUrl, setPreviewUrl] = useState('')
   const [mostrarPreview, setMostrarPreview] = useState(true)
   const [itens, setItens] = useState<ItemLm[]>([])
@@ -166,8 +188,22 @@ export function ListaMaterialModal({
       setPagina(Number(data.pagina_analisada || 1))
 
       const tokensTxt = data.usage?.total_tokens ? `${data.usage.total_tokens} tokens` : 'concluído'
+      const tentativas: TentativaModeloIa[] = Array.isArray(data.tentativas_modelos)
+        ? data.tentativas_modelos
+        : []
+      const executouFallback = Boolean(
+        data.executou_fallback ??
+          (Array.isArray(data.fallbacks_acionados) && data.fallbacks_acionados.length > 0)
+      )
+      setExecucaoIa({
+        modelo: data.modelo || 'gemini-4-hydrogen',
+        modeloLabel: data.modelo_label || data.modelo || 'gemini-4-hydrogen',
+        modoCascata: data.modo_cascata !== false,
+        executouFallback,
+        tentativas,
+      })
+      setMostrarDetalhesFallback(executouFallback)
       setMetaStats([
-        data.modelo || 'gemini-4-hydrogen',
         `Recorte: ${data.area_recorte_pct}% da folha`,
         tokensTxt,
       ])
@@ -211,6 +247,8 @@ export function ListaMaterialModal({
       setTipoDesenho(lmSalva.tipo_desenho || 'peca')
       setTotalPaginas(1)
       setPagina(1)
+      setExecucaoIa(null)
+      setMostrarDetalhesFallback(false)
       setMetaStats(['Carregada do banco'])
       setItens(lmSalva.itens.map((it) => normalizarItem(it)))
       return
@@ -225,6 +263,8 @@ export function ListaMaterialModal({
         const atualizado = { ...it, [campo]: valor }
         if (campo === 'descricao') {
           atualizado.material_catalogo_id = null
+          atualizado.material_catalogo_tipo = ''
+          atualizado.material_catalogo_tipo_display = ''
         }
         return atualizado
       })
@@ -288,6 +328,10 @@ export function ListaMaterialModal({
           ...it,
           descricao: sug.nome || it.descricao,
           material_catalogo_id: sug.id,
+          material_catalogo_nome: sug.nome || '',
+          material_catalogo_tipo: sug.tipo_material || '',
+          material_catalogo_tipo_display: sug.tipo_display || '',
+          categoria_item: (sug.categoria_lm_sugerida as CategoriaLm) || it.categoria_item,
           codigo_interno: sug.codigo_material || it.codigo_interno,
           material: sug.liga_metalica?.trim() ? sug.liga_metalica : it.material,
           numero_peca: !it.numero_peca.trim() && sug.norma ? sug.norma : it.numero_peca,
@@ -326,6 +370,9 @@ export function ListaMaterialModal({
           return {
             ...it,
             material_catalogo_id: criado.id,
+            material_catalogo_nome: criado.nome || '',
+            material_catalogo_tipo: criado.tipo_material || '',
+            material_catalogo_tipo_display: criado.tipo_material_display || '',
             precisa_cadastro_catalogo: false,
             descricao: criado.nome || it.descricao,
             codigo_interno: criado.codigo_material || it.codigo_interno,
@@ -511,6 +558,30 @@ export function ListaMaterialModal({
                     </button>
                   </div>
                   <div className="col-span-2 flex flex-wrap justify-end gap-1 md:col-span-2">
+                    {execucaoIa && (
+                      <span
+                        className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${
+                          execucaoIa.executouFallback
+                            ? 'bg-amber-500 text-slate-950'
+                            : execucaoIa.modoCascata
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-indigo-600 text-white'
+                        }`}
+                        title={
+                          execucaoIa.executouFallback
+                            ? `Fallback acionado — concluído em ${execucaoIa.modeloLabel}`
+                            : execucaoIa.modoCascata
+                            ? `Executado direto no modelo primário (${execucaoIa.modeloLabel}), sem fallback`
+                            : `Modelo selecionado manualmente (${execucaoIa.modeloLabel})`
+                        }
+                      >
+                        {execucaoIa.executouFallback
+                          ? `Fallback → ${execucaoIa.modelo}`
+                          : execucaoIa.modoCascata
+                          ? `Primário: ${execucaoIa.modelo}`
+                          : `Manual: ${execucaoIa.modelo}`}
+                      </span>
+                    )}
                     {metaStats.map((st, i) => (
                       <span
                         key={i}
@@ -521,6 +592,68 @@ export function ListaMaterialModal({
                     ))}
                   </div>
                 </div>
+
+                {/* Trilha explícita da cascata / fallback de IA */}
+                {execucaoIa && execucaoIa.tentativas.length > 0 && (
+                  <div
+                    className={`mb-4 rounded-xl border px-3.5 py-2.5 text-xs ${
+                      execucaoIa.executouFallback
+                        ? 'border-amber-200 bg-amber-50/80 text-amber-950'
+                        : 'border-emerald-200 bg-emerald-50/70 text-emerald-950'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-bold">
+                          {execucaoIa.executouFallback
+                            ? `Fallback acionado (${execucaoIa.tentativas.length} tentativa(s)):`
+                            : execucaoIa.modoCascata
+                            ? 'Cascata sem fallback (1ª tentativa):'
+                            : 'Execução em modelo manual:'}
+                        </span>
+                        {execucaoIa.tentativas.map((t, idx) => (
+                          <span key={`${t.model}-${t.ordem}`} className="inline-flex items-center gap-1">
+                            {idx > 0 && <span className="text-slate-400">→</span>}
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-mono text-[10.5px] font-semibold ${
+                                t.status === 'sucesso'
+                                  ? 'bg-emerald-600 text-white'
+                                  : 'border border-rose-200 bg-rose-100 text-rose-800'
+                              }`}
+                              title={t.motivo ? `Motivo da falha: ${t.motivo}` : 'Concluído com sucesso'}
+                            >
+                              {t.status === 'sucesso' ? '✓' : '✗'} {t.model}
+                              {t.duracao_ms > 0 && (
+                                <span className="opacity-80">({(t.duracao_ms / 1000).toFixed(1)}s)</span>
+                              )}
+                            </span>
+                          </span>
+                        ))}
+                      </div>
+                      {execucaoIa.executouFallback && (
+                        <button
+                          type="button"
+                          onClick={() => setMostrarDetalhesFallback((v) => !v)}
+                          className="text-[11px] font-semibold text-amber-800 underline hover:text-amber-950"
+                        >
+                          {mostrarDetalhesFallback ? 'Ocultar motivos' : 'Ver motivos do fallback'}
+                        </button>
+                      )}
+                    </div>
+                    {execucaoIa.executouFallback && mostrarDetalhesFallback && (
+                      <ul className="mt-2 space-y-1 border-t border-amber-200/80 pt-2 text-[11px] text-amber-900">
+                        {execucaoIa.tentativas
+                          .filter((t) => t.status === 'falha')
+                          .map((t) => (
+                            <li key={`err-${t.model}-${t.ordem}`} className="font-mono">
+                              <strong className="text-rose-800">{t.ordem}º {t.label}:</strong>{' '}
+                              {t.motivo || 'falha sem detalhe'}
+                            </li>
+                          ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
 
                 {/* Prévia do recorte */}
                 {previewUrl && (
@@ -702,6 +835,16 @@ export function ListaMaterialModal({
                                         onKeyDown={(e) => handleAutocompleteKeyDown(e, uid)}
                                         className="w-full rounded-lg border border-slate-200 px-2 py-1 text-xs focus:border-indigo-500 focus:outline-none"
                                       />
+                                      {temCatalogo && it.material_catalogo_tipo_display && (
+                                        <div className="mt-1 flex items-center gap-1">
+                                          <span
+                                            className="inline-flex items-center rounded border border-violet-200 bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700"
+                                            title="Família do material no Catálogo"
+                                          >
+                                            Família: {it.material_catalogo_tipo_display}
+                                          </span>
+                                        </div>
+                                      )}
                                       {podeCadRapido && it.precisa_cadastro_catalogo && (
                                         <div className="mt-0.5 text-[10.5px] text-amber-700">
                                           Não cadastrado —{' '}

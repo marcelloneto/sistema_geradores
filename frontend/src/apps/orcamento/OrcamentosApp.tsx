@@ -6,6 +6,7 @@ import {
   ArrowUp,
   ArrowUpDown,
   Calendar,
+  Calculator,
   CheckCircle2,
   Clock,
   Eye,
@@ -19,6 +20,7 @@ import {
 } from 'lucide-react'
 import { CountFilterDropdown } from '../../components/CountFilterDropdown'
 import type { OrcamentoItem, OrcamentosInitialData } from './types'
+import { CalculosRapidosModal } from './calculos-rapidos/CalculosRapidosModal'
 
 type AbaOrcamento = 'ativos' | 'vencidos' | 'todos'
 type SortField =
@@ -63,6 +65,7 @@ export function OrcamentosApp({ initialData }: Props) {
   const [sortDir, setSortDir] = useState<SortDirection>('desc')
 
   // Estado do Slide-over Drawer (carrega partial detalhado do Django com cálculos completos)
+  const [calculoCondutorAberto, setCalculoCondutorAberto] = useState(false)
   const [drawerAberto, setDrawerAberto] = useState(false)
   const [drawerCarregando, setDrawerCarregando] = useState(false)
   const [drawerErro, setDrawerErro] = useState<string | null>(null)
@@ -358,6 +361,14 @@ export function OrcamentosApp({ initialData }: Props) {
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setCalculoCondutorAberto(true)}
+                className="inline-flex items-center gap-2 rounded-xl border border-cyan-300/30 bg-cyan-500/15 px-4 py-2.5 text-sm font-semibold text-cyan-100 transition hover:bg-cyan-500/25"
+              >
+                <Calculator className="h-4 w-4" />
+                Cálculo Rápido de Condutor
+              </button>
               <a
                 href={initialData.urls.novo_orcamento}
                 className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-500"
@@ -888,6 +899,12 @@ export function OrcamentosApp({ initialData }: Props) {
           </aside>
         </div>
       )}
+
+      <CalculosRapidosModal
+        isOpen={calculoCondutorAberto}
+        onClose={() => setCalculoCondutorAberto(false)}
+        endpointUrl={initialData.urls.calculo_rapido_condutor}
+      />
     </div>
   )
 }

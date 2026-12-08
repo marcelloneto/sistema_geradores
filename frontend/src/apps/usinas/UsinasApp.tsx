@@ -21,7 +21,7 @@ import {
   X,
   Zap,
 } from 'lucide-react'
-import type { UsinaDetalhe, UsinaResumo, UsinasInitialData } from './types'
+import type { ClienteOption, UsinaDetalhe, UsinaResumo, UsinasInitialData } from './types'
 import { UsinaDrawer, type DrawerMode } from './UsinaDrawer'
 
 type SortField =
@@ -89,6 +89,7 @@ interface Props {
 
 export function UsinasApp({ initialData }: Props) {
   const [usinas, setUsinas] = useState<UsinaResumo[]>(initialData.usinas)
+  const [clientes, setClientes] = useState<ClienteOption[]>(initialData.clientes)
   const [busca, setBusca] = useState(initialData.filtros_iniciais.q || '')
   const [tipoFiltro, setTipoFiltro] = useState(initialData.filtros_iniciais.tipo || '')
   const [estadoFiltro, setEstadoFiltro] = useState(initialData.filtros_iniciais.estado || '')
@@ -991,7 +992,7 @@ export function UsinasApp({ initialData }: Props) {
         carregando={drawerCarregando}
         detalhe={usinaDetalhe}
         tipoPadraoCriar={tipoFiltro}
-        clientes={initialData.clientes}
+        clientes={clientes}
         choices={initialData.choices}
         csrfToken={csrfToken}
         urls={{
@@ -999,10 +1000,19 @@ export function UsinasApp({ initialData }: Props) {
           api_editar_base: initialData.urls.api_editar_base,
           api_ug_criar_base: initialData.urls.api_ug_criar_base,
           api_ug_remover_base: initialData.urls.api_ug_remover_base,
+          api_cliente_criar: initialData.urls.api_cliente_criar,
         }}
         onFechar={() => setDrawerAberto(false)}
         onMudarModo={setDrawerModo}
         onUsinaAtualizada={handleUsinaAtualizada}
+        onClienteCriado={(novoCliente, mensagem) => {
+          setClientes((prev) =>
+            [...prev.filter((c) => c.id !== novoCliente.id), novoCliente].sort((a, b) =>
+              a.nome.localeCompare(b.nome, 'pt-BR')
+            )
+          )
+          setToast({ type: 'success', text: mensagem })
+        }}
         onErroToast={(text) => setToast({ type: 'error', text })}
       />
 

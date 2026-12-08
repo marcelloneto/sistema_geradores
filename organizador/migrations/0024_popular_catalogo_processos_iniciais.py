@@ -1,0 +1,293 @@
+# Carga inicial do catálogo de processos de fabricação (indústria e ramo de geradores)
+
+from django.db import migrations
+
+
+PROCESSOS_INICIAIS = [
+    # Corte, Dobra e Conformação
+    (
+        "corte",
+        "Corte",
+        "caldeiraria_conformacao",
+        "Corte de chapas, barras, perfis ou matérias-primas (laser, plasma, oxicorte, guilhotina ou serra).",
+        "interna",
+        30,
+        "unidade",
+        10,
+    ),
+    (
+        "dobra_conformacao",
+        "Dobra e Conformação",
+        "caldeiraria_conformacao",
+        "Dobra em dobradeira CNC/manual, estampagem ou conformação mecânica conforme desenho.",
+        "interna",
+        40,
+        "unidade",
+        15,
+    ),
+    (
+        "calandragem",
+        "Calandragem",
+        "caldeiraria_conformacao",
+        "Calandragem de chapas, anéis, carcaças ou perfis metálicos no raio especificado.",
+        "interna",
+        45,
+        "unidade",
+        20,
+    ),
+    # Usinagem
+    (
+        "torneamento",
+        "Torneamento",
+        "usinagem",
+        "Usinagem em torno mecânico ou CNC (desbaste, acabamento, roscas e canais).",
+        "interna",
+        60,
+        "unidade",
+        30,
+    ),
+    (
+        "fresagem",
+        "Fresagem",
+        "usinagem",
+        "Usinagem em fresadora ou centro de usinagem (faces, rasgos de chaveta, alojamentos e perfis).",
+        "interna",
+        60,
+        "unidade",
+        35,
+    ),
+    (
+        "furacao",
+        "Furação",
+        "usinagem",
+        "Furação, alargamento, escareamento e rosqueamento de furos conforme tolerâncias do desenho.",
+        "interna",
+        25,
+        "unidade",
+        40,
+    ),
+    (
+        "retifica",
+        "Retífica",
+        "usinagem",
+        "Retificação cilíndrica ou plana para atendimento de tolerâncias dimensionais e rugosidade fina.",
+        "interna",
+        90,
+        "unidade",
+        45,
+    ),
+    # Soldagem
+    (
+        "solda_brasagem",
+        "Soldagem por Brasagem",
+        "soldagem",
+        "Brasagem com liga de prata/foscoper para conexões elétricas, barras de cobre ou componentes de rotor.",
+        "interna",
+        90,
+        "unidade",
+        50,
+    ),
+    (
+        "solda_mig_mag",
+        "Soldagem MIG/MAG",
+        "soldagem",
+        "Soldagem estrutural ou de união pelo processo GMAW (MIG/MAG) conforme EPS aplicável.",
+        "interna",
+        60,
+        "unidade",
+        55,
+    ),
+    (
+        "solda_tig",
+        "Soldagem TIG",
+        "soldagem",
+        "Soldagem de precisão pelo processo GTAW (TIG) em aço carbono, inoxidável, cobre ou ligas especiais.",
+        "interna",
+        60,
+        "unidade",
+        60,
+    ),
+    (
+        "solda_eletrodo",
+        "Soldagem por Eletrodo Revestido",
+        "soldagem",
+        "Soldagem pelo processo SMAW (eletrodo revestido) para estruturas, bases e reforços.",
+        "interna",
+        60,
+        "unidade",
+        65,
+    ),
+    # Montagem e Usinagem Pós-Montagem
+    (
+        "montagem_mecanica",
+        "Montagem Mecânica",
+        "montagem",
+        "Ajuste, acoplamento, prensagem, torqueamento e montagem de subconjuntos ou conjuntos mecânicos.",
+        "interna",
+        90,
+        "unidade",
+        70,
+    ),
+    (
+        "usinagem_pos_montagem",
+        "Usinagem Pós-Montagem",
+        "usinagem",
+        "Usinagem final após soldagem ou montagem (alinhamento, faceamento, concentricidade e ajustes finais).",
+        "interna",
+        120,
+        "unidade",
+        75,
+    ),
+    # Bobinagem, Isolamento e Impregnação
+    (
+        "bobinagem",
+        "Bobinagem",
+        "bobinagem_eletrica",
+        "Conformação, enrolamento e inserção de bobinas, barras Roebel ou espiras de estator/rotor.",
+        "interna",
+        180,
+        "unidade",
+        80,
+    ),
+    (
+        "isolamento_eletrico",
+        "Isolamento Elétrico",
+        "bobinagem_eletrica",
+        "Aplicação de fitas isolantes, mantas, calços, cunhas, semicondutiva e amarração de cabeceiras.",
+        "interna",
+        120,
+        "unidade",
+        85,
+    ),
+    (
+        "impregnacao_verniz",
+        "Impregnação / Verniz",
+        "bobinagem_eletrica",
+        "Impregnação por verniz ou resina (VPI, imersão ou gotejamento) seguida de cura em estufa.",
+        "interna",
+        240,
+        "lote",
+        90,
+    ),
+    # Balanceamento
+    (
+        "balanceamento_rotor",
+        "Balanceamento de Rotor",
+        "balanceamento",
+        "Balanceamento estático e/ou dinâmico de rotor, cubo ou conjunto rotativo conforme grau ISO aplicável.",
+        "interna",
+        120,
+        "unidade",
+        95,
+    ),
+    # Acabamento e Tratamentos
+    (
+        "alivio_tensoes",
+        "Alívio de Tensões / Tratamento Térmico",
+        "acabamento_superficial",
+        "Tratamento térmico em forno para alívio de tensões pós-soldagem ou melhoria metalúrgica.",
+        "terceiros",
+        240,
+        "lote",
+        100,
+    ),
+    (
+        "jateamento_preparacao",
+        "Jateamento e Preparação Superficial",
+        "acabamento_superficial",
+        "Limpeza, desengraxe, lixamento ou jateamento abrasivo prévio à pintura ou revestimento.",
+        "interna",
+        45,
+        "unidade",
+        105,
+    ),
+    (
+        "pintura_acabamento",
+        "Pintura e Acabamento",
+        "acabamento_superficial",
+        "Aplicação de primer, tinta de acabamento industrial ou verniz protetivo e acabamento final.",
+        "interna",
+        60,
+        "unidade",
+        110,
+    ),
+    (
+        "tratamento_superficial",
+        "Tratamento Superficial",
+        "acabamento_superficial",
+        "Galvanização, zincagem, oxidação negra, estanhagem, prateamento ou outro tratamento superficial.",
+        "terceiros",
+        180,
+        "lote",
+        115,
+    ),
+    # Inspeções e Testes
+    (
+        "inspecao_dimensional",
+        "Inspeção Dimensional",
+        "inspecao_ensaios",
+        "Verificação dimensional, geométrica e de tolerâncias conforme desenho técnico e plano de inspeção.",
+        "interna",
+        30,
+        "unidade",
+        120,
+    ),
+    (
+        "ensaios_nao_destrutivos",
+        "Ensaios Não Destrutivos (END)",
+        "inspecao_ensaios",
+        "Inspeção por líquido penetrante (LP), partículas magnéticas (PM) ou ultrassom em soldas e eixos.",
+        "interna",
+        45,
+        "unidade",
+        125,
+    ),
+    (
+        "testes_eletricos",
+        "Testes Elétricos",
+        "inspecao_ensaios",
+        "Ensaios elétricos de rotina/tipo (resistência ôhmica, isolamento, tensão aplicada, surge/hipot).",
+        "interna",
+        60,
+        "unidade",
+        130,
+    ),
+]
+
+
+def popular_catalogo_processos(apps, schema_editor):
+    ProcessoFabricacao = apps.get_model("organizador", "ProcessoFabricacao")
+    for (
+        codigo,
+        nome,
+        categoria,
+        descricao_padrao,
+        execucao_padrao,
+        tempo_padrao_min,
+        base_tempo_padrao,
+        ordem,
+    ) in PROCESSOS_INICIAIS:
+        ProcessoFabricacao.objects.update_or_create(
+            codigo=codigo,
+            defaults={
+                "nome": nome,
+                "categoria": categoria,
+                "descricao_padrao": descricao_padrao,
+                "execucao_padrao": execucao_padrao,
+                "tempo_padrao_min": tempo_padrao_min,
+                "base_tempo_padrao": base_tempo_padrao,
+                "ordem": ordem,
+                "ativo": True,
+            },
+        )
+
+
+class Migration(migrations.Migration):
+
+    dependencies = [
+        ("organizador", "0023_processos_fabricacao"),
+    ]
+
+    operations = [
+        migrations.RunPython(popular_catalogo_processos, migrations.RunPython.noop),
+    ]

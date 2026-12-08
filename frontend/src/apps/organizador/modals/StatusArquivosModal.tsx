@@ -64,6 +64,8 @@ export const StatusArquivosModal: React.FC<Props> = ({
   const [historicoNav, setHistoricoNav] = useState<Array<{ url: string; codigo: string }>>([])
   const [carregando, setCarregando] = useState(false)
   const [salvando, setSalvando] = useState(false)
+  const [desanexandoEditavel, setDesanexandoEditavel] = useState(false)
+  const [desanexandoPdf, setDesanexandoPdf] = useState(false)
   const [data, setData] = useState<GerenciarDocumentoInitialData | null>(null)
   const [erro, setErro] = useState<string | null>(null)
   const [toastLocal, setToastLocal] = useState<string | null>(null)
@@ -324,6 +326,84 @@ export const StatusArquivosModal: React.FC<Props> = ({
       }
     } catch {
       setErro('Erro ao remover adendo.')
+    }
+  }
+
+  async function handleDesanexarEditavel(nomeArquivo: string) {
+    if (!data?.urls.desanexar_editavel) return
+    if (
+      !window.confirm(
+        `Desanexar o arquivo editável "${nomeArquivo}" deste documento?\n\nO arquivo físico será movido para OBSOLETO sem excluir o cadastro do documento.`
+      )
+    ) {
+      return
+    }
+    setDesanexandoEditavel(true)
+    setErro(null)
+    try {
+      const fd = new FormData()
+      fd.append('csrfmiddlewaretoken', token)
+      const resp = await fetch(data.urls.desanexar_editavel, {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+          'X-CSRFToken': token,
+        },
+        credentials: 'same-origin',
+        body: fd,
+      })
+      const json = await resp.json()
+      if (!resp.ok || !json.success) {
+        setErro(json.error || 'Não foi possível desanexar o arquivo editável.')
+        return
+      }
+      if (json.data) aplicarDados(json.data as GerenciarDocumentoInitialData)
+      if (json.conjuntos) onAtualizarArvore(json.conjuntos)
+      setToastLocal(json.mensagem || `Arquivo editável "${nomeArquivo}" desanexado.`)
+    } catch {
+      setErro('Erro de comunicação ao desanexar o arquivo editável.')
+    } finally {
+      setDesanexandoEditavel(false)
+    }
+  }
+
+  async function handleDesanexarPdf(nomeArquivo: string) {
+    if (!data?.urls.desanexar_pdf) return
+    if (
+      !window.confirm(
+        `Desanexar o arquivo PDF "${nomeArquivo}" deste documento?\n\nO arquivo físico será movido para OBSOLETO sem excluir o cadastro do documento.`
+      )
+    ) {
+      return
+    }
+    setDesanexandoPdf(true)
+    setErro(null)
+    try {
+      const fd = new FormData()
+      fd.append('csrfmiddlewaretoken', token)
+      const resp = await fetch(data.urls.desanexar_pdf, {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+          'X-CSRFToken': token,
+        },
+        credentials: 'same-origin',
+        body: fd,
+      })
+      const json = await resp.json()
+      if (!resp.ok || !json.success) {
+        setErro(json.error || 'Não foi possível desanexar o arquivo PDF.')
+        return
+      }
+      if (json.data) aplicarDados(json.data as GerenciarDocumentoInitialData)
+      if (json.conjuntos) onAtualizarArvore(json.conjuntos)
+      setToastLocal(json.mensagem || `Arquivo PDF "${nomeArquivo}" desanexado.`)
+    } catch {
+      setErro('Erro de comunicação ao desanexar o arquivo PDF.')
+    } finally {
+      setDesanexandoPdf(false)
     }
   }
 
@@ -842,6 +922,19 @@ export const StatusArquivosModal: React.FC<Props> = ({
                               >
                                 <Download className="h-3.5 w-3.5" /> Baixar
                               </a>
+                              {data.urls.desanexar_pdf && (
+                                <button
+                                  type="button"
+                                  disabled={desanexandoPdf}
+                                  onClick={() =>
+                                    handleDesanexarPdf(data.doc.nome_arquivo_pdf_atual)
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-50"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                  {desanexandoPdf ? 'Desanexando...' : 'Desanexar'}
+                                </button>
+                              )}
                             </div>
                           )}
                         </div>
@@ -942,12 +1035,27 @@ export const StatusArquivosModal: React.FC<Props> = ({
                               )}
                             </div>
                             {data.doc.nome_arquivo_editavel_atual && (
-                              <a
-                                href={data.urls.baixar_editavel}
-                                className="inline-flex items-center gap-1 rounded-lg bg-slate-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-700"
-                              >
-                                <Download className="h-3.5 w-3.5" /> Baixar
-                              </a>
+                              <div className="flex items-center gap-1.5">
+                                <a
+                                  href={data.urls.baixar_editavel}
+                                  className="inline-flex items-center gap-1 rounded-lg bg-slate-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-700"
+                                >
+                                  <Download className="h-3.5 w-3.5" /> Baixar
+                                </a>
+                                {data.urls.desanexar_editavel && (
+                                  <button
+                                    type="button"
+                                    disabled={desanexandoEditavel}
+                                    onClick={() =>
+                                      handleDesanexarEditavel(data.doc.nome_arquivo_editavel_atual)
+                                    }
+                                    className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-50"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                    {desanexandoEditavel ? 'Desanexando...' : 'Desanexar'}
+                                  </button>
+                                )}
+                              </div>
                             )}
                           </div>
                         )}
@@ -1312,6 +1420,14 @@ export const StatusArquivosModal: React.FC<Props> = ({
                                                       {it.documento_referencia_codigo}
                                                     </a>
                                                   ) : null}
+                                                  {it.material_catalogo_tipo_display && (
+                                                    <span
+                                                      className="rounded-md border border-violet-200 bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700"
+                                                      title="Família do material no Catálogo"
+                                                    >
+                                                      {it.material_catalogo_tipo_display}
+                                                    </span>
+                                                  )}
                                                   {it.dimensoes_mm && (
                                                     <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] text-slate-600">
                                                       {it.dimensoes_mm} mm
@@ -1511,6 +1627,15 @@ export const StatusArquivosModal: React.FC<Props> = ({
                                                   {it.codigo_interno}
                                                 </a>
                                               ) : null}
+
+                                              {it.material_catalogo_tipo_display && (
+                                                <span
+                                                  className="rounded-md border border-violet-200 bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700"
+                                                  title="Família do material no Catálogo"
+                                                >
+                                                  {it.material_catalogo_tipo_display}
+                                                </span>
+                                              )}
 
                                               {it.material && cat.codigo !== 'submontagem' && (
                                                 <span className="text-slate-500">• {it.material}</span>

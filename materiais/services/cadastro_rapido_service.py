@@ -220,7 +220,7 @@ def criar_material_rapido(body: dict) -> tuple[bool, dict, int]:
                 material_base="",
                 especificacao_dimensional=(body.get("dimensoes_especificacao") or "").strip()[:150],
             )
-            cat_lm = "estrutural"
+            cat_lm = "materia_prima"
             unidade_padrao = un_un
 
         # Caso o payload informe dados comerciais opcionais, registra a cotação inicial
@@ -244,6 +244,10 @@ def criar_material_rapido(body: dict) -> tuple[bool, dict, int]:
                 ativo=True,
             )
 
+        from organizador.identificador_mecanico import categoria_lm_para_tipo_catalogo
+
+        cat_lm = categoria_lm_para_tipo_catalogo(obj.tipo_material) or cat_lm
+
         return (
             True,
             {
@@ -253,6 +257,7 @@ def criar_material_rapido(body: dict) -> tuple[bool, dict, int]:
                     "codigo_material": obj.codigo_material or "",
                     "nome": obj.nome,
                     "tipo_material": obj.tipo_material,
+                    "tipo_material_display": obj.get_tipo_material_display(),
                     "liga_metalica": getattr(obj, "liga_metalica", "") or "",
                     "norma": getattr(obj, "norma", "") or getattr(obj, "codigo_referencia", "") or "",
                     "categoria_item": cat_lm,

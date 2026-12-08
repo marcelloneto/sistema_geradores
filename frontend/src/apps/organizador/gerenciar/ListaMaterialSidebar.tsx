@@ -174,6 +174,15 @@ export function ListaMaterialSidebar({
                                 </span>
                               ) : null}
 
+                              {it.material_catalogo_tipo_display && (
+                                <span
+                                  className="rounded border border-violet-200 bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700"
+                                  title="Família do material no Catálogo"
+                                >
+                                  {it.material_catalogo_tipo_display}
+                                </span>
+                              )}
+
                               {it.material && cfg.codigo !== 'submontagem' && (
                                 <span className="rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-700">
                                   {it.material}

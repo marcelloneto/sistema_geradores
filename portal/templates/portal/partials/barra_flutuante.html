@@ -1,0 +1,269 @@
+<!-- Barra Flutuante Global (Sistema de Geradores) -->
+<style id="sg-global-floating-bar-style">
+  #sg-floating-dock {
+    position: fixed;
+    left: 14px;
+    bottom: 14px;
+    z-index: 45;
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  @media (max-width: 768px) {
+    body { padding-bottom: 68px !important; }
+    #sg-floating-dock { left: 10px; bottom: 10px; }
+  }
+  @media print {
+    #sg-floating-dock { display: none !important; }
+  }
+  .sg-dock-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    border-radius: 9999px;
+    background: rgba(15, 23, 42, 0.92);
+    color: #f8fafc;
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.45);
+    backdrop-filter: blur(8px);
+    font-size: 12px;
+    line-height: 1;
+  }
+  .sg-dock-avatar {
+    width: 24px;
+    height: 24px;
+    border-radius: 9999px;
+    background: #059669;
+    color: #ffffff;
+    font-weight: 700;
+    font-size: 11px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    text-transform: uppercase;
+  }
+  .sg-dock-user {
+    font-weight: 600;
+    color: #e2e8f0;
+    max-width: 130px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  @media (max-width: 480px) {
+    .sg-dock-user { display: none; }
+  }
+  .sg-dock-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 5px 9px;
+    border-radius: 9999px;
+    background: rgba(255, 255, 255, 0.1);
+    color: #f8fafc;
+    border: none;
+    cursor: pointer;
+    font-size: 11px;
+    font-weight: 600;
+    text-decoration: none;
+    transition: background 0.15s ease;
+  }
+  .sg-dock-btn:hover { background: rgba(255, 255, 255, 0.2); color: #ffffff; }
+  .sg-dock-popover {
+    position: absolute;
+    left: 0;
+    bottom: calc(100% + 10px);
+    width: 260px;
+    max-width: calc(100vw - 24px);
+    background: #ffffff;
+    color: #0f172a;
+    border: 1px solid #e2e8f0;
+    border-radius: 16px;
+    box-shadow: 0 20px 35px -10px rgba(15, 23, 42, 0.35);
+    padding: 10px;
+    display: none;
+  }
+  .sg-dock-popover.is-open { display: block; }
+  html.dark .sg-dock-popover {
+    background: #0f172a;
+    color: #f1f5f9;
+    border-color: #334155;
+  }
+  html.dark .sg-dock-section-title { color: #94a3b8; }
+  html.dark .sg-dock-link { color: #e2e8f0; }
+  html.dark .sg-dock-link:hover { background: #1e293b; color: #ffffff; }
+  html.dark .sg-dock-divider { background: #334155; }
+  html.dark .sg-dock-profile-btn { background: #1e293b; color: #94a3b8; }
+  html.dark .sg-dock-badge-soon { background: #334155; color: #cbd5e1; }
+  html.dark .sg-dock-logout-btn { color: #fb7185; }
+  html.dark .sg-dock-logout-btn:hover { background: rgba(244, 63, 94, 0.15); }
+  .sg-dock-section-title {
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: #64748b;
+    padding: 6px 8px 4px;
+  }
+  .sg-dock-link {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 7px 10px;
+    border-radius: 10px;
+    color: #1e293b;
+    text-decoration: none;
+    font-size: 12px;
+    font-weight: 600;
+    transition: background 0.12s ease;
+  }
+  .sg-dock-link:hover { background: #f1f5f9; color: #0f172a; }
+  .sg-dock-divider {
+    height: 1px;
+    background: #e2e8f0;
+    margin: 6px 4px;
+  }
+  .sg-dock-profile-btn {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 7px 10px;
+    border-radius: 10px;
+    border: none;
+    background: #f8fafc;
+    color: #64748b;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: not-allowed;
+    text-align: left;
+  }
+  .sg-dock-badge-soon {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 6px;
+    border-radius: 9999px;
+    background: #e2e8f0;
+    color: #475569;
+  }
+  .sg-dock-logout-btn {
+    width: 100%;
+    padding: 7px 10px;
+    border-radius: 10px;
+    border: none;
+    background: transparent;
+    color: #be123c;
+    font-size: 12px;
+    font-weight: 700;
+    text-align: left;
+    cursor: pointer;
+  }
+  .sg-dock-logout-btn:hover { background: #fff1f2; }
+</style>
+
+<div id="sg-floating-dock" data-sg-floating-bar="true" aria-label="Barra flutuante global">
+  <div id="sg-dock-popover" class="sg-dock-popover" role="menu">
+    <div class="sg-dock-section-title">Navegação</div>
+    <a href="{% url 'portal:home' %}" class="sg-dock-link">Portal Principal</a>
+    <a href="{% url 'pcp:painel' %}" class="sg-dock-link">PCP — Produção</a>
+    <a href="{% url 'organizador:lista_os' %}" class="sg-dock-link">Organizador (GED)</a>
+    <a href="{% url 'listagem:home' %}" class="sg-dock-link">Ordens de Serviço</a>
+    <a href="{% url 'maquinas:lista' %}" class="sg-dock-link">Máquinas</a>
+    <a href="{% url 'usinas:lista_usinas' %}" class="sg-dock-link">Usinas e Instalações</a>
+    <a href="{% url 'materiais:lista_materiais' %}" class="sg-dock-link">Materiais</a>
+    <a href="{% url 'orcamento:lista' %}" class="sg-dock-link">Orçamentos</a>
+    <a href="{% url 'calculos:home' %}" class="sg-dock-link">Cálculos</a>
+    <a href="{% url 'ensaios:lista' %}" class="sg-dock-link">Ensaios</a>
+
+    {% if user.is_staff %}
+      <div class="sg-dock-divider"></div>
+      <div class="sg-dock-section-title">Administração</div>
+      <a href="/admin/" class="sg-dock-link">Painel Admin Django</a>
+    {% endif %}
+
+    <div class="sg-dock-divider"></div>
+    <div class="sg-dock-section-title">Conta</div>
+    <button
+      type="button"
+      disabled
+      data-sg-perfil-config="placeholder"
+      class="sg-dock-profile-btn"
+      title="Configurações do perfil estarão disponíveis em breve"
+    >
+      <span>Configurações do perfil</span>
+      <span class="sg-dock-badge-soon">Em breve</span>
+    </button>
+
+    <form method="post" action="{% url 'logout' %}" style="margin: 4px 0 0 0;">
+      {% csrf_token %}
+      <button type="submit" class="sg-dock-logout-btn">Sair</button>
+    </form>
+  </div>
+
+  <div class="sg-dock-pill">
+    <span class="sg-dock-avatar" title="{{ user.get_full_name|default:user.username }}">
+      {{ user.get_full_name|default:user.username|slice:":2" }}
+    </span>
+    <span class="sg-dock-user">{{ user.get_full_name|default:user.username }}</span>
+    <a href="{% url 'portal:home' %}" class="sg-dock-btn">Portal</a>
+    <button
+      type="button"
+      id="sg-theme-toggle"
+      class="sg-dock-btn"
+      title="Alternar modo claro / noturno"
+      aria-label="Alternar modo claro ou noturno"
+    >
+      <span id="sg-theme-icon">🌙</span>
+    </button>
+    <button
+      type="button"
+      id="sg-dock-toggle"
+      class="sg-dock-btn"
+      aria-expanded="false"
+      aria-controls="sg-dock-popover"
+    >
+      Menu ▴
+    </button>
+  </div>
+</div>
+
+<script>
+(function () {
+  var dock = document.getElementById('sg-floating-dock');
+  var toggle = document.getElementById('sg-dock-toggle');
+  var popover = document.getElementById('sg-dock-popover');
+  if (!dock || !toggle || !popover) return;
+  function setOpen(open) {
+    popover.classList.toggle('is-open', open);
+    toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+    toggle.textContent = open ? 'Menu ▾' : 'Menu ▴';
+  }
+  toggle.addEventListener('click', function (e) {
+    e.stopPropagation();
+    setOpen(!popover.classList.contains('is-open'));
+  });
+  document.addEventListener('click', function (e) {
+    if (!dock.contains(e.target)) setOpen(false);
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') setOpen(false);
+  });
+
+  // Controle global de Modo Noturno (html.dark + localStorage)
+  var themeBtn = document.getElementById('sg-theme-toggle');
+  var themeIcon = document.getElementById('sg-theme-icon');
+  function syncThemeIcon() {
+    var isDark = document.documentElement.classList.contains('dark');
+    if (themeIcon) themeIcon.textContent = isDark ? '☀️' : '🌙';
+    if (themeBtn) themeBtn.title = isDark ? 'Mudar para modo claro' : 'Mudar para modo noturno';
+  }
+  syncThemeIcon();
+  if (themeBtn) {
+    themeBtn.addEventListener('click', function () {
+      var isDark = document.documentElement.classList.toggle('dark');
+      try { localStorage.setItem('sg-theme', isDark ? 'dark' : 'light'); } catch (e) {}
+      syncThemeIcon();
+    });
+  }
+})();
+</script>

@@ -5,12 +5,12 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{ titulo }}</title>
-    <link rel="stylesheet" href="{% static 'react/styles.css' %}?v=15">
+    <link rel="stylesheet" href="{% static 'react/styles.css' %}?v={{ react_build_version }}">
 </head>
 <body>
     <div id="react-organizador-gerenciar-root"></div>
 
     {{ initial_data|json_script:"organizador-gerenciar-initial-data" }}
-    <script type="module" src="{% static 'react/organizador_gerenciar.js' %}?v=1"></script>
+    <script type="module" src="{% static 'react/organizador_gerenciar.js' %}?v={{ react_build_version }}"></script>
 </body>
 </html>

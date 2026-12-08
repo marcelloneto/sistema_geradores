@@ -319,6 +319,27 @@ class Maquina(models.Model):
             return self.usina.nome if self.usina else ""
         return self.unidade_fabril or ""
 
+    @property
+    def dados_bobinagem_roebel(self):
+        override = getattr(self, "_dados_bobinagem_roebel_override", None)
+        if override is not None:
+            return override
+        try:
+            estator = self.dados_estator
+            eh_multiespiras = estator.tipo_bobina == "multiespiras"
+        except Exception:
+            eh_multiespiras = False
+        qs = self.materiais_bobinagem.all()
+        preferida = "unica" if eh_multiespiras else "topo"
+        reg = qs.filter(posicao=preferida).first()
+        if reg is not None:
+            return reg
+        return qs.first()
+
+    @dados_bobinagem_roebel.setter
+    def dados_bobinagem_roebel(self, value):
+        self._dados_bobinagem_roebel_override = value
+
     def save(self, *args, **kwargs):
         if self.tipo_planta != TipoPlanta.USINA:
             self.usina = None
@@ -553,6 +574,10 @@ class DadosEstator(models.Model):
 
     cor_estator = models.CharField("Cor do estator", max_length=50, blank=True)
 
+    barras_topo_fundo_iguais = models.BooleanField(
+        "Barras de fundo e topo iguais",
+        default=True,
+    )
     numero_barras_fundo = models.PositiveIntegerField("Nº barras de fundo", null=True, blank=True)
     numero_barras_topo = models.PositiveIntegerField("Nº barras de topo", null=True, blank=True)
     condutores_barra_fundo = models.PositiveIntegerField("Nº condutores (barra fundo)", null=True, blank=True)
@@ -561,6 +586,36 @@ class DadosEstator(models.Model):
     @property
     def eh_barra_roebel(self) -> bool:
         return self.tipo_bobina == "barra_roebel"
+
+    def save(self, *args, **kwargs):
+        tipo_anterior = None
+        if self.pk:
+            tipo_anterior = (
+                DadosEstator.objects.filter(pk=self.pk)
+                .values_list("tipo_bobina", flat=True)
+                .first()
+            )
+        if self.tipo_bobina == "barra_roebel":
+            self.numero_espiras_por_bobina = 1
+        if self.barras_topo_fundo_iguais:
+            if self.numero_barras_fundo is not None:
+                self.numero_barras_topo = self.numero_barras_fundo
+            elif self.numero_barras_topo is not None:
+                self.numero_barras_fundo = self.numero_barras_topo
+            if self.condutores_barra_fundo is not None:
+                self.condutores_barra_topo = self.condutores_barra_fundo
+            elif self.condutores_barra_topo is not None:
+                self.condutores_barra_fundo = self.condutores_barra_topo
+        super().save(*args, **kwargs)
+        if (
+            self.tipo_bobina in ("barra_roebel", "multiespiras")
+            and self.tipo_bobina != tipo_anterior
+        ):
+            from cadastros.services.bobinagem_sync import (
+                sincronizar_materiais_por_tipo_bobina,
+            )
+
+            sincronizar_materiais_por_tipo_bobina(self.maquina, self.tipo_bobina)
 
     def __str__(self):
         return f"Dados do Estator da máquina {self.maquina}"
@@ -600,10 +655,8 @@ class DadosPerifericos(models.Model):
     tensao_cabo = models.DecimalField("Tensão do cabo", max_digits=12, decimal_places=2, null=True, blank=True)
 
     classe_termica_cabo = models.CharField("Classe térmica do cabo", max_length=100, blank=True)
-    comprimento_cabo_interno = models.CharField("Comprimento do cabo interno", max_length=100, blank=True)
 
     descricao_terminal = models.CharField("Descrição do terminal", max_length=150, blank=True)
-    comprimento_cabo_externo = models.CharField("Comprimento do cabo externo", max_length=100, blank=True)
 
     data_registro = models.DateTimeField("Data de registro", auto_now_add=True)
     data_atualizacao = models.DateTimeField("Última atualização", auto_now=True)
@@ -614,6 +667,26 @@ class DadosPerifericos(models.Model):
 
     def __str__(self):
         return f"Periféricos - {self.maquina}"
+
+
+class CaboPeriferico(models.Model):
+    class Tipo(models.TextChoices):
+        BARRA_TERMINAL = "barra_terminal", "Barra \u00e0 terminal"
+        FORA_CARCACA = "fora_carcaca", "Cabo fora da carca\u00e7a"
+
+    dados_perifericos = models.ForeignKey(DadosPerifericos, on_delete=models.CASCADE, related_name="cabos")
+    tipo = models.CharField(max_length=20, choices=Tipo.choices)
+    numero = models.PositiveIntegerField()
+    descricao = models.CharField(max_length=150, blank=True)
+    comprimento = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    quantidade = models.PositiveIntegerField(default=1)
+
+    class Meta:
+        ordering = ("tipo", "numero")
+        constraints = [models.UniqueConstraint(fields=("dados_perifericos", "tipo", "numero"), name="uniq_cabo_periferico_numero_tipo")]
+
+    def __str__(self):
+        return f"{self.get_tipo_display()} {self.numero} - {self.dados_perifericos}"
 
 
 class DadosGeometricosMaquina(models.Model):
@@ -647,18 +720,39 @@ class DadosGeometricosMaquina(models.Model):
     ranhura_f = models.DecimalField('f', max_digits=10, decimal_places=2, null=True, blank=True)
     folga_ranhura = models.DecimalField('Folga na ranhura', max_digits=10, decimal_places=2, null=True, blank=True)
 
-    # Seção da Bobina
+    # Seção da Bobina (Fundo / Único)
+    secao_bobina_iguais = models.BooleanField(
+        "Seção da bobina igual (topo e fundo)",
+        default=True,
+    )
     bobina_e = models.DecimalField('e', max_digits=10, decimal_places=2, null=True, blank=True)
     bobina_f = models.DecimalField('f', max_digits=10, decimal_places=2, null=True, blank=True)
     bobina_g = models.DecimalField('g', max_digits=10, decimal_places=2, null=True, blank=True)
     bobina_h = models.DecimalField('h', max_digits=10, decimal_places=2, null=True, blank=True)
     sobreposicao_isolante = models.DecimalField('Sobreposição da fita Isolante', max_digits=10, decimal_places=2, null=True, blank=True)
 
-    # Seção do Condutor
+    # Seção da Bobina (Barra de Topo)
+    bobina_topo_e = models.DecimalField('e', max_digits=10, decimal_places=2, null=True, blank=True)
+    bobina_topo_f = models.DecimalField('f', max_digits=10, decimal_places=2, null=True, blank=True)
+    bobina_topo_g = models.DecimalField('g', max_digits=10, decimal_places=2, null=True, blank=True)
+    bobina_topo_h = models.DecimalField('h', max_digits=10, decimal_places=2, null=True, blank=True)
+    sobreposicao_isolante_topo = models.DecimalField('Sobreposição da fita Isolante', max_digits=10, decimal_places=2, null=True, blank=True)
+
+    # Seção do Condutor (Fundo / Único)
+    secao_condutor_iguais = models.BooleanField(
+        "Seção do condutor igual (topo e fundo)",
+        default=True,
+    )
     condutor_e = models.DecimalField('e', max_digits=10, decimal_places=2, null=True, blank=True)
     condutor_f = models.DecimalField('f', max_digits=10, decimal_places=2, null=True, blank=True)
     condutor_E_iso = models.DecimalField('E', max_digits=10, decimal_places=2, null=True, blank=True)
     condutor_F_iso = models.DecimalField('F', max_digits=10, decimal_places=2, null=True, blank=True)
+
+    # Seção do Condutor (Barra de Topo)
+    condutor_topo_e = models.DecimalField('e', max_digits=10, decimal_places=2, null=True, blank=True)
+    condutor_topo_f = models.DecimalField('f', max_digits=10, decimal_places=2, null=True, blank=True)
+    condutor_topo_E_iso = models.DecimalField('E', max_digits=10, decimal_places=2, null=True, blank=True)
+    condutor_topo_F_iso = models.DecimalField('F', max_digits=10, decimal_places=2, null=True, blank=True)
 
     # Calço
     tipo_calco = models.CharField(max_length=50, blank=True, choices=tipo_calco)
@@ -667,6 +761,29 @@ class DadosGeometricosMaquina(models.Model):
     calco_b = models.DecimalField('b', max_digits=10, decimal_places=2, null=True, blank=True)
     calco_c = models.DecimalField('c', max_digits=10, decimal_places=2, null=True, blank=True)
     calco_d = models.DecimalField('d', max_digits=10, decimal_places=2, null=True, blank=True)
+
+    def save(self, *args, **kwargs):
+        eh_roebel = True
+        try:
+            estator = self.maquina.dados_estator
+            eh_roebel = estator.tipo_bobina != "multiespiras"
+        except Exception:
+            eh_roebel = True
+
+        if not eh_roebel or self.secao_bobina_iguais:
+            self.bobina_topo_e = self.bobina_e
+            self.bobina_topo_f = self.bobina_f
+            self.bobina_topo_g = self.bobina_g
+            self.bobina_topo_h = self.bobina_h
+            self.sobreposicao_isolante_topo = self.sobreposicao_isolante
+
+        if not eh_roebel or self.secao_condutor_iguais:
+            self.condutor_topo_e = self.condutor_e
+            self.condutor_topo_f = self.condutor_f
+            self.condutor_topo_E_iso = self.condutor_E_iso
+            self.condutor_topo_F_iso = self.condutor_F_iso
+
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return f"Dados do Geometricos da máquina {self.maquina}"
@@ -726,6 +843,12 @@ class DadosConstrutivosBobina(models.Model):
     montada_f = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     montada_f_sem_isolacao = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
 
+    # --- BARRAS ROEBEL (Fundo / Topo) ---
+    barras_topo_fundo_iguais = models.BooleanField(
+        "Barras de fundo e topo iguais",
+        default=True,
+    )
+
     # --- BARRA DE FUNDO (Roebel) ---
     fundo_a = models.DecimalField("Fundo - Cabeceira superior A (mm)", max_digits=10, decimal_places=2, null=True, blank=True)
     fundo_b = models.DecimalField("Fundo - Cabeceira inferior B (mm)", max_digits=10, decimal_places=2, null=True, blank=True)
@@ -740,12 +863,43 @@ class DadosConstrutivosBobina(models.Model):
     topo_d = models.DecimalField("Topo - Ponta exposta superior D (mm)", max_digits=10, decimal_places=2, null=True, blank=True)
     topo_l = models.DecimalField("Topo - Comprimento parte reta L (mm)", max_digits=10, decimal_places=2, null=True, blank=True)
 
+    def save(self, *args, **kwargs):
+        if self.barras_topo_fundo_iguais:
+            for suf in ("a", "b", "c", "d", "l"):
+                val_f = getattr(self, f"fundo_{suf}")
+                val_t = getattr(self, f"topo_{suf}")
+                if val_f is not None:
+                    setattr(self, f"topo_{suf}", val_f)
+                elif val_t is not None:
+                    setattr(self, f"fundo_{suf}", val_t)
+        super().save(*args, **kwargs)
+
 
 class MateriaisBobinagemRoebel(models.Model):
-    maquina = models.OneToOneField(
+    class Posicao(models.TextChoices):
+        TOPO = "topo", "Barra de Topo"
+        FUNDO = "fundo", "Barra de Fundo"
+        UNICA = "unica", "Única (Multiespiras)"
+
+    class TipoProtecao(models.TextChoices):
+        VERNIZ = "verniz", "Verniz"
+        FITA = "fita", "Fita"
+
+    maquina = models.ForeignKey(
         Maquina,
         on_delete=models.CASCADE,
-        related_name="dados_bobinagem_roebel"
+        related_name="materiais_bobinagem",
+    )
+    posicao = models.CharField(
+        "Posição",
+        max_length=10,
+        choices=Posicao.choices,
+        default=Posicao.TOPO,
+    )
+    copiar_topo_campos = models.JSONField(
+        "Campos copiados da barra de topo",
+        default=dict,
+        blank=True,
     )
 
     condutor = models.ForeignKey(
@@ -769,11 +923,25 @@ class MateriaisBobinagemRoebel(models.Model):
     fita_sacrificio = models.ForeignKey(
         "materiais.Fita", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
     )
+    protecao_condutiva_tipo = models.CharField(
+        "Material da proteção condutiva",
+        max_length=8,
+        choices=TipoProtecao.choices,
+        blank=True,
+        default="",
+    )
     verniz_condutivo = models.ForeignKey(
         "materiais.ResinaVerniz", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
     )
     fita_condutiva = models.ForeignKey(
         "materiais.Fita", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    protecao_semicondutiva_tipo = models.CharField(
+        "Material da proteção semicondutiva",
+        max_length=8,
+        choices=TipoProtecao.choices,
+        blank=True,
+        default="",
     )
     verniz_semicondutivo = models.ForeignKey(
         "materiais.ResinaVerniz", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
@@ -880,9 +1048,10 @@ class MateriaisBobinagemRoebel(models.Model):
     class Meta:
         verbose_name = "Materiais Bobinagem Roebel"
         verbose_name_plural = "Materiais Bobinagem Roebel"
+        unique_together = ("maquina", "posicao")
 
     def __str__(self):
-        return f"Materiais Roebel - {self.maquina}"
+        return f"Materiais Bobinagem ({self.get_posicao_display()}) - {self.maquina}"
 
 
 class ResIsolamento(models.Model):

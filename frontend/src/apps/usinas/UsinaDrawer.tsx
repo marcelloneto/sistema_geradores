@@ -11,6 +11,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
+import { NovoClienteModal } from '../../components/QuickAddCadastrosModals'
 import type {
   ChoiceOption,
   ClienteOption,
@@ -124,10 +125,12 @@ interface UsinaDrawerProps {
     api_editar_base: string
     api_ug_criar_base: string
     api_ug_remover_base: string
+    api_cliente_criar: string
   }
   onFechar: () => void
   onMudarModo: (modo: DrawerMode) => void
   onUsinaAtualizada: (resumo: UsinaResumo, detalhe: UsinaDetalhe, mensagem: string, criada?: boolean) => void
+  onClienteCriado: (cliente: ClienteOption, mensagem: string) => void
   onErroToast: (msg: string) => void
 }
 
@@ -144,6 +147,7 @@ export function UsinaDrawer({
   onFechar,
   onMudarModo,
   onUsinaAtualizada,
+  onClienteCriado,
   onErroToast,
 }: UsinaDrawerProps) {
   const [formUsina, setFormUsina] = useState<UsinaFormState>(() =>
@@ -159,6 +163,7 @@ export function UsinaDrawer({
 
   const [ugConfirmandoRemocao, setUgConfirmandoRemocao] = useState<number | null>(null)
   const [removendoUgId, setRemovendoUgId] = useState<number | null>(null)
+  const [modalClienteAberto, setModalClienteAberto] = useState(false)
 
   useEffect(() => {
     setErrosUsina({})
@@ -176,13 +181,13 @@ export function UsinaDrawer({
   useEffect(() => {
     if (!aberto) return
     function onKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape' && !salvandoUsina && !salvandoUg) {
+      if (e.key === 'Escape' && !salvandoUsina && !salvandoUg && !modalClienteAberto) {
         onFechar()
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [aberto, salvandoUsina, salvandoUg, onFechar])
+  }, [aberto, salvandoUsina, salvandoUg, modalClienteAberto, onFechar])
 
   if (!aberto) return null
 
@@ -869,9 +874,19 @@ export function UsinaDrawer({
                 </div>
 
                 <div className="sm:col-span-6">
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    {ehIndustrialForm ? 'Cliente / Empresa Proprietária' : 'Operadora / Cliente'}
-                  </label>
+                  <div className="mb-1 flex items-center justify-between gap-2">
+                    <label className="block text-xs font-semibold text-slate-700">
+                      {ehIndustrialForm ? 'Cliente / Empresa Proprietária' : 'Operadora / Cliente'}
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setModalClienteAberto(true)}
+                      className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-semibold text-teal-700 transition hover:bg-teal-50"
+                    >
+                      <Plus className="h-3 w-3" />
+                      Novo Cliente
+                    </button>
+                  </div>
                   <select
                     value={formUsina.operadora}
                     onChange={(e) => setFormUsina({ ...formUsina, operadora: e.target.value })}
@@ -1013,6 +1028,18 @@ export function UsinaDrawer({
           )}
         </div>
       </aside>
+
+      <NovoClienteModal
+        aberto={modalClienteAberto}
+        apiUrl={urls.api_cliente_criar}
+        csrfToken={csrfToken}
+        accent="teal"
+        onFechar={() => setModalClienteAberto(false)}
+        onCriado={(cliente, mensagem) => {
+          onClienteCriado(cliente, mensagem)
+          setFormUsina((prev) => ({ ...prev, operadora: String(cliente.id) }))
+        }}
+      />
     </div>
   )
 }

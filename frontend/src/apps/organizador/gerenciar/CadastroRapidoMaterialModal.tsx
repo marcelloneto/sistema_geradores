@@ -59,6 +59,7 @@ export function CadastroRapidoMaterialModal({
       if (cat === 'fixador') tipoInicial = 'fixador'
       else if (cat === 'transmissao') tipoInicial = 'transmissao_movimentacao'
       else if (cat === 'estrutural') tipoInicial = 'chapa'
+      else if (cat === 'materia_prima') tipoInicial = 'material_auxiliar'
       else tipoInicial = 'material_auxiliar'
     }
 

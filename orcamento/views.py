@@ -1,9 +1,13 @@
+import json
 from decimal import Decimal, InvalidOperation
 from django.db import transaction
 from django.db.models import Q
+from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.views.decorators.csrf import ensure_csrf_cookie
+from django.views.decorators.http import require_POST
 
 from cadastros.models import Cliente, TipoAcionamento, TipoPlanta, Usinas
 from materiais.models import (
@@ -21,7 +25,13 @@ from materiais.models import (
     Termorretratil,
 )
 from calculos.calculos.compilador import CompiladorCalculosOrcamento
+from .calculos.calculo_rapido_condutor import calcular_condutor_externo
 from .custos import calcular_valores_orcamento
+from .editor_service import (
+    construir_bootstrap_editor,
+    salvar_orcamento_payload,
+    simular_orcamento_payload,
+)
 from .models import DadosGeometricosRoebel, MateriaisOrcamentoRoebel, Orcamento
 
 
@@ -181,6 +191,7 @@ def get_materiais_agrupados():
     }
 
 
+@ensure_csrf_cookie
 def lista_orcamentos(request):
     hoje = timezone.localdate()
     aba = request.GET.get("aba", "ativos")
@@ -250,111 +261,75 @@ def lista_orcamentos(request):
         "urls": {
             "portal_home": reverse("portal:home"),
             "novo_orcamento": reverse("orcamento:novo"),
+            "calculo_rapido_condutor": reverse("orcamento:calculo_rapido_condutor"),
         },
     }
     return render(request, "orcamento/lista.html", {"initial_data": initial_data})
 
 
+@ensure_csrf_cookie
 def novo_orcamento(request):
-    if request.method == "POST":
-        with transaction.atomic():
-            cliente_id = request.POST.get("cliente")
-            tipo_planta = request.POST.get("tipo_planta") or Orcamento.TipoPlanta.USINA
-            usina_id = _to_int(request.POST.get("usina")) if tipo_planta == Orcamento.TipoPlanta.USINA else None
-            unidade_fabril = (
-                None
-                if tipo_planta == Orcamento.TipoPlanta.USINA
-                else ((request.POST.get("unidade_fabril") or "").strip() or None)
-            )
-            tag_equipamento = (request.POST.get("tag_equipamento") or "").strip() or None
-            tipo_acionamento = (request.POST.get("tipo_acionamento") or "").strip() or None
-            quantidade_barras = _to_int(request.POST.get("quantidade_barras")) or 1
-            tipo_bobina = request.POST.get("tipo_bobina")
-            tipo_bobinado = request.POST.get("tipo_bobinado", "")
-            data_validade = request.POST.get("data_validade")
-            observacoes = request.POST.get("observacoes", "")
+    initial_data = construir_bootstrap_editor(None)
+    return render(request, "orcamento/novo.html", {"initial_data": initial_data})
 
-            tipo_bobinado_valido = (
-                tipo_bobinado
-                if (tipo_bobina == "multiespiras" or tipo_bobinado in ("imbricado", "ondulado"))
-                else ""
-            )
 
-            orcamento = Orcamento.objects.create(
-                cliente_id=cliente_id,
-                tipo_planta=tipo_planta,
-                usina_id=usina_id,
-                unidade_fabril=unidade_fabril,
-                tag_equipamento=tag_equipamento,
-                tipo_acionamento=tipo_acionamento,
-                quantidade_barras=quantidade_barras,
-                tipo_bobina=tipo_bobina,
-                tipo_bobinado=tipo_bobinado_valido,
-                data_validade=data_validade or None,
-                observacoes=observacoes,
-            )
+@require_POST
+def api_simular_orcamento(request):
+    try:
+        payload = json.loads(request.body.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return JsonResponse({"erro": "Corpo JSON inválido."}, status=400)
+    if not isinstance(payload, dict):
+        return JsonResponse({"erro": "O corpo deve ser um objeto JSON."}, status=400)
+    try:
+        resultado = simular_orcamento_payload(payload)
+    except Exception as exc:
+        return JsonResponse({"erro": str(exc)}, status=400)
+    return JsonResponse(resultado)
 
-            if tipo_bobina == "barra_roebel":
-                tipo_param_ranhura = request.POST.get("tipo_parametro_ranhura", "folga")
 
-                DadosGeometricosRoebel.objects.create(
-                    orcamento=orcamento,
-                    # Barra de Fundo
-                    fundo_a=_to_decimal(request.POST.get("fundo_a")),
-                    fundo_b=_to_decimal(request.POST.get("fundo_b")),
-                    fundo_c=_to_decimal(request.POST.get("fundo_c")),
-                    fundo_d=_to_decimal(request.POST.get("fundo_d")),
-                    fundo_l=_to_decimal(request.POST.get("fundo_l")),
-                    fundo_num_condutores=_to_int(request.POST.get("fundo_num_condutores")),
-                    fundo_num_espiras=_to_int(request.POST.get("fundo_num_espiras")),
-                    fundo_condutores_por_espira=_to_int(request.POST.get("fundo_condutores_por_espira")),
-                    fundo_condutor_id=_to_int(request.POST.get("fundo_condutor")),
-                    # Barra de Topo
-                    topo_a=_to_decimal(request.POST.get("topo_a")),
-                    topo_b=_to_decimal(request.POST.get("topo_b")),
-                    topo_c=_to_decimal(request.POST.get("topo_c")),
-                    topo_d=_to_decimal(request.POST.get("topo_d")),
-                    topo_l=_to_decimal(request.POST.get("topo_l")),
-                    topo_num_condutores=_to_int(request.POST.get("topo_num_condutores")),
-                    topo_num_espiras=_to_int(request.POST.get("topo_num_espiras")),
-                    topo_condutores_por_espira=_to_int(request.POST.get("topo_condutores_por_espira")),
-                    topo_condutor_id=_to_int(request.POST.get("topo_condutor")),
-                    # Ranhura
-                    ranhura_a=_to_decimal(request.POST.get("ranhura_a")),
-                    ranhura_b=_to_decimal(request.POST.get("ranhura_b")),
-                    ranhura_c=_to_decimal(request.POST.get("ranhura_c")),
-                    ranhura_d=_to_decimal(request.POST.get("ranhura_d")),
-                    tipo_parametro_ranhura=tipo_param_ranhura,
-                    folga_ranhura=_to_decimal(request.POST.get("folga_ranhura")) if tipo_param_ranhura == "folga" else None,
-                    espessura_isolacao=_to_decimal(request.POST.get("espessura_isolacao")) if tipo_param_ranhura == "isolacao" else None,
-                )
+@require_POST
+def api_criar_orcamento(request):
+    try:
+        payload = json.loads(request.body.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return JsonResponse({"erro": "Corpo JSON inválido."}, status=400)
+    try:
+        orcamento = salvar_orcamento_payload(payload, orcamento=None)
+    except ValueError as exc:
+        return JsonResponse({"erro": str(exc)}, status=400)
+    return JsonResponse(
+        {
+            "ok": True,
+            "id": orcamento.id,
+            "codigo": f"ORC-{orcamento.id:04d}",
+            "redirect_url": reverse("orcamento:lista"),
+            "editar_url": reverse("orcamento:editar", args=[orcamento.id]),
+        },
+        status=201,
+    )
 
-                materiais_id_kwargs = {
-                    f"{campo}_id": _to_int(request.POST.get(f"mat_{campo}"))
-                    for campo in CAMPOS_MATERIAIS_ROEBEL
-                }
 
-                sobressalente = _to_decimal(request.POST.get("sobressalente_bobinas"))
-                coeficiente = _to_decimal(request.POST.get("coeficiente_seguranca_bobinas"))
-
-                MateriaisOrcamentoRoebel.objects.create(
-                    orcamento=orcamento,
-                    sobressalente_bobinas=sobressalente if sobressalente is not None else Decimal("0"),
-                    coeficiente_seguranca_bobinas=coeficiente if coeficiente is not None else Decimal("1"),
-                    **materiais_id_kwargs,
-                )
-
-        return redirect("orcamento:lista")
-
-    context = {
-        "clientes": Cliente.objects.all().order_by("nome"),
-        "usinas": Usinas.objects.all().order_by("nome"),
-        "tipos_planta": TipoPlanta.choices,
-        "tipos_acionamento": TipoAcionamento.choices,
-        "validade_padrao": (timezone.localdate() + timezone.timedelta(days=30)).isoformat(),
-        **get_materiais_agrupados(),
-    }
-    return render(request, "orcamento/novo.html", context)
+@require_POST
+def api_salvar_orcamento(request, pk):
+    orcamento = get_object_or_404(Orcamento, pk=pk)
+    try:
+        payload = json.loads(request.body.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return JsonResponse({"erro": "Corpo JSON inválido."}, status=400)
+    try:
+        orcamento = salvar_orcamento_payload(payload, orcamento=orcamento)
+    except ValueError as exc:
+        return JsonResponse({"erro": str(exc)}, status=400)
+    return JsonResponse(
+        {
+            "ok": True,
+            "id": orcamento.id,
+            "codigo": f"ORC-{orcamento.id:04d}",
+            "redirect_url": reverse("orcamento:lista"),
+            "editar_url": reverse("orcamento:editar", args=[orcamento.id]),
+        }
+    )
 
 
 def detalhe_orcamento(request, pk):
@@ -394,3 +369,23 @@ def detalhe_orcamento(request, pk):
         "valores_orcamento": valores_orcamento,
     }
     return render(request, "orcamento/partials/detalhe_orcamento.html", context)
+
+@require_POST
+def api_calculo_rapido_condutor(request):
+    """Calcula area, comprimento, volume e massa para instancias de bobinas."""
+    try:
+        payload = json.loads(request.body.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return JsonResponse({"erro": "Corpo JSON invalido."}, status=400)
+
+    if not isinstance(payload, dict):
+        return JsonResponse({"erro": "O corpo deve ser um objeto JSON."}, status=400)
+
+    try:
+        resultado = calcular_condutor_externo(
+            payload.get("instancias"),
+            densidade_g_cm3=payload.get("densidade_g_cm3"),
+        )
+    except (TypeError, ValueError, ArithmeticError) as exc:
+        return JsonResponse({"erro": str(exc)}, status=400)
+    return JsonResponse(resultado)

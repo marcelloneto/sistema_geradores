@@ -52,5 +52,45 @@ export interface OrcamentosInitialData {
   urls: {
     portal_home: string
     novo_orcamento: string
+    calculo_rapido_condutor: string
+  }
+}
+
+
+export interface InstanciaCondutorInput {
+  id: string
+  identificacao: string
+  quantidade_bobinas: string
+  comprimento_condutor_m: string
+  largura_mm: string
+  espessura_mm: string
+  condutores_por_bobina: string
+  densidade_g_cm3: string
+}
+
+export interface InstanciaCondutorResultado {
+  indice: number
+  identificacao: string
+  quantidade_bobinas: number
+  comprimento_condutor_m: number
+  largura_mm: number
+  espessura_mm: number
+  condutores_por_bobina: number
+  densidade_g_cm3: number
+  area_secao_mm2: number
+  comprimento_por_bobina_m: number
+  comprimento_total_m: number
+  volume_total_cm3: number
+  massa_total_kg: number
+}
+
+export interface RespostaCalculoCondutor {
+  instancias: InstanciaCondutorResultado[]
+  totais: {
+    quantidade_instancias: number
+    quantidade_bobinas: number
+    comprimento_total_m: number
+    volume_total_cm3: number
+    massa_total_kg: number
   }
 }

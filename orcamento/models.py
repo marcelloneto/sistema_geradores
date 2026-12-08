@@ -114,6 +114,17 @@ class Orcamento(models.Model):
 
     observacoes = models.TextField("Observações", blank=True)
 
+    escopo_setores = models.JSONField(
+        "Setores selecionados no escopo",
+        default=list,
+        blank=True,
+    )
+    escopo_itens = models.JSONField(
+        "Itens selecionados no escopo",
+        default=list,
+        blank=True,
+    )
+
     class Meta:
         verbose_name = "Orçamento"
         verbose_name_plural = "Orçamentos"
@@ -194,6 +205,18 @@ class DadosGeometricosRoebel(models.Model):
     )
     folga_ranhura = models.DecimalField("Folga na ranhura (mm)", max_digits=10, decimal_places=2, null=True, blank=True)
     espessura_isolacao = models.DecimalField("Espessura da isolação (mm)", max_digits=10, decimal_places=2, null=True, blank=True)
+
+    # --- CROQUI BOBINA MULTIESPIRA (mm) ---
+    croqui_j = models.DecimalField("Multiespira - Cabeceira lado ligação J (mm)", max_digits=10, decimal_places=2, null=True, blank=True)
+    croqui_k = models.DecimalField("Multiespira - Parte reta K (mm)", max_digits=10, decimal_places=2, null=True, blank=True)
+    croqui_l = models.DecimalField("Multiespira - Cabeceira lado oposto L (mm)", max_digits=10, decimal_places=2, null=True, blank=True)
+    croqui_ponta = models.DecimalField("Multiespira - Pontas (mm)", max_digits=10, decimal_places=2, null=True, blank=True)
+    numero_espiras = models.PositiveIntegerField("Multiespira - Nº de espiras por bobina", null=True, blank=True)
+    condutores_por_espira = models.PositiveIntegerField("Multiespira - Nº de condutores por espira", null=True, blank=True)
+
+    # --- SEÇÃO MANUAL DO FEIXE (MODO SEM CONDUTOR / REISOLAÇÃO) ---
+    feixe_largura_mm = models.DecimalField("Largura do feixe nu (mm)", max_digits=10, decimal_places=2, null=True, blank=True)
+    feixe_altura_mm = models.DecimalField("Altura do feixe nu (mm)", max_digits=10, decimal_places=2, null=True, blank=True)
 
     class Meta:
         verbose_name = "Dados Geométricos Roebel"
@@ -296,6 +319,14 @@ class MateriaisOrcamentoRoebel(models.Model):
 
     sobressalente_bobinas = models.DecimalField("Sobressalente de bobinas", max_digits=6, decimal_places=2, default=0)
     coeficiente_seguranca_bobinas = models.DecimalField("Coeficiente de segurança", max_digits=6, decimal_places=2, default=1)
+
+    # Quantidades manuais para acessórios / itens extensíveis:
+    # ex.: {"sensor": {"quantidade": "6", "observacao": ""}, ...}
+    itens_manuais = models.JSONField(
+        "Quantidades manuais de acessórios",
+        default=dict,
+        blank=True,
+    )
 
     class Meta:
         verbose_name = "Materiais Orçamento Roebel"

@@ -1,5 +1,6 @@
 from django.urls import path
 from .views import (
+    ClienteApiCriarView,
     UnidadeGeradoraApiCriarView,
     UnidadeGeradoraApiRemoverView,
     UnidadeGeradoraPainelCreateView,
@@ -18,6 +19,7 @@ urlpatterns = [
     path("", UsinaListView.as_view(), name="lista_usinas"),
     # API JSON (React)
     path("api/nova/", UsinaApiCriarView.as_view(), name="api_usina_criar"),
+    path("api/clientes/novo/", ClienteApiCriarView.as_view(), name="api_cliente_criar"),
     path("api/<int:pk>/", UsinaApiDetalheView.as_view(), name="api_usina_detalhe"),
     path("api/<int:pk>/editar/", UsinaApiEditarView.as_view(), name="api_usina_editar"),
     path(

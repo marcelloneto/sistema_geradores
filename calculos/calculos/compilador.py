@@ -12,7 +12,7 @@ class CompiladorCalculos:
     além de `overrides` opcionais de materiais ou parâmetros (usados nos filtros interativos).
     """
 
-    def __init__(self, orcamento=None, maquina=None, overrides: dict | None = None):
+    def __init__(self, orcamento=None, maquina=None, overrides: dict | None = None, escopo_itens=None):
         if not orcamento and not maquina:
             raise ValueError("Informe `orcamento` ou `maquina` para o CompiladorCalculos.")
 
@@ -20,6 +20,70 @@ class CompiladorCalculos:
         self.maquina = maquina
         self.overrides = overrides or {}
         self.fonte = "orcamento" if orcamento is not None else "maquina"
+        if escopo_itens is not None:
+            self.escopo_itens: set[str] | None = set(escopo_itens)
+        elif orcamento is not None and getattr(orcamento, "escopo_itens", None):
+            self.escopo_itens = set(orcamento.escopo_itens)
+        else:
+            self.escopo_itens = None
+
+    def _item_ativo(self, item_id: str) -> bool:
+        if self.escopo_itens is None:
+            return True
+        return item_id in self.escopo_itens
+
+    def _filtrar_pendencias_por_escopo(self, pendencias: list[dict]) -> list[dict]:
+        if self.escopo_itens is None:
+            return pendencias
+        mapa_item_pendencia = {
+            "Peso do Cobre": ("condutor_fundo", "condutor_topo", "condutor_multiespira"),
+            "Condutores": ("condutor_fundo", "condutor_topo", "condutor_multiespira"),
+            "Isolação Condutores (Transposição)": ("isolacao_condutores",),
+            "Isolação de Espiras": ("isolacao_panqueca",),
+            "Isolação Entre Espiras / Panqueca": ("isolacao_panqueca",),
+            "Isolação Principal": ("isolacao_principal",),
+            "Isolação Principal (Mica / Prepreg)": ("isolacao_principal",),
+            "Parede de Isolação": ("isolacao_principal", "fita_semicondutiva", "cadarco_fibra_vidro", "fita_acabamento"),
+            "Fita Condutiva": ("fita_condutiva",),
+            "Fita Semicondutiva": ("fita_semicondutiva",),
+            "Fita Fibra de Vidro": ("cadarco_fibra_vidro", "fita_acabamento"),
+            "Fita / Cadarço de Fibra de Vidro": ("cadarco_fibra_vidro", "fita_acabamento"),
+            "Armalon Adesivado": ("isolacao_antiaderente",),
+            "Isolação Antiaderente (Armalon)": ("isolacao_antiaderente",),
+            "Tubo Termorretrátil": ("termorretratil",),
+            "Verniz Condutivo": ("verniz_condutivo",),
+            "Consolidação (Iso 3004)": ("consolidacao_condutores",),
+            "Consolidação de Condutores (Iso 3004 A/B)": ("consolidacao_condutores",),
+            "Resina CY (Impregnação)": ("resina_impregnacao",),
+            "Resina de Impregnação (CY)": ("resina_impregnacao",),
+            "Resina F (Acabamento)": ("resina_acabamento",),
+            "Resina / Tinta de Acabamento (F)": ("resina_acabamento",),
+            "Massa Condutiva": ("massa_condutiva",),
+            "Silfoscoper (Solda)": ("material_solda",),
+            "Vareta de Solda / Brasagem": ("material_solda",),
+        }
+        precisa_geometria = bool(
+            self.escopo_itens
+            & {
+                "isolacao_principal",
+                "isolacao_panqueca",
+                "fita_condutiva",
+                "fita_semicondutiva",
+                "cadarco_fibra_vidro",
+                "fita_acabamento",
+            }
+        )
+        filtradas = []
+        for p in pendencias:
+            nome = p.get("item", "")
+            if nome in ("Geometria da Barra", "Geometria da Barra / Isolação", "Geometria da Bobina", "Geometria da Bobina / Isolação"):
+                if precisa_geometria:
+                    filtradas.append(p)
+                continue
+            chaves = mapa_item_pendencia.get(nome)
+            if chaves is None or any(k in self.escopo_itens for k in chaves):
+                filtradas.append(p)
+        return filtradas
 
     def executar(self) -> dict | None:
         if self.fonte == "orcamento":
@@ -67,8 +131,32 @@ class CompiladorCalculos:
             sobressalente = int(getattr(mat, "sobressalente_bobinas", 0) or 0)
             qtd_total = qtd_base + sobressalente
 
-            cond_fundo = ov.get("condutor_fundo") or roebel.fundo_condutor
-            cond_topo = ov.get("condutor_topo") or roebel.topo_condutor
+            cond_fundo = (ov.get("condutor_fundo") or roebel.fundo_condutor) if self._item_ativo("condutor_fundo") else None
+            cond_topo = (ov.get("condutor_topo") or roebel.topo_condutor) if self._item_ativo("condutor_topo") else None
+
+            n_cond_fundo = roebel.fundo_num_condutores or 0
+            n_cond_topo = roebel.topo_num_condutores or 0
+            modo_sem_condutor = False
+
+            # Modo sem condutor (ex.: reisolação/acabamento): usa seção manual do feixe se informada
+            if not cond_fundo and not cond_topo and self.escopo_itens is not None:
+                feixe_l = Decimal(str(getattr(roebel, "feixe_largura_mm", None) or 0))
+                feixe_a = Decimal(str(getattr(roebel, "feixe_altura_mm", None) or 0))
+                if feixe_l > 0 and feixe_a > 0:
+                    cond_fundo = {
+                        "nome": "Feixe manual (sem cobre)",
+                        "forma": "retangular",
+                        "largura_mm": feixe_l / Decimal("2"),
+                        "altura_mm": feixe_a,
+                        "largura_isolacao_mm": feixe_l / Decimal("2"),
+                        "altura_isolacao_mm": feixe_a,
+                    }
+                    n_cond_fundo = 2
+                    modo_sem_condutor = True
+                else:
+                    # Mesmo sem geometria de feixe, permite calcular itens químicos / solda por quantidade de barras
+                    cond_fundo = {"nome": "Referência sem cobre", "forma": "retangular"}
+                    modo_sem_condutor = True
 
             if cond_fundo and cond_topo:
                 qtd_fundo = qtd_total // 2
@@ -78,14 +166,26 @@ class CompiladorCalculos:
             else:
                 qtd_fundo, qtd_topo = 0, qtd_total
 
+            ranhura_b = roebel.ranhura_b
+            folga_val = ov.get("folga_ranhura_mm") if "folga_ranhura_mm" in ov else (roebel.folga_ranhura or Decimal("0"))
+            # Se usuário informou espessura_isolacao diretamente e não informou ranhura_b, calcula ranhura_b equivalente
+            if getattr(roebel, "tipo_parametro_ranhura", "folga") == "isolacao" and getattr(roebel, "espessura_isolacao", None):
+                esp_iso = Decimal(str(roebel.espessura_isolacao))
+                folga_val = Decimal("0")
+                if not ranhura_b and cond_fundo:
+                    b_cond = Decimal(str(cond_fundo.get("largura_isolacao_mm", 0) if isinstance(cond_fundo, dict) else (getattr(cond_fundo, "largura_isolacao_mm", 0) or 0)))
+                    if b_cond > 0:
+                        ranhura_b = (Decimal("2") * b_cond) + (Decimal("2") * esp_iso)
+
             return {
                 "qtd_total": qtd_total,
                 "qtd_fundo": qtd_fundo,
                 "qtd_topo": qtd_topo,
-                "n_cond_fundo": roebel.fundo_num_condutores or 0,
-                "n_cond_topo": roebel.topo_num_condutores or 0,
+                "n_cond_fundo": n_cond_fundo,
+                "n_cond_topo": n_cond_topo,
                 "cond_fundo": cond_fundo,
                 "cond_topo": cond_topo,
+                "modo_sem_condutor": modo_sem_condutor,
                 "croqui_fundo": {
                     "A": roebel.fundo_a, "B": roebel.fundo_b,
                     "C": roebel.fundo_c, "D": roebel.fundo_d, "L": roebel.fundo_l,
@@ -95,11 +195,13 @@ class CompiladorCalculos:
                     "C": roebel.topo_c, "D": roebel.topo_d, "L": roebel.topo_l,
                 },
                 "ranhura": {
-                    "ranhura_a": roebel.ranhura_a, "ranhura_b": roebel.ranhura_b,
+                    "ranhura_a": roebel.ranhura_a, "ranhura_b": ranhura_b,
                     "ranhura_c": roebel.ranhura_c, "ranhura_d": roebel.ranhura_d,
                 },
-                "folga_ranhura_mm": ov.get("folga_ranhura_mm") if "folga_ranhura_mm" in ov else (roebel.folga_ranhura or Decimal("0")),
+                "folga_ranhura_mm": folga_val,
                 "materiais": mat,
+                "materiais_topo": mat,
+                "materiais_fundo": mat,
                 "eletrica": {},
             }
 
@@ -107,16 +209,25 @@ class CompiladorCalculos:
         estator = getattr(self.maquina, "dados_estator", None)
         geom = getattr(self.maquina, "dados_geometricos", None)
         bobina = getattr(self.maquina, "dados_bobina", None)
-        mat = getattr(self.maquina, "dados_bobinagem_roebel", None)
+        mat_topo = self._obter_materiais_maquina("topo")
+        mat_fundo = self._obter_materiais_maquina("fundo") or mat_topo
+        if mat_topo is None:
+            mat_topo = mat_fundo
+        mat = mat_topo or mat_fundo
 
         if not estator or not geom or not mat:
             return None
 
+        barras_iguais_estator = bool(getattr(estator, "barras_topo_fundo_iguais", True))
+        barras_iguais_bobina = bool(getattr(bobina, "barras_topo_fundo_iguais", True)) if bobina else True
+
         sobressalente = int(getattr(mat, "sobressalente_bobinas", 0) or 0)
         # Na máquina, `numero_bobinas` costuma representar os pares/bobinas (2 barras por bobina) ou barras diretas
         if estator.numero_barras_fundo or estator.numero_barras_topo:
-            qtd_fundo = int(estator.numero_barras_fundo or 0) + (sobressalente // 2)
-            qtd_topo = int(estator.numero_barras_topo or 0) + (sobressalente - (sobressalente // 2))
+            n_fundo_base = int(estator.numero_barras_fundo or 0)
+            n_topo_base = n_fundo_base if barras_iguais_estator else int(estator.numero_barras_topo or 0)
+            qtd_fundo = n_fundo_base + (sobressalente // 2)
+            qtd_topo = n_topo_base + (sobressalente - (sobressalente // 2))
             qtd_total = qtd_fundo + qtd_topo
         else:
             n_bobinas = int(estator.numero_bobinas or 0)
@@ -124,8 +235,13 @@ class CompiladorCalculos:
             qtd_fundo = qtd_total // 2
             qtd_topo = qtd_total - qtd_fundo
 
-        cond_fundo = ov.get("condutor_fundo") or mat.condutor
-        cond_topo = ov.get("condutor_topo") or getattr(mat, "condutor_topo", None) or cond_fundo
+        cond_fundo = ov.get("condutor_fundo") or getattr(mat_fundo, "condutor", None)
+        cond_topo = (
+            ov.get("condutor_topo")
+            or getattr(mat_topo, "condutor", None)
+            or getattr(mat_topo, "condutor_topo", None)
+            or cond_fundo
+        )
 
         # Fallback para cotas legadas (croqui_j, croqui_k, croqui_l, croqui_ponta) caso fundo_a..l estejam vazios
         croqui_fundo = {
@@ -135,20 +251,30 @@ class CompiladorCalculos:
             "D": getattr(bobina, "fundo_d", None) or getattr(bobina, "croqui_ponta", 0),
             "L": getattr(bobina, "fundo_l", None) or getattr(bobina, "croqui_k", 0),
         }
-        croqui_topo = {
-            "A": getattr(bobina, "topo_a", None) or croqui_fundo["A"],
-            "B": getattr(bobina, "topo_b", None) or croqui_fundo["B"],
-            "C": getattr(bobina, "topo_c", None) or croqui_fundo["C"],
-            "D": getattr(bobina, "topo_d", None) or croqui_fundo["D"],
-            "L": getattr(bobina, "topo_l", None) or croqui_fundo["L"],
-        }
+        if barras_iguais_bobina:
+            croqui_topo = dict(croqui_fundo)
+        else:
+            croqui_topo = {
+                "A": getattr(bobina, "topo_a", None) or croqui_fundo["A"],
+                "B": getattr(bobina, "topo_b", None) or croqui_fundo["B"],
+                "C": getattr(bobina, "topo_c", None) or croqui_fundo["C"],
+                "D": getattr(bobina, "topo_d", None) or croqui_fundo["D"],
+                "L": getattr(bobina, "topo_l", None) or croqui_fundo["L"],
+            }
+
+        n_cond_fundo = estator.condutores_barra_fundo or estator.numero_condutores_por_espira or 0
+        n_cond_topo = (
+            n_cond_fundo
+            if barras_iguais_estator
+            else (estator.condutores_barra_topo or estator.numero_condutores_por_espira or 0)
+        )
 
         return {
             "qtd_total": qtd_total,
             "qtd_fundo": qtd_fundo,
             "qtd_topo": qtd_topo,
-            "n_cond_fundo": estator.condutores_barra_fundo or estator.numero_condutores_por_espira or 0,
-            "n_cond_topo": estator.condutores_barra_topo or estator.numero_condutores_por_espira or 0,
+            "n_cond_fundo": n_cond_fundo,
+            "n_cond_topo": n_cond_topo,
             "cond_fundo": cond_fundo,
             "cond_topo": cond_topo,
             "croqui_fundo": croqui_fundo,
@@ -161,6 +287,8 @@ class CompiladorCalculos:
             },
             "folga_ranhura_mm": ov.get("folga_ranhura_mm") if "folga_ranhura_mm" in ov else (geom.folga_ranhura or Decimal("0")),
             "materiais": mat,
+            "materiais_topo": mat_topo,
+            "materiais_fundo": mat_fundo,
             "eletrica": {
                 "tensao_v": self.maquina.tensao_v,
                 "corrente_a": self.maquina.corrente_a,
@@ -168,8 +296,21 @@ class CompiladorCalculos:
             },
         }
 
-    def _montar_parametros_roebel(self, ctx: dict) -> dict:
-        mat = ctx["materiais"]
+    def _obter_materiais_maquina(self, posicao: str):
+        """Retorna o MateriaisBobinagemRoebel da posição solicitada com suporte a override em memória."""
+        override_por_pos = getattr(self.maquina, "_materiais_bobinagem_overrides", None)
+        if isinstance(override_por_pos, dict) and posicao in override_por_pos:
+            return override_por_pos[posicao]
+        override_unico = getattr(self.maquina, "_dados_bobinagem_roebel_override", None)
+        if override_unico is not None and getattr(override_unico, "posicao", None) == posicao:
+            return override_unico
+        reg = self.maquina.materiais_bobinagem.filter(posicao=posicao).first()
+        if reg is not None:
+            return reg
+        return getattr(self.maquina, "dados_bobinagem_roebel", None)
+
+    def _montar_parametros_roebel(self, ctx: dict, mat=None) -> dict:
+        mat = mat or ctx["materiais"]
         ov = self.overrides
 
         coef_padrao = obter_parametro_calculo("coeficiente_seguranca_padrao", Decimal("1.00"))
@@ -191,8 +332,14 @@ class CompiladorCalculos:
         if not condutor or qtd <= 0:
             return None
 
-        mat = ctx["materiais"]
+        mat = ctx.get(f"materiais_{lado}") or ctx["materiais"]
         ov = self.overrides
+
+        fita_vidro_ou_acab = None
+        if self._item_ativo("cadarco_fibra_vidro") and getattr(mat, "cadarco_fibra_vidro", None):
+            fita_vidro_ou_acab = getattr(mat, "cadarco_fibra_vidro", None)
+        elif self._item_ativo("fita_acabamento") and getattr(mat, "fita_acabamento", None):
+            fita_vidro_ou_acab = getattr(mat, "fita_acabamento", None)
 
         return BarraRoebelOndulada(
             dados_estator={
@@ -202,19 +349,19 @@ class CompiladorCalculos:
             dados_geometricos=ctx["ranhura"],
             dados_croqui=ctx[f"croqui_{lado}"],
             condutor=condutor,
-            iso_condutores=ov.get("iso_condutores") if "iso_condutores" in ov else getattr(mat, "isolacao_condutores", None),
-            iso_principal=ov.get("iso_principal") if "iso_principal" in ov else getattr(mat, "isolacao_principal", None),
-            consolidacao_condutores=getattr(mat, "consolidacao_condutores", None),
-            fita_semicondutiva=ov.get("fita_semicondutiva") if "fita_semicondutiva" in ov else getattr(mat, "fita_semicondutiva", None),
-            fita_fibra_vidro=ov.get("fita_fibra_vidro") if "fita_fibra_vidro" in ov else (getattr(mat, "cadarco_fibra_vidro", None) or getattr(mat, "fita_acabamento", None)),
-            armalon_adesivado=getattr(mat, "isolacao_antiaderente", None),
-            termoretratil=getattr(mat, "termorretratil", None),
-            verniz_condutivo=ov.get("verniz_condutivo") if "verniz_condutivo" in ov else getattr(mat, "verniz_condutivo", None),
-            resina_cy=getattr(mat, "resina_impregnacao", None),
-            resina_f=getattr(mat, "resina_acabamento", None),
-            silfoscoper=getattr(mat, "material_solda", None),
-            massa_condutiva=getattr(mat, "massa_condutiva", None),
-            parametros=self._montar_parametros_roebel(ctx),
+            iso_condutores=(ov.get("iso_condutores") if "iso_condutores" in ov else getattr(mat, "isolacao_condutores", None)) if self._item_ativo("isolacao_condutores") else None,
+            iso_principal=(ov.get("iso_principal") if "iso_principal" in ov else getattr(mat, "isolacao_principal", None)) if self._item_ativo("isolacao_principal") else None,
+            consolidacao_condutores=getattr(mat, "consolidacao_condutores", None) if self._item_ativo("consolidacao_condutores") else None,
+            fita_semicondutiva=(ov.get("fita_semicondutiva") if "fita_semicondutiva" in ov else getattr(mat, "fita_semicondutiva", None)) if self._item_ativo("fita_semicondutiva") else None,
+            fita_fibra_vidro=ov.get("fita_fibra_vidro") if "fita_fibra_vidro" in ov else fita_vidro_ou_acab,
+            armalon_adesivado=getattr(mat, "isolacao_antiaderente", None) if self._item_ativo("isolacao_antiaderente") else None,
+            termoretratil=getattr(mat, "termorretratil", None) if self._item_ativo("termorretratil") else None,
+            verniz_condutivo=(ov.get("verniz_condutivo") if "verniz_condutivo" in ov else getattr(mat, "verniz_condutivo", None)) if self._item_ativo("verniz_condutivo") else None,
+            resina_cy=getattr(mat, "resina_impregnacao", None) if self._item_ativo("resina_impregnacao") else None,
+            resina_f=getattr(mat, "resina_acabamento", None) if self._item_ativo("resina_acabamento") else None,
+            silfoscoper=getattr(mat, "material_solda", None) if self._item_ativo("material_solda") else None,
+            massa_condutiva=getattr(mat, "massa_condutiva", None) if self._item_ativo("massa_condutiva") else None,
+            parametros=self._montar_parametros_roebel(ctx, mat=mat),
         )
 
     def _calcular_indicadores_eletricos(self, ctx: dict, lado_ref: BarraRoebelOndulada | None) -> dict:
@@ -254,13 +401,15 @@ class CompiladorCalculos:
             for p in res_topo.pendencias:
                 pendencias.append({**p, "lado": "Barra de Topo"})
 
-        if not res_fundo and not res_topo:
+        if not res_fundo and not res_topo and (self._item_ativo("condutor_fundo") or self._item_ativo("condutor_topo")):
             pendencias.append({
                 "lado": "Geral",
                 "item": "Condutores",
                 "motivo": "Nenhum condutor selecionado para Barra de Fundo ou Barra de Topo.",
                 "tipo": "erro",
             })
+
+        pendencias = self._filtrar_pendencias_por_escopo(pendencias)
 
         lado_ref = res_fundo or res_topo
         eletrica = self._calcular_indicadores_eletricos(ctx, lado_ref)
@@ -383,52 +532,142 @@ class CompiladorCalculos:
         }
 
     def _compilar_multiespira(self, rotulo_tipo: str = "Bobina Multiespira") -> dict:
-        if self.fonte != "maquina":
-            return {
-                "status": "pendente",
-                "tipo": rotulo_tipo,
-                "mensagem": f"Cálculo de {rotulo_tipo} para Orçamento aguardando formulário específico.",
+        ov = self.overrides
+
+        if self.fonte == "orcamento":
+            roebel = getattr(self.orcamento, "dados_roebel", None)
+            mat = getattr(self.orcamento, "materiais_roebel", None)
+            if not roebel or not mat:
+                return {"status": "incompleto", "mensagem": "Dados geométricos ou materiais não preenchidos."}
+
+            qtd_base = int(self.orcamento.quantidade_barras or 0)
+            sobressalente = int(getattr(mat, "sobressalente_bobinas", 0) or 0)
+            qtd_total = qtd_base + sobressalente
+
+            n_espiras = int(getattr(roebel, "numero_espiras", None) or getattr(roebel, "fundo_num_espiras", None) or 1)
+            n_cond_espira = int(
+                getattr(roebel, "condutores_por_espira", None)
+                or getattr(roebel, "fundo_condutores_por_espira", None)
+                or getattr(roebel, "fundo_num_condutores", None)
+                or 0
+            )
+            condutor = (ov.get("condutor_fundo") or roebel.fundo_condutor) if self._item_ativo("condutor_multiespira") else None
+            if not condutor and self.escopo_itens is not None:
+                feixe_l = Decimal(str(getattr(roebel, "feixe_largura_mm", None) or 0))
+                feixe_a = Decimal(str(getattr(roebel, "feixe_altura_mm", None) or 0))
+                if feixe_l > 0 and feixe_a > 0:
+                    condutor = {
+                        "nome": "Feixe manual (sem cobre)",
+                        "forma": "retangular",
+                        "largura_mm": feixe_l,
+                        "altura_mm": feixe_a,
+                        "largura_isolacao_mm": feixe_l,
+                        "altura_isolacao_mm": feixe_a,
+                    }
+                    n_cond_espira = 1
+                    n_espiras = 1
+                else:
+                    condutor = {"nome": "Referência sem cobre", "forma": "retangular"}
+
+            ranhura_b = roebel.ranhura_b
+            folga_padrao = obter_parametro_calculo("folga_ranhura_padrao_mm", Decimal("0"))
+            folga_mm = (
+                ov.get("folga_ranhura_mm")
+                if "folga_ranhura_mm" in ov
+                else (roebel.folga_ranhura if roebel.folga_ranhura is not None else folga_padrao)
+            )
+            if getattr(roebel, "tipo_parametro_ranhura", "folga") == "isolacao" and getattr(roebel, "espessura_isolacao", None):
+                esp_iso = Decimal(str(roebel.espessura_isolacao))
+                folga_mm = Decimal("0")
+                if not ranhura_b and condutor:
+                    b_cond = Decimal(str(condutor.get("largura_isolacao_mm", 0) if isinstance(condutor, dict) else (getattr(condutor, "largura_isolacao_mm", 0) or 0)))
+                    if b_cond > 0:
+                        ranhura_b = b_cond + (Decimal("2") * esp_iso)
+
+            dados_estator_dict = {
+                "numero_bobinas": qtd_total,
+                "numero_condutores_por_espira": n_cond_espira,
+                "numero_espiras_por_bobina": n_espiras,
+            }
+            dados_geom_dict = {
+                "ranhura_a": roebel.ranhura_a,
+                "ranhura_b": ranhura_b,
+                "ranhura_c": roebel.ranhura_c,
+                "ranhura_d": roebel.ranhura_d,
+            }
+            dados_croqui_dict = {
+                "croqui_j": roebel.croqui_j if roebel.croqui_j is not None else (roebel.fundo_a or 0),
+                "croqui_k": roebel.croqui_k if roebel.croqui_k is not None else (roebel.fundo_l or 0),
+                "croqui_l": roebel.croqui_l if roebel.croqui_l is not None else (roebel.fundo_b or 0),
+                "croqui_ponta": roebel.croqui_ponta if roebel.croqui_ponta is not None else (roebel.fundo_c or 0),
+            }
+            ctx_eletrica = {"eletrica": {}}
+        else:
+            estator = getattr(self.maquina, "dados_estator", None)
+            geom = getattr(self.maquina, "dados_geometricos", None)
+            bobina = getattr(self.maquina, "dados_bobina", None)
+            mat = self._obter_materiais_maquina("unica")
+
+            if not estator:
+                return {"status": "incompleto", "mensagem": "Dados do estator não preenchidos na máquina."}
+
+            sobressalente = int(getattr(mat, "sobressalente_bobinas", 0) or 0)
+            qtd_total = int(estator.numero_bobinas or 0) + sobressalente
+            condutor = ov.get("condutor_fundo") or getattr(mat, "condutor", None)
+            folga_padrao = obter_parametro_calculo("folga_ranhura_padrao_mm", Decimal("0"))
+            folga_mm = (
+                ov.get("folga_ranhura_mm")
+                if "folga_ranhura_mm" in ov
+                else (getattr(geom, "folga_ranhura", None) or folga_padrao)
+            )
+            dados_estator_dict = {
+                "numero_bobinas": qtd_total,
+                "numero_condutores_por_espira": estator.numero_condutores_por_espira or 0,
+                "numero_espiras_por_bobina": estator.numero_espiras_por_bobina or 1,
+            }
+            dados_geom_dict = {
+                "ranhura_a": getattr(geom, "ranhura_a", None),
+                "ranhura_b": getattr(geom, "ranhura_b", None),
+                "ranhura_c": getattr(geom, "ranhura_c", None),
+                "ranhura_d": getattr(geom, "ranhura_d", None),
+            }
+            dados_croqui_dict = {
+                "croqui_j": getattr(bobina, "croqui_j", 0),
+                "croqui_k": getattr(bobina, "croqui_k", 0),
+                "croqui_l": getattr(bobina, "croqui_l", 0),
+                "croqui_ponta": getattr(bobina, "croqui_ponta", 0),
+            }
+            ctx_eletrica = {
+                "eletrica": {
+                    "tensao_v": self.maquina.tensao_v,
+                    "corrente_a": self.maquina.corrente_a,
+                    "numero_paralelos": estator.numero_paralelos or 1,
+                }
             }
 
-        estator = getattr(self.maquina, "dados_estator", None)
-        geom = getattr(self.maquina, "dados_geometricos", None)
-        bobina = getattr(self.maquina, "dados_bobina", None)
-        mat = getattr(self.maquina, "dados_bobinagem_roebel", None)
-
-        if not estator:
-            return {"status": "incompleto", "mensagem": "Dados do estator não preenchidos na máquina."}
-
-        ov = self.overrides
-        sobressalente = int(getattr(mat, "sobressalente_bobinas", 0) or 0)
-        qtd_total = int(estator.numero_bobinas or 0) + sobressalente
-
-        condutor = ov.get("condutor_fundo") or getattr(mat, "condutor", None)
         iso_espiras = (
             ov.get("iso_panqueca")
             or getattr(mat, "isolacao_panqueca", None)
             or ov.get("iso_condutores")
             or getattr(mat, "isolacao_condutores", None)
-        )
-        iso_principal = ov.get("iso_principal") if "iso_principal" in ov else getattr(mat, "isolacao_principal", None)
+        ) if (self._item_ativo("isolacao_panqueca") or self._item_ativo("isolacao_condutores")) else None
+        iso_principal = (ov.get("iso_principal") if "iso_principal" in ov else getattr(mat, "isolacao_principal", None)) if self._item_ativo("isolacao_principal") else None
         fita_semicondutiva = (
             ov.get("fita_semicondutiva") if "fita_semicondutiva" in ov else getattr(mat, "fita_semicondutiva", None)
-        )
-        fita_condutiva = ov.get("fita_condutiva") or getattr(mat, "fita_condutiva", None)
-        fita_fibra_vidro = (
-            ov.get("fita_fibra_vidro")
-            if "fita_fibra_vidro" in ov
-            else (getattr(mat, "cadarco_fibra_vidro", None) or getattr(mat, "fita_acabamento", None))
-        )
+        ) if self._item_ativo("fita_semicondutiva") else None
+        fita_condutiva = (ov.get("fita_condutiva") or getattr(mat, "fita_condutiva", None)) if self._item_ativo("fita_condutiva") else None
+
+        fita_vidro_ou_acab = None
+        if self._item_ativo("cadarco_fibra_vidro") and getattr(mat, "cadarco_fibra_vidro", None):
+            fita_vidro_ou_acab = getattr(mat, "cadarco_fibra_vidro", None)
+        elif self._item_ativo("fita_acabamento") and getattr(mat, "fita_acabamento", None):
+            fita_vidro_ou_acab = getattr(mat, "fita_acabamento", None)
+        fita_fibra_vidro = ov.get("fita_fibra_vidro") if "fita_fibra_vidro" in ov else fita_vidro_ou_acab
+
         verniz_condutivo = (
             ov.get("verniz_condutivo") if "verniz_condutivo" in ov else getattr(mat, "verniz_condutivo", None)
-        )
+        ) if self._item_ativo("verniz_condutivo") else None
 
-        folga_padrao = obter_parametro_calculo("folga_ranhura_padrao_mm", Decimal("0"))
-        folga_mm = (
-            ov.get("folga_ranhura_mm")
-            if "folga_ranhura_mm" in ov
-            else (getattr(geom, "folga_ranhura", None) or folga_padrao)
-        )
         coef_padrao = obter_parametro_calculo("coeficiente_seguranca_padrao", Decimal("1.00"))
         coef = Decimal(
             str(ov.get("coeficiente_seguranca") or getattr(mat, "coeficiente_seguranca_bobinas", None) or coef_padrao)
@@ -449,50 +688,31 @@ class CompiladorCalculos:
         }
 
         calc = BobinaMultiespira(
-            dados_estator={
-                "numero_bobinas": qtd_total,
-                "numero_condutores_por_espira": estator.numero_condutores_por_espira or 0,
-                "numero_espiras_por_bobina": estator.numero_espiras_por_bobina or 1,
-            },
-            dados_geometricos={
-                "ranhura_a": getattr(geom, "ranhura_a", None),
-                "ranhura_b": getattr(geom, "ranhura_b", None),
-                "ranhura_c": getattr(geom, "ranhura_c", None),
-                "ranhura_d": getattr(geom, "ranhura_d", None),
-            },
-            dados_croqui={
-                "croqui_j": getattr(bobina, "croqui_j", 0),
-                "croqui_k": getattr(bobina, "croqui_k", 0),
-                "croqui_l": getattr(bobina, "croqui_l", 0),
-                "croqui_ponta": getattr(bobina, "croqui_ponta", 0),
-            },
+            dados_estator=dados_estator_dict,
+            dados_geometricos=dados_geom_dict,
+            dados_croqui=dados_croqui_dict,
             condutor=condutor,
             iso_espiras=iso_espiras,
             iso_principal=iso_principal,
-            consolidacao_condutores=getattr(mat, "consolidacao_condutores", None),
-            fita_condutiva=getattr(mat, "fita_condutiva", None),
+            consolidacao_condutores=getattr(mat, "consolidacao_condutores", None) if self._item_ativo("consolidacao_condutores") else None,
+            fita_condutiva=fita_condutiva,
             fita_semicondutiva=fita_semicondutiva,
             fita_fibra_vidro=fita_fibra_vidro,
-            armalon_adesivado=getattr(mat, "isolacao_antiaderente", None),
-            termoretratil=getattr(mat, "termorretratil", None),
+            armalon_adesivado=getattr(mat, "isolacao_antiaderente", None) if self._item_ativo("isolacao_antiaderente") else None,
+            termoretratil=getattr(mat, "termorretratil", None) if self._item_ativo("termorretratil") else None,
             verniz_condutivo=verniz_condutivo,
-            verniz_semicondutivo=getattr(mat, "verniz_semicondutivo", None),
-            resina_cy=getattr(mat, "resina_impregnacao", None),
-            resina_f=getattr(mat, "resina_acabamento", None),
-            massa_enchimento=getattr(mat, "massa_enchimento", None),
-            massa_condutiva=getattr(mat, "massa_condutiva", None),
-            silfoscoper=getattr(mat, "material_solda", None),
+            verniz_semicondutivo=getattr(mat, "verniz_semicondutivo", None) if self._item_ativo("verniz_semicondutivo") else None,
+            resina_cy=getattr(mat, "resina_impregnacao", None) if self._item_ativo("resina_impregnacao") else None,
+            resina_f=getattr(mat, "resina_acabamento", None) if self._item_ativo("resina_acabamento") else None,
+            massa_enchimento=getattr(mat, "massa_enchimento", None) if self._item_ativo("massa_enchimento") else None,
+            massa_condutiva=getattr(mat, "massa_condutiva", None) if self._item_ativo("massa_condutiva") else None,
+            silfoscoper=getattr(mat, "material_solda", None) if self._item_ativo("material_solda") else None,
             parametros=parametros,
         )
 
-        pendencias = [{**p, "lado": "Bobina Multiespira"} for p in calc.pendencias]
-        ctx_eletrica = {
-            "eletrica": {
-                "tensao_v": self.maquina.tensao_v,
-                "corrente_a": self.maquina.corrente_a,
-                "numero_paralelos": estator.numero_paralelos or 1,
-            }
-        }
+        pendencias = self._filtrar_pendencias_por_escopo(
+            [{**p, "lado": "Bobina Multiespira"} for p in calc.pendencias]
+        )
 
         return {
             "status": "ok",
