@@ -1,5 +1,6 @@
 import { PRONTUARIO_INPUT_BASE, PROTECTION_MATERIAL_CONFIGS } from '../helpers'
 import type { BobinagemCalculos, BobinagemPositionData, ProntuarioTab } from '../types'
+import { BobinagemSecaoSvg } from '../../../../components/BobinagemSecaoSvg'
 
 type BobPosicao = 'unica' | 'topo' | 'fundo' | 'compartilhada'
 
@@ -202,6 +203,8 @@ export function BobinagemView({
           )
         })}
       </div>
+
+      <BobinagemSecaoSvg visualizacao={bobinagemCalculos.visualizacao} />
     </>
   )
 }

@@ -30,6 +30,7 @@ class BobinaMultiespira:
         massa_enchimento=None,        # Massa de enchimento isolante (ResinaVerniz)
         massa_condutiva=None,         # Massa condutiva (ResinaVerniz)
         silfoscoper=None,             # Vareta de solda/brasagem (MaterialSolda)
+        iso_panqueca=None,
         parametros: dict | None = None,
     ):
         self.dados_estator = dados_estator or {}
@@ -42,6 +43,7 @@ class BobinaMultiespira:
         # Materiais selecionados
         self.condutor = condutor
         self.iso_espiras = iso_espiras
+        self.iso_panqueca = iso_panqueca
         self.iso_principal = iso_principal
         self.consolidacao_condutores = consolidacao_condutores
         self.fita_condutiva = fita_condutiva
@@ -104,6 +106,7 @@ class BobinaMultiespira:
         self._calcular_cobre()
         self._calcular_geometria_bobina()
         self._calcular_isolacao_espiras()
+        self._calcular_isolacao_panqueca()
         self._calcular_isolacao_principal()
         self._calcular_fita_condutiva()
         self._calcular_fita_semicondutiva()
@@ -504,7 +507,7 @@ class BobinaMultiespira:
             return
 
         valido, erro = self._validar_material_e_campos(
-            "Isolação Entre Espiras / Panqueca",
+            "Isolacao entre espiras",
             self.iso_espiras,
             campos_obrigatorios=[("espessura_mm", "Espessura (mm)")],
             campos_opcionais_aviso=[("comprimento_rolo_m", "Comprimento do rolo (m)")],
@@ -532,6 +535,26 @@ class BobinaMultiespira:
     # ==========================================================================
     # 4. ISOLAÇÃO PRINCIPAL (PREPREG)
     # ==========================================================================
+    def _calcular_isolacao_panqueca(self):
+        sobreposicao_pct = self._dec(
+            self.parametros.get("sobreposicao_iso_panqueca_pct", "50")
+        )
+        if not sobreposicao_pct.is_finite() or sobreposicao_pct < 0 or sobreposicao_pct >= 100:
+            motivo = "A sobreposi??o da isola??o da panqueca deve ser maior ou igual a 0% e menor que 100%."
+            self._registrar_pendencia("Isolacao da Panqueca", motivo, tipo="erro")
+            self.resultado_iso_panqueca = self._resultado_fita_indisponivel(motivo)
+            return
+
+        self.resultado_iso_panqueca = self._calcular_aplicacao_fita(
+            nome_item="Isolacao da Panqueca (etapa preliminar)",
+            fita=self.iso_panqueca,
+            sobreposicao_pct=sobreposicao_pct,
+            n_camadas=Decimal("1"),
+            comprimento_aplicacao_mm=self.comprimento_isolado_mm,
+            perimetro_mm=self.perimetro_med_reta_mm,
+            exigir_espessura=False,
+        )
+
     def _calcular_isolacao_principal(self):
         sobreposicao_pct = self._dec(self.parametros.get("sobreposicao_iso_principal_pct", "50"))
         esp_fita_mm = self._dec(self._get_attr(self.iso_principal, "espessura_mm"))

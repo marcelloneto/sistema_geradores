@@ -60,3 +60,16 @@ Prefixo global: /maquinas/.
 - CompiladorCalculos é compartilhado com Cálculos e Orçamento. Preserve a estrutura que o serviço de prontuário espera ao extrair métricas.
 - Ao criar máquina, a view inicializa os blocos técnicos vazios para que o prontuário possa ser aberto imediatamente.
 
+
+## Bobinagem de Multiespiras e Barras Roebel
+
+- `cadastros/models.py` persiste a variante Roebel (`simples`/`dupla`) em `DadosEstator` e, em `MateriaisBobinagemRoebel`, o material opcional entre colunas e os parâmetros de transposição. A migração `cadastros/migrations/0066_dadosestator_tipo_construcao_roebel_and_more.py` é aditiva. Os padrões são 40 mm e `n_transposicao = 2 × número de condutores`; são inicializados quando ausentes e não sobrescrevem edições manuais.
+- `maquinas/prontuario/serializacao.py` expõe rótulos e campos conforme a família, mapeando isolação entre espiras para Multiespiras e isolação da transposição para Roebel; os rótulos principal e entre colunas também são explícitos. `bobinagem.py` gera a prévia em memória; `persistencia.py` salva e reabre as seleções; `cadastros/services/bobinagem_sync.py` sincroniza os dados topo/fundo quando o projeto os define como iguais. Cavalete pertence apenas a Multiespiras.
+- Em Multiespiras, `isolacao_panqueca` é a aplicação preliminar (uma camada, sobreposição inicial de 50%, sem representação no desenho), `isolacao_condutores` é a fita nas interfaces entre espiras e `isolacao_principal` é o envelope externo. Armalon/antiaderente permanece independente. Em Roebel, `isolacao_condutores` é a fita da transposição; `isolacao_entre_colunas` separa colunas quando selecionada e suportada, sem consumo ou custo automático inventado.
+- Roebel simples conserva a geometria anterior. Roebel dupla move um par do corpo central para as extremidades, mantém o total de condutores e acrescenta à altura reta uma altura isolada de condutor mais duas espessuras da fita de transposição. Topo e fundo conservam configurações próprias quando não estão sincronizados.
+- `calculos/calculos/visualizacao_bobinagem.py` cria o DTO a partir dos resultados calculados; `frontend/src/components/BobinagemSecaoSvg.tsx` desenha a seção compartilhada com cantos de raio físico 0,25 mm e modal ampliado. `frontend/src/components/bobinagemDxf.ts` exporta cada seção como DXF R12 sem texto ou cotas, com contornos coloridos na camada 0. `BobinagemView.tsx` mostra a prévia e sua validade; o React não recalcula dimensões físicas.
+- `maquinas/tests.py` cobre persistência/reabertura, sincronização, rejeição de Cavalete e campos por família; `calculos/tests.py` cobre regras de cálculo e distribuição SVG.
+
+## Atualização destas instruções
+
+Quando uma alteração envolver vários arquivos deste app, atualize esta documentação uma única vez ao concluir o conjunto, reunindo as responsabilidades alteradas. Não gere uma atualização documental para cada arquivo.

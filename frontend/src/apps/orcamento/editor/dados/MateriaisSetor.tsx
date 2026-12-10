@@ -9,6 +9,7 @@ import type {
 
 interface MateriaisSetorProps {
   aba: AbaDadosSetor;
+  isRoebel: boolean;
   itensAtivosSet: Set<string>;
   materiaisSelecionados: Record<string, string>;
   selecoesLegadas: Record<string, SelecaoLegadaMaterial>;
@@ -23,6 +24,7 @@ interface MateriaisSetorProps {
 
 export function MateriaisSetor({
   aba,
+  isRoebel,
   itensAtivosSet,
   materiaisSelecionados,
   selecoesLegadas,
@@ -52,6 +54,27 @@ export function MateriaisSetor({
               step="1"
               value={parametros.sobreposicao_iso_principal}
               onChange={(e) => onChangeParametro("sobreposicao_iso_principal", e.target.value)}
+              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
+            />
+          </div>
+        </div>
+      )}
+
+      {aba.id === "isolacao" && itensAtivosSet.has("isolacao_panqueca") && (
+        <div className="rounded-xl border border-blue-100 bg-blue-50/40 p-4">
+          <div className="mb-2 flex items-center gap-1.5 text-xs font-bold text-blue-700">
+            <Sliders className="h-3.5 w-3.5" />
+            Aplicacao preliminar da panqueca
+          </div>
+          <div className="max-w-xs">
+            <label className="mb-1 block text-xs font-semibold text-slate-700">Sobreposicao da isolacao da panqueca (%)</label>
+            <input
+              type="number"
+              min={0}
+              max={99.99}
+              step="1"
+              value={parametros.sobreposicao_iso_panqueca}
+              onChange={(e) => onChangeParametro("sobreposicao_iso_panqueca", e.target.value)}
               className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
             />
           </div>
@@ -143,7 +166,17 @@ export function MateriaisSetor({
               }`}
             >
               <div className="mb-2 flex items-center justify-between gap-2">
-                <span className="text-sm font-bold text-slate-800">{item.nome}</span>
+                <span className="text-sm font-bold text-slate-800">
+                  {item.id === "isolacao_condutores"
+                    ? (isRoebel ? "Isola\u00e7\u00e3o da transposi\u00e7\u00e3o" : "Isola\u00e7\u00e3o entre espiras")
+                    : item.id === "isolacao_panqueca"
+                      ? "Isola\u00e7\u00e3o da panqueca (etapa preliminar)"
+                      : item.id === "isolacao_principal"
+                        ? "Isola\u00e7\u00e3o principal"
+                        : item.id === "isolacao_entre_colunas"
+                          ? "Isola\u00e7\u00e3o entre colunas (Roebel)"
+                          : item.nome}
+                </span>
                 <span
                   className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                     item.modo_calculo === "automatico"

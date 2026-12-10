@@ -43,7 +43,7 @@ from .models import DadosGeometricosRoebel, MateriaisOrcamentoRoebel, Orcamento
 
 
 CAMPOS_MATERIAIS_ROEBEL = [
-    "isolacao_panqueca", "isolacao_condutores", "isolacao_principal", "isolacao_antiaderente",
+    "isolacao_panqueca", "isolacao_condutores", "isolacao_entre_colunas", "isolacao_principal", "isolacao_antiaderente",
     "consolidacao_condutores", "resina_impregnacao", "resina_acabamento",
     "massa_enchimento", "massa_condutiva",
     "verniz_condutivo", "fita_condutiva", "verniz_semicondutivo", "fita_semicondutiva",
@@ -77,6 +77,7 @@ CHAVES_MATERIAIS_PERMITIDAS: set[str] = {
     "mat_isolacao_principal",
     "mat_isolacao_panqueca",
     "mat_isolacao_condutores",
+    "mat_isolacao_entre_colunas",
     "mat_iso_antiaderente",
     "mat_resina",
     "mat_tinta_acabamento",
@@ -106,6 +107,7 @@ _CHAVES_ISOLACAO = {
     "mat_isolacao_principal",
     "mat_isolacao_panqueca",
     "mat_isolacao_condutores",
+    "mat_isolacao_entre_colunas",
     "mat_iso_antiaderente",
 }
 

@@ -109,6 +109,21 @@ def salvar_secao_prontuario(
                 setattr(mat_fundo, fname, dec_val)
                 alterados_topo.append(fname)
                 alterados_fundo.append(fname)
+            elif isinstance(model_field, models.IntegerField):
+                if raw_val in ("", None):
+                    continue
+                try:
+                    int_val = int(raw_val)
+                except (TypeError, ValueError):
+                    errors[fname] = ["Informe um n?mero inteiro v?lido."]
+                    continue
+                if isinstance(model_field, models.PositiveIntegerField) and int_val < 0:
+                    errors[fname] = ["O valor n?o pode ser negativo."]
+                    continue
+                setattr(mat_topo, fname, int_val)
+                setattr(mat_fundo, fname, int_val)
+                alterados_topo.append(fname)
+                alterados_fundo.append(fname)
 
         if errors:
             return False, {"errors": errors, "error": next(iter(errors.values()))[0]}
@@ -130,6 +145,17 @@ def salvar_secao_prontuario(
     model_cls = instance.__class__
 
     errors: dict[str, list[str]] = {}
+    if tab_id == "estator":
+        tipo_bobina = fields_data.get("tipo_bobina", instance.tipo_bobina)
+        tipo_bobinado = fields_data.get("tipo_bobinado", instance.tipo_bobinado)
+        if tipo_bobina == "barra_roebel" and tipo_bobinado == "cavalete":
+            errors["tipo_bobinado"] = ["Cavalete s\u00f3 est\u00e1 dispon\u00edvel para bobinas multiespiras."]
+        tipo_construcao = fields_data.get("tipo_construcao_roebel", instance.tipo_construcao_roebel)
+        if tipo_bobina == "barra_roebel" and tipo_construcao not in ("simples", "dupla"):
+            errors["tipo_construcao_roebel"] = ["Selecione Roebel simples ou dupla."]
+        if errors:
+            return False, {"errors": errors, "error": next(iter(errors.values()))[0]}
+
     cabos_preparados = None
     if tab_id == "perifericos" and "cabos" in fields_data:
         cabos_preparados, erros_cabos = _validar_cabos_perifericos(instance, fields_data["cabos"])
@@ -209,7 +235,10 @@ def salvar_secao_prontuario(
                     setattr(instance, fname, None)
             else:
                 try:
-                    val_int = int(float(str(raw_val).replace(",", ".")))
+                    valor_decimal = Decimal(str(raw_val).replace(",", "."))
+                    if not valor_decimal.is_finite() or valor_decimal != valor_decimal.to_integral_value():
+                        raise ValueError("fracao")
+                    val_int = int(valor_decimal)
                     if isinstance(model_field, models.PositiveIntegerField) and val_int < 0:
                         errors[fname] = ["O valor não pode ser negativo."]
                     else:

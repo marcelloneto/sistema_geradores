@@ -111,12 +111,29 @@ def _serializar_secoes_bobinagem(
     mat_bob: MateriaisBobinagemRoebel, excluir: set[str]
 ) -> list[dict[str, Any]]:
     form = MateriaisBobinagemRoebelForm(instance=mat_bob)
+
+    def campos(grupo):
+        itens = _serializar_grupo(form.obter_grupo(grupo), excluir=excluir)
+        if mat_bob.posicao == "unica":
+            rotulos = {
+                "isolacao_panqueca": "Isola\u00e7\u00e3o da Panqueca (etapa preliminar)",
+                "isolacao_condutores": "Isola\u00e7\u00e3o entre espiras",
+            }
+        else:
+            rotulos = {"isolacao_condutores": "Isola\u00e7\u00e3o da transposi\u00e7\u00e3o"}
+        rotulos["isolacao_principal"] = "Isola\u00e7\u00e3o principal"
+        rotulos["isolacao_entre_colunas"] = "Isola\u00e7\u00e3o entre colunas (Roebel)"
+        for item in itens:
+            if item["name"] in rotulos:
+                item["label"] = rotulos[item["name"]]
+        return itens
+
     return [
         {
             "id": "condutor_isolamento",
             "title": "Condutor e Isolamento",
             "subtitle": "Condutor principal, isolação de panqueca, condutores e principal.",
-            "fields": _serializar_grupo(form.obter_condutor_isolamento(), excluir=excluir),
+            "fields": campos(form.CONDUTOR_ISOLAMENTO),
         },
         {
             "id": "resinas",
@@ -152,7 +169,7 @@ def _serializar_secoes_bobinagem(
             "id": "parametros",
             "title": "Parâmetros de Sobreposição e Margem",
             "subtitle": "Sobreposições (%), sobressalentes e coeficiente de segurança.",
-            "fields": _serializar_grupo(form.obter_parametros(), excluir=excluir),
+            "fields": campos(form.PARAMETROS),
         },
     ]
 
@@ -187,6 +204,12 @@ def _serializar_aba(maquina: Maquina, tab_id: str) -> dict[str, Any]:
             form.obter_bobinado(),
             excluir={"numero_barras_fundo", "numero_barras_topo"},
         )
+        if estator.tipo_bobina != "barra_roebel":
+            bobinado_fields = [f for f in bobinado_fields if f["name"] != "tipo_construcao_roebel"]
+        for field in bobinado_fields:
+            if field["name"] == "tipo_bobinado" and estator.tipo_bobina == "barra_roebel":
+                field["options"] = [o for o in (field.get("options") or []) if o["value"] != "cavalete"]
+
         nomes_presentes = {f["name"] for f in bobinado_fields}
         for extra_name in ("condutores_barra_fundo", "condutores_barra_topo"):
             if extra_name not in nomes_presentes and extra_name in form.fields:
@@ -582,7 +605,13 @@ def _serializar_aba(maquina: Maquina, tab_id: str) -> dict[str, Any]:
 
         if tipo_bobina == "multiespiras":
             mat_unica = _obter_ou_criar_bobinagem(maquina, "unica")
-            excluir = {"condutor_topo", "isolacao_panqueca", "pavio_central"}
+            excluir = {
+                "condutor_topo",
+                "pavio_central",
+                "isolacao_entre_colunas",
+                "comprimento_transposicao_mm",
+                "n_transposicao",
+            }
             secoes_unica = _serializar_secoes_bobinagem(mat_unica, excluir)
             return {
                 "id": "bobinagem",
@@ -602,7 +631,11 @@ def _serializar_aba(maquina: Maquina, tab_id: str) -> dict[str, Any]:
 
         mat_topo = _obter_ou_criar_bobinagem(maquina, "topo")
         mat_fundo = _obter_ou_criar_bobinagem(maquina, "fundo")
-        excluir_roebel = {"condutor_topo"}
+        excluir_roebel = {
+            "condutor_topo",
+            "isolacao_panqueca",
+            "sobreposicao_iso_panqueca",
+        }
         secoes_topo = _serializar_secoes_bobinagem(mat_topo, excluir_roebel)
         secoes_fundo = _serializar_secoes_bobinagem(mat_fundo, excluir_roebel)
 

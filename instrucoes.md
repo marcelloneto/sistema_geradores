@@ -1,189 +1,284 @@
-# Prompt de execução — refatorar o app Máquinas
+# Prompt de implementação — visualização de bobinas e correção das isolações
 
-Refatore o app Máquinas para separar arquivos extensos por responsabilidade sem mudar seu comportamento. Faça as alterações no código e atualize instrucoes/maquinas.md uma única vez, ao concluir todo o conjunto.
+## Objetivo
 
-## 1. Preparação e limites
+Corrigir a finalidade e os quantitativos das isolações de Multiespiras e Barras Roebel e implementar uma visualização vetorial SVG da seção nos fluxos de Orçamento e Prontuário.
+
+Reaproveite os dados, cálculos e APIs atuais sempre que forem compatíveis com as regras abaixo. A prévia deve representar apenas dimensões efetivamente fornecidas ou calculadas pelo backend. Não criar seleção de condutores diferentes por coluna/linha, editor de distribuição, DWG, cotas técnicas ou regras de preço sem definição explícita.
+
+A alteração deve atender Multiespiras e Roebel, incluindo Roebel simples e dupla. Cálculos Rápidos ficam fora do escopo.
+
+## 1. Preparação e segurança
 
 Antes de editar:
 
-1. Leia instrucoes/maquinas.md e confira o estado real dos arquivos e da árvore do app.
-2. Pesquise todos os imports, exports, rotas, testes, templates, consumidores de APIs e referências aos símbolos que serão movidos.
-3. Recalcule o tamanho dos arquivos: os números da análise são aproximados e podem estar desatualizados.
-4. Preserve alterações do usuário já existentes e ajuste a proposta à estrutura encontrada.
-5. Divida apenas quando houver responsabilidades coesas; não crie módulos minúsculos que só reexportem ou repassem props sem benefício.
+1. Leia instrucoes/orcamento.md e instrucoes/maquinas.md.
+2. Execute git status --short e preserve todas as alterações existentes.
+3. Confirme no código atual os campos, modelos, rotas, payloads, filtros, quantidades, custos e testes citados neste plano.
+4. Faça alterações aditivas quando possível. Não apague nem substitua valores de materiais já salvos.
+5. Não rode migrate no banco de desenvolvimento. Os testes devem usar banco temporário.
+6. Não altere arquivos fora do escopo enumerado neste plano, salvo dependência direta comprovada.
 
-Escopo permitido:
+## 2. Regras funcionais definitivas
 
-- Código do app maquinas.
-- Testes diretamente relacionados a Máquinas; acrescente testes somente para proteger comportamento afetado pela refatoração.
-- Arquivos gerados pelo build, apenas quando forem saídas esperadas.
-- Uma atualização final de instrucoes/maquinas.md.
-- Outro arquivo fora do app somente se uma busca provar que a compatibilidade depende dele; limite a mudança ao necessário e explique-a.
+### 2.1 Multiespiras
 
-Não faça:
+Use estes campos existentes com finalidades distintas:
 
-- Alterações em regras de negócio, cálculos, campos, modelos, banco de dados, migrações, URLs ou formatos de payload.
-- Refatorações nos apps Cadastros, Materiais, Cálculos, Orçamento ou em outros consumidores.
-- Migração de templates antigos, mudanças de interface ou atualização de estilo que não sejam indispensáveis para a separação.
-- Alteração de instrucoes.md, alteracoes_para_realizar.md ou documentação de outros apps.
-- Execução de migrate, scripts de carga, limpeza ou atualização em massa do banco de desenvolvimento.
+| Campo | Finalidade em Multiespiras | Aparece no desenho final? |
+| --- | --- | --- |
+| isolacao_panqueca | Isolação aplicada como etapa preliminar, envolvendo a bobina ao longo de todo o comprimento, com uma camada e sobreposição padrão de 50%. | Não. É consumo de processo, não uma separação entre colunas. |
+| isolacao_condutores | Fita colocada ao longo das interfaces entre espiras. | Sim. |
+| isolacao_principal | Isolação principal externa, conforme o cálculo existente. | Sim. |
+| isolacao_antiaderente | Manta antiaderente/Armalon; item independente da isolação da panqueca. | Não representar como isolação entre espiras ou colunas. |
+| isolação de fábrica do Condutor | Camada já incorporada às dimensões isoladas do cadastro do condutor. | Sim, quando o formato e as dimensões permitirem. |
 
-## 2. Arquitetura e contratos a preservar
+Regras obrigatórias:
 
-O app usa modelos de Cadastros; maquinas/models.py e maquinas/admin.py são scaffolds vazios. Não mova nem recrie esses modelos.
+- Não adicionar um campo isolacao_entre_panquecas para Multiespiras.
+- Não usar isolacao_panqueca como fallback de isolacao_condutores.
+- Não desenhar isolacao_panqueca como faixa entre espiras ou entre colunas.
+- Não adicionar isolação artificial entre colunas de Multiespiras. As colunas só têm a isolação de fábrica já incorporada ao condutor.
+- Na interface de Multiespiras, apresentar isolacao_condutores com o rótulo “Isolação entre espiras”.
+- Preservar isolacao_antiaderente como seleção e cálculo independentes; não mesclar seu FK, resultado ou custo com isolacao_panqueca.
 
-As responsabilidades atuais principais são:
+#### Quantidade de isolacao_panqueca
 
-- maquinas/views.py: catálogo, criação/exclusão, páginas do prontuário, APIs de cadastro rápido, listagem de materiais, gravação e cálculo de bobinagem.
-- maquinas/forms.py: formulários de dados gerais, estator, geometria, periféricos, construtivos, ensaios e materiais de bobinagem.
-- maquinas/prontuario_service.py: montagem/serialização do prontuário, validação e gravação de seções/cabos, cálculo e serialização de métricas de bobinagem.
-- frontend/src/apps/maquinas/MaquinasApp.tsx: catálogo React, filtros, ordenação, indicadores, cadastro, exclusão e chamadas das APIs.
-- frontend/src/apps/maquinas/prontuario/MaquinaProntuarioApp.tsx: abas e edição do prontuário, cabos periféricos, bobinagem, prévia de cálculo e modal de edição.
-- frontend/src/apps/maquinas/types.ts e frontend/src/apps/maquinas/prontuario/types.ts: contratos dos payloads React/Django.
-- frontend/src/entries/maquinas.tsx e frontend/src/entries/maquina_prontuario.tsx: pontos de montagem React.
+O código já possui o helper de aplicação de fita que considera largura do material, sobreposição, camadas, perímetro, margem e rolos. Reutilize-o para criar um resultado próprio de isolacao_panqueca, sem reutilizar resultado_iso_espiras.
 
-Preserve os caminhos públicos e os contratos existentes:
+- Uma camada fixa.
+- Sobreposição padrão de 50%.
+- Persistir o percentual de sobreposição com o padrão 50% nos fluxos de Orçamento e Prontuário, seguindo o padrão já usado para os demais parâmetros de aplicação. Permitir alteração pelo usuário se o fluxo já permite editar parâmetros de cálculo.
+- Calcular o passo efetivo da fita como largura × (1 − sobreposição/100).
+- Aplicar a fita ao longo do comprimento completo considerado pelo cálculo da bobina e em torno do perímetro externo correspondente.
+- Reutilizar as dimensões já calculadas pela classe de Multiespiras, sem duplicar fórmulas de geometria na camada React.
+- Consolidar por bobina e pela quantidade de bobinas, aplicar a margem existente e calcular rolos quando o material tiver comprimento de rolo cadastrado.
+- Validar largura positiva, sobreposição entre 0% inclusive e 100% exclusive e dimensões calculáveis.
+- O consumo desta etapa não altera a seção final do desenho, pois é uma operação preliminar do processo.
 
-- maquinas/urls.py e todos os nomes de rota, métodos HTTP, permissões, respostas, status e redirecionamentos.
-- Classes e nomes importados por maquinas/urls.py através de maquinas.views.
-- Imports atuais de maquinas.forms e maquinas.prontuario_service. Os testes importam inclusive _fmt_num; mantenha também esse nome acessível.
-- Export MaquinasApp, MaquinaProntuarioApp e todos os tipos usados pelas entradas.
-- IDs dos elementos raiz e dos blocos JSON dos templates lista.html e prontuario_react.html.
-- Nomes dos bundles maquinas.js e maquina_prontuario.js e uso de react_build_version nos templates.
+#### Quantidade e visualização de isolacao_condutores
 
-Não altere os modelos em cadastros, o serviço materiais.services.finalidades_service nem calculos.calculos.compilador.CompiladorCalculos. Eles são dependências de Máquinas.
+A seleção isolacao_condutores representa isolação entre espiras em Multiespiras:
 
-## 3. Separação do backend
+- Quantidade por bobina: (número de espiras − 1) × comprimento médio da espira.
+- Multiplicar pela quantidade de bobinas e aplicar a margem/rolos conforme o mecanismo atual.
+- Exigir espessura válida quando o material for selecionado.
+- Se houver somente uma espira ou nenhum material selecionado, não criar separador nem consumo positivo.
+- Mostrar uma tira em cada interface entre espiras no SVG e usar a espessura cadastrada para o afastamento geométrico.
+- Não aplicar sobreposição a essas tiras contínuas entre espiras.
 
-### 3.1. Formulários
+A isolacao_principal continua usando seu cálculo existente e deve aparecer como envelope externo na prévia. Não altere sua fórmula, percentuais ou camadas neste escopo, salvo correção necessária para expor dimensões que o backend já calcula.
 
-Se a separação continuar apropriada após a inspeção, crie maquinas/forms_modules/ com módulos por domínio, por exemplo:
+### 2.2 Manta antiaderente / Armalon
 
-- maquina.py: DadosMaquinaForm e NovaMaquinaForm;
-- estator.py: DadosEstatorForm;
-- geometricos.py: DadosGeometricosForm;
-- perifericos.py: DadosPerifericosForm;
-- construtivos.py: DadosBobinaForm;
-- ensaios.py: DadosEnsaiosForm;
-- bobinagem.py: MateriaisBobinagemRoebelForm.
+O campo isolacao_antiaderente é independente de isolacao_panqueca. Preserve seu FK, seleção, resultado_armalon e linha de custo atuais. Não o renomeie para isolacao_panqueca e não o use como substituto automático quando isolacao_panqueca estiver vazia.
 
-Mantenha maquinas/forms.py como fachada que reexporta as mesmas classes e símbolos públicos. Não duplique classes. Preserve campos, nomes, widgets, grupos, querysets, validações, mensagens e comportamento de salvamento.
+No cálculo atual, Armalon já tem quantitativo próprio em torno do perímetro externo. Não presumir que sua regra comercial seja igual à de isolacao_panqueca. Não redesenhar a aplicação de Armalon como isolação elétrica na seção da bobina.
 
-No formulário MateriaisBobinagemRoebelForm, mantenha a filtragem por finalidade, a preservação do material inativo já salvo quando compatível, a marcação de seleção legada incompatível e sua rejeição no POST. Não amplie nem altere as regras de finalidade.
+### 2.3 Barra Roebel
 
-### 3.2. Serviço do prontuário
+Roebel não tem espiras repetidas: tratar sua quantidade lógica de espiras como 1 na visualização e nos DTOs. Não multiplicar a seção pela quantidade de condutores como se fossem espiras.
 
-Se a análise de dependências permitir, crie módulos coesos em maquinas/prontuario/:
+Existem três funções de isolamento distintas:
 
-- cabos_perifericos.py: serialização, validação e persistência dos registros de cabos;
-- serializacao.py: campos, grupos, abas e payload completo do prontuário;
-- bobinagem.py: contexto e seções de bobinagem, overrides, chamada ao compilador e métricas por lado/posição;
-- persistencia.py: gravação de seção, transação, validação e regras especiais de sincronização.
+| Seleção/finalidade | Aplicação |
+| --- | --- |
+| isolacao_condutores | Isolação da transposição. O material já participa da espessura geométrica do cálculo Roebel. Na interface Roebel, usar o rótulo “Isolação da transposição”. |
+| novo campo isolacao_entre_colunas | Isolação entre conjuntos/colunas de condutores, quando selecionada. |
+| isolacao_principal | Isolação principal externa, conforme o cálculo atual. |
 
-Mantenha maquinas/prontuario_service.py como fachada/coordenador, reexportando todos os símbolos usados hoje por views, testes ou outros módulos, incluindo serializar_prontuario_completo, salvar_secao_prontuario, calcular_bobinagem_dinamico e _fmt_num. Confirme os consumidores por busca global antes de mover qualquer função.
+Não exibir isolacao_panqueca como material de Roebel. Manter isolacao_antiaderente separada quando o fluxo atual oferecer esse item.
 
-Organize as dependências em uma direção clara. Evite importações circulares; se duas partes realmente compartilharem helpers, coloque somente esses helpers em um módulo comum pequeno. Preserve atomicidade e ordem dos efeitos de gravação.
+#### Comprimento e quantidade de transposições
 
-Em particular, preserve:
+Não existe hoje campo de número de transposições nos módulos de cálculo consultados. Criar e persistir os parâmetros necessários:
 
-- registro numérico incremental de cabos em barra_terminal e fora_carcaca, inclusive descrição, comprimento e quantidade;
-- modo de bobinagem única, compartilhada ou separada entre topo e fundo;
-- cópia de campos do topo para o fundo e tratamento de divergências;
-- validação de quantidade total de barras par/ímpar e comportamento de condutores;
-- resultados de cálculo por topo, fundo ou consolidados;
-- regras específicas para multiespiras e barras Roebel;
-- quantidades e métricas entregues pelo CompiladorCalculos.
+- comprimento_transposicao_mm: comprimento de fita utilizado em cada transposição, em milímetros; default 40.
+- n_transposicao: quantidade de transposições; default calculado como número de condutores da barra × 2.
+- Calcular o default por barra/lado: usar o número de condutores de fundo para a barra de fundo e o número de condutores de topo para a barra de topo. Se topo e fundo forem iguais e o projeto os mantém sincronizados, manter os parâmetros sincronizados também.
+- Calcular o default na criação/bootstrap quando o valor não for informado. Se o usuário alterar manualmente n_transposicao, preservar o valor informado; não sobrescrever uma edição manual ao recalcular.
+- Expor os parâmetros nos fluxos de Orçamento e Prontuário, com valores iniciais preenchidos e editáveis.
+- Quantidade linear antes de margem: comprimento_transposicao_mm × n_transposicao / 1000, em metros, por barra.
+- Consolidar para os lados/barras e quantidades efetivamente calculados pelo backend. Aplicar a margem e a conversão em rolos apenas pelos mecanismos comerciais existentes.
+- Usar o material selecionado em isolacao_condutores. Não criar um segundo seletor duplicado para transposição.
 
-### 3.3. Views e APIs
+#### Isolação entre colunas de Roebel
 
-Se a divisão trouxer separação real, crie maquinas/views_modules/ e agrupe, por exemplo:
+- Adicionar FK nullable isolacao_entre_colunas para Isolacao nos modelos de materiais de Orçamento e Bobinagem.
+- Incluir o campo nos formulários, bootstrap, validação, payloads, salvamento, sincronização topo/fundo e reabertura dos registros.
+- Filtrar as opções para materiais da finalidade apropriada, conforme os filtros de finalidade já existentes.
+- Usar a espessura selecionada para representar a separação entre conjuntos/colunas no cálculo geométrico e no desenho, somente onde a geometria atual suportar essa separação.
+- Não aplicar esse campo a Multiespiras.
+- Não criar consumo ou custo automático para isolacao_entre_colunas sem regra de comprimento/quantidade confirmada. Mostrar a seleção e a geometria possível; manter custo manual/indisponível, sem inventar metros, rolos ou quantidade.
 
-- catalogo.py: serialização do catálogo, lista de máquinas e listagem de OS;
-- cadastro.py: criação de máquina e APIs de cadastro rápido de cliente/usina, unidades, exclusão e navegação para Cálculos;
-- prontuario.py: renderização das páginas/abas do prontuário e APIs de salvar seção/calcular bobinagem;
-- materiais.py: ListagemMateriaisMaquinaApiView e a lógica de montagem de seu payload.
+### 2.4 Barra Roebel simples e dupla
 
-Mantenha maquinas/views.py como fachada com as classes e funções que maquinas/urls.py e consumidores atuais importam. Deixe maquinas/urls.py sem mudança se a compatibilidade da fachada for mantida. Não altere a composição do payload de materiais nem a integração com CompiladorCalculos.
+Representar simples/dupla como variante construtiva da Barra Roebel, preservando os tipos geométricos Ondulada/Imbricada existentes como nível subordinado quando aplicável.
 
-Não extraia lógica para um serviço genérico só para reduzir o tamanho do arquivo. A separação deve seguir a responsabilidade técnica e manter permissões, transações e tratamento de erro no mesmo fluxo.
+Hierarquia de interface:
 
-## 4. Separação do frontend React
+1. Família construtiva: Multiespiras ou Barra Roebel.
+2. Se Barra Roebel, variante: Simples ou Dupla.
+3. Preservar Ondulada/Imbricada como configuração geométrica subordinada nos fluxos em que já existe suporte.
+4. Cavalete só pode aparecer para Multiespiras; ocultar e rejeitar essa opção para Roebel.
 
-### 4.1. Catálogo
+Implementação geométrica:
 
-Mantenha MaquinasApp.tsx como coordenador. Avalie extrair:
+- Roebel simples conserva exatamente a altura da seção reta retornada pelo cálculo atual.
+- Roebel dupla usa a altura reta simples atual acrescida de:
+  2 × espessura do material de isolação da transposição + 1 × dimensão de altura do condutor já usada pelo cálculo geométrico atual.
+- Aplicar esse acréscimo à altura interna do feixe reto antes de recalcular o envelope isolado externo, os perímetros e demais resultados dependentes da geometria.
+- Não substituir a fórmula base de Roebel simples.
+- Usar explicitamente a altura isolada do condutor já adotada pelo cálculo geométrico atual (altura_isolacao_mm), sem misturar altura nua e isolada em partes diferentes da mesma fórmula.
+- A variante padrão para registros existentes e novos deve ser simples, para preservar o resultado atual. Só alterar para dupla quando selecionada.
+- Se topo e fundo tiverem configurações diferentes, calcular e apresentar cada lado com sua própria variante.
 
-- hooks para filtros, contagens, ordenação e KPIs derivados;
-- hook ou módulo de ações para criação e exclusão, se a lógica de estado e API ficar mais clara separada;
-- componentes do catálogo para filtros, resultados em tabela/cartões, modal de máquina, confirmação de exclusão e toast.
+## 3. Compatibilidade e dados existentes
 
-Preserve busca, contagens cruzadas de clientes, filtros, ordenação, modo tabela/cartões, KPIs, atalhos, mensagens e fluxos de API. Mantenha a integração existente de criação rápida de cliente/usina com QuickAddCadastrosModals e o componente compartilhado CountFilterDropdown; não copie esses componentes para dentro do app Máquinas.
+- Preservar os campos e seleções já salvos de isolacao_panqueca, isolacao_condutores, isolacao_principal e isolacao_antiaderente.
+- Não copiar automaticamente um FK para outro campo e não apagar seleções históricas.
+- Corrigir a associação de cálculo: isolacao_panqueca passa a produzir o quantitativo da aplicação preliminar; isolacao_condutores passa a produzir o quantitativo/representação entre espiras em Multiespiras e a representar o material de transposição em Roebel.
+- A alteração de cálculo para projetos existentes é intencional, pois corrige o uso atual de isolacao_panqueca como material alternativo entre espiras. Preserve os valores escolhidos e informe essa mudança na entrega.
+- Criar migrações aditivas para novos FKs e parâmetros. Defaults que dependem de outro campo, como n_transposicao = n_condutores × 2, devem ser calculados no serviço/formulário de criação e bootstrap; não usar default fixo no banco que não possa consultar n_condutores.
+- Garantir que registros existentes sem variante Roebel carreguem como simples e mantenham a geometria anterior.
+- Garantir que campos novos vazios não invalidem cálculos antigos.
 
-### 4.2. Prontuário
+## 4. DTO e visualização SVG compartilhada
 
-Mantenha MaquinaProntuarioApp.tsx como coordenador da tela e extraia blocos que tenham responsabilidade visual ou de estado independente, por exemplo:
+Crie DTO JSON sem instâncias ORM, montado a partir dos resultados que CompiladorCalculos já produz. O React não deve recalcular dimensões nem quantidades físicas.
 
-- cabeçalho e navegação de abas;
-- renderização de campos/seções;
-- visualização de bobinagem e seus resultados;
-- modal de edição por seção;
-- hooks para carregar/editar/salvar dados e para calcular a prévia, se isso reduzir acoplamento sem duplicar estado.
+Crie ou amplie um componente compartilhado, por exemplo frontend/src/components/BobinagemSecaoSvg.tsx, com variantes tipadas para Multiespiras e Roebel. Use SVG nativo, viewBox responsivo, proporção física, contorno visível e cores distintas para cobre e cada isolação que efetivamente aparece no desenho. Inclua resumo acessível fora do SVG.
 
-Separe helpers puros de transformação de campos/barras somente se tiverem consumidores ou responsabilidades claras. Evite passar um grande conjunto de props entre componentes artificiais; mantenha juntos estados e efeitos que precisam evoluir sincronizados.
+### 4.1 Ampliação e exportação DXF autorizadas
 
-Preserve integralmente o layout e as regras atuais, incluindo:
+- A seção SVG deve permitir abrir cada lado/seção em uma janela ampliada e baixar o DXF correspondente a essa mesma seção.
+- Arredondar os cantos do cobre com raio físico de 0,25 mm. O contorno de isolação de fábrica segue o mesmo perfil, com raio externo igual a 0,25 mm mais a espessura radial representada. Para a isolação principal, o contorno externo segue o perfil arredondado com raio 0,25 mm mais a espessura da parede calculada.
+- Gerar DXF R12 ASCII a partir do DTO da seção, sem recalcular engenharia no React. Coordenadas em milímetros. Emitir apenas contornos por entidades LINE e ARC, usando a camada 0 e cores DXF distintas para cobre e isolações.
+- Conectar `frontend/src/components/bobinagemDxf.ts` a `BobinagemSecaoSvg.tsx`. Limitar a exportacao a 20.000 condutores por secao e informar quando a geometria nao comportar o raio fixo.
+- O DXF não deve conter texto, cotas, chamadas, layers adicionais nem legenda. Exportar topo/fundo em arquivos separados quando houver duas seções.
+- Se o cobre não tiver pelo menos 0,50 mm em cada dimensão, impedir a exportação e apresentar erro claro; não reduzir silenciosamente o raio.
+- As faixas retangulares de isolação entre espiras, de transposição e entre colunas conservam geometrias retas, conforme o protótipo aprovado; os cantos arredondados aplicam-se aos condutores e aos contornos de isolamento que os envolvem.
 
-- abas e subabas por posição;
-- campos específicos por tipo de bobina;
-- alternância e cópia entre topo/fundo;
-- campo virtual de total de barras e sua validação;
-- seleção explícita do tipo de proteção;
-- apresentação de alertas e cálculos ao lado dos campos dependentes;
-- sinalização de valor legado incompatível com [Seleção legada incompatível] e alerta;
-- salvamento por seção e atualização da prévia.
+### Multiespiras no desenho
 
-Mantenha os tipos de frontend compatíveis com os JSONs atuais. Não renomeie campos do payload como selecao_legada, cable_groups, barras_toggle, bobinagem_positions ou campos de cálculo sem ajustar e provar compatibilidade em todo o fluxo; nesta refatoração, prefira não alterá-los.
+Representar somente a bobina pronta:
 
-## 5. Ordem de execução
+- seção do condutor repetida pela quantidade de espiras calculada;
+- linhas/colunas e dimensões que o backend efetivamente calculou;
+- cobre e isolação de fábrica usando dimensões do cadastro do condutor;
+- isolacao_condutores entre cada par adjacente de espiras;
+- isolacao_principal no envelope externo;
+- nenhuma faixa extra entre colunas;
+- nenhuma isolacao_panqueca ou Armalon desenhada, pois são materiais/etapas de processo e não separadores desta seção final.
 
-1. Faça a busca de consumidores e registre os contratos antes da primeira movimentação.
-2. Separe formulários, mantendo maquinas/forms.py como fachada; valide imports e testes relevantes.
-3. Separe o serviço do prontuário por dependência/coerência, mantendo maquinas/prontuario_service.py como fachada; valide cada grupo.
-4. Extraia views apenas depois de confirmar os imports usados por urls.py; mantenha maquinas/views.py como fachada.
-5. Extraia o catálogo React em mudanças incrementais e rode typecheck.
-6. Extraia o prontuário React em mudanças incrementais e rode typecheck.
-7. Rode a bateria final de verificações e inspecione as saídas de build.
-8. Atualize instrucoes/maquinas.md uma única vez no final, consolidando a estrutura definitiva.
+Serializar código/nome/forma do condutor, dimensões nuas e isoladas, condutores por espira, espiras, linhas/colunas, dimensões do feixe, espessuras utilizadas e validade geométrica, quando presentes.
 
-Faça as etapas sequencialmente. Não deixe responsabilidades previstas concentradas nos arquivos originais apenas para afirmar que a refatoração foi feita. Não continue para a fase seguinte se uma quebra da fase atual não tiver sido corrigida.
+### Roebel no desenho
 
-## 6. Verificações
+- Apresentar a quantidade lógica de espiras como 1.
+- Desenhar as colunas/conjuntos usando dimensões e quantidades calculadas pelo backend.
+- Diferenciar variante simples e dupla, usando as dimensões retas resultantes da fórmula definida neste plano.
+- Roebel simples: para N = n_condutores par, desenhar N/2 − 1 níveis centrais, com dois condutores por nível, mais um condutor na extremidade superior e um na inferior. Total: 2 × (N/2 − 1) + 2 = N.
+- Roebel dupla: representar uma transposição adicional, movendo mais um par de condutores do corpo central para as extremidades. Desenhar N/2 − 2 níveis centrais, com dois condutores por nível, mais dois condutores empilhados na extremidade superior e dois na inferior. Total: 2 × (N/2 − 2) + 4 = N.
+- A regra dupla precisa refletir o acréscimo definido para a altura reta: uma altura isolada de condutor e duas espessuras da isolação de transposição além da altura simples. Não acrescentar condutores ao total N; redistribuir o par central para as duas extremidades.
+- Desenhar a isolação de transposição em duas interfaces: uma entre o corpo central e o conjunto superior e outra entre o corpo central e o conjunto inferior. Usar uma camada por interface na simples e duas na dupla; na dupla, representar também a camada entre os dois condutores empilhados em cada extremidade, conforme necessário para totalizar duas camadas naquela interface.
+- Interpretar N/2 − 1 (simples) e N/2 − 2 (dupla) como quantidade de níveis centrais, cada nível com dois condutores. Não arredondar N/2 nem ocultar condutores para acomodar contagens inválidas.
+- Exigir N par e N ≥ 2 para simples; para dupla exigir N par e N ≥ 4. Em contagens inválidas, retornar validação clara e não desenhar distribuição parcial.
+- Manter o total N, a disposição, as camadas de isolação e a altura calculada coerentes entre si.
+- Mostrar a isolação de transposição somente onde ela realmente integra a geometria.
+- Mostrar isolacao_entre_colunas somente se selecionada e suportada pela geometria calculada.
+- Usar dimensões nuas/isoladas do condutor e o envelope calculado.
+- Apresentar fundo e topo separadamente quando diferirem; compartilhar uma seção quando os resultados forem iguais.
+- Não inventar uma forma geométrica se o tipo de condutor ou os dados não forem suficientes.
 
-Execute a partir da pasta do projeto que contém manage.py:
+Para geometria inválida, dados ausentes, forma não suportada ou contagem que não forme a distribuição calculada, mostrar aviso claro; nunca arredondar silenciosamente nem desenhar uma seção enganosa.
+
+## 5. Integração no Orçamento
+
+Na etapa de Resultados, mostrar a visualização junto ao resumo técnico e atualizar ao simular/recalcular. A simulação em memória não pode salvar dados automaticamente.
+
+Avaliar e alterar apenas o necessário em:
+
+- orcamento/models.py e migrações para isolacao_entre_colunas, sobreposição de panqueca, parâmetros de transposição e variante Roebel;
+- orcamento/escopo.py para separar a finalidade dos itens sem remover contratos antigos usados em projetos salvos;
+- orcamento/editor_service.py para bootstrap, defaults dinâmicos, validação, simulação, sincronização, persistência transacional e reabertura;
+- orcamento/custos.py para usar resultados distintos de isolacao_panqueca e isolacao_condutores; preservar isolacao_antiaderente separado;
+- calculos/calculos/compilador.py e calculos/calculos/bobina_multiespira.py para os cálculos de Multiespiras;
+- o módulo Roebel existente em calculos/calculos/ para os parâmetros de transposição, isolação entre colunas e variante simples/dupla;
+- frontend/src/apps/orcamento/editorTypes.ts, editor/dados/MateriaisSetor.tsx, editor/hooks/useOrcamentoEditor.ts e editor/components/EtapaResultados.tsx para tipagem, controles, rótulos e visualização.
+
+Mantenha endpoints, rotas e contratos atuais. Acrescente os dados serializados sem remover chaves existentes, exceto se houver migração de contrato explicitamente compatível e coberta por testes.
+
+## 6. Integração no Prontuário
+
+Use a aba Bobinagem e a API de cálculo em memória existente. A prévia deve refletir os campos atuais e não salvar automaticamente.
+
+Avaliar e alterar apenas o necessário em:
+
+- cadastros/models.py e migrações para isolacao_entre_colunas, sobreposição de panqueca, parâmetros de transposição e variante Roebel;
+- cadastros/services/bobinagem_sync.py para sincronizar os campos adicionados quando topo/fundo forem iguais;
+- maquinas/forms_modules/bobinagem.py para filtrar materiais e expor parâmetros;
+- maquinas/prontuario/serializacao.py para rótulos por família e campos preservados;
+- maquinas/prontuario/bobinagem.py para defaults dinâmicos, cálculo e DTO da visualização;
+- maquinas/prontuario/persistencia.py para salvar e reabrir todos os campos;
+- calculos/calculos/compilador.py e módulos de cálculo de Multiespiras/Roebel para reutilizar as regras comuns;
+- frontend/src/apps/maquinas/prontuario/types.ts, MaquinaProntuarioApp.tsx e components/BobinagemView.tsx para controles e desenho.
+
+Apresentar uma seção para Multiespiras, uma seção compartilhada para Roebel quando topo/fundo forem iguais, ou duas seções com dados próprios quando forem diferentes. Cavalete deve ser exclusivo de Multiespiras.
+
+## 7. Escopo negativo
+
+Não implemente neste conjunto:
+
+- seletor de vários condutores diferentes por coluna ou linha;
+- editor manual de distribuição ou grade de condutores;
+- isolação entre colunas em Multiespiras;
+- DWG, cotas técnicas, chamadas, layers adicionais ou legenda; o DXF sem anotações descrito no item 4.1 é permitido.
+- cálculo de preço/consumo para isolacao_entre_colunas sem regra de quantidade aprovada;
+- alteração do cálculo independente de Armalon;
+- alterações nos Cálculos Rápidos;
+- refatorações ou mudanças de interface sem relação direta com as regras acima.
+
+## 8. Testes e verificações
+
+Acrescente testes focados para:
+
+1. Isolacao_panqueca usa uma camada, sobreposição padrão de 50%, comprimento completo, perímetro e conversão para metros/rolos.
+2. Sobreposição inválida ou material sem largura gera erro/indisponibilidade explícita.
+3. Isolacao_condutores em Multiespiras calcula somente as interfaces entre espiras: zero com uma espira; (N − 1) × comprimento para N espiras.
+4. Isolacao_panqueca não é fallback de isolacao_condutores.
+5. Isolacao_antiaderente continua independente e mantém seu quantitativo/custo.
+6. Multiespiras não ganha faixa ou custo de isolação entre colunas.
+7. Roebel sem campos informados recebe comprimento_transposicao_mm = 40 e n_transposicao = 2 × número de condutores por barra.
+8. Valores de transposição editados são preservados no recálculo; fundo e topo são independentes quando não sincronizados.
+9. Quantitativo da transposição usa comprimento_mm × n_transposicao e se consolida por barra/quantidade sem duplicar o fator de condutores.
+10. Roebel simples mantém a altura calculada anteriormente.
+11. Roebel dupla acrescenta à altura reta simples os termos definidos e propaga o resultado ao envelope/perímetros.
+12. Variante Roebel existente sem seleção continua como simples.
+13. Isolacao_entre_colunas pode ser salva, reaberta e aparecer na geometria suportada, sem custo automático inventado.
+14. FKs, parâmetros e variantes são validados, serializados, salvos e reabertos em Orçamento e Prontuário.
+15. DTO JSON e SVG funcionam para Multiespiras, Roebel simples e dupla, fundo/topo iguais e diferentes; validar N total, distribuição simples N/2 − 1 níveis centrais + 1 condutor em cada extremidade, distribuição dupla N/2 − 2 níveis centrais + 2 condutores em cada extremidade, e as camadas de transposição correspondentes.
+16. Geometria inválida, forma não suportada e dados ausentes são tratados sem desenho enganoso.
+17. A prévia em memória não altera o banco.
+18. Os testes atuais de Orçamento, Máquinas e Cálculos permanecem válidos.
+
+Execute na raiz Django:
 
     python manage.py check
     python manage.py makemigrations --check --dry-run
-    python manage.py test maquinas calculos orcamento --verbosity=2
-    npm --prefix frontend run typecheck
-    npm --prefix frontend run build
+    python manage.py test orcamento maquinas calculos --verbosity=2
 
-O teste Django usa banco de teste temporário. Não use --keepdb, não execute migrate e não rode scripts de carga/limpeza/correção no banco de desenvolvimento. A checagem de migrações deve confirmar que nenhuma mudança de esquema foi introduzida.
+Execute no frontend:
 
-O build do Vite grava em static/react/ e usa emptyOutDir. Antes do build, confira o estado/diff desses artefatos; depois, mantenha somente os artefatos que o build realmente deve gerar e não apague bundles de outros apps manualmente. Preserve a resolução atual de react_build_version; não troque as versões dos templates por números fixos.
+    npm run typecheck
+    npm run build
 
-Se algum comando falhar por configuração ou ambiente, investigue o motivo, corrija apenas se estiver dentro do escopo autorizado e informe o resultado real. Não declare verificações bem-sucedidas sem executá-las.
+Não rode migrate no banco de desenvolvimento. Use banco temporário nos testes. Inspecione o diff dos artefatos gerados pelo build e preserve a estratégia atual de versão dos assets; não fixe ?v=N se a versão já for gerada automaticamente.
 
-## 7. Documentação e entrega
+## 9. Documentação e entrega
 
-Ao concluir todo o conjunto, faça uma única atualização de instrucoes/maquinas.md, reunindo nela os módulos novos, responsabilidades, fachadas e contratos que realmente mudaram. Não atualize a documentação a cada arquivo. Registre apenas informação durável de estrutura, responsabilidade, comportamento ou contrato; se a refatoração não alterar esses pontos, preserve o documento.
+Ao concluir todo o conjunto, atualize uma única vez instrucoes/orcamento.md e uma única vez instrucoes/maquinas.md, reunindo os arquivos, campos, contratos, regras de cálculo e responsabilidades alterados. Não atualize a documentação a cada arquivo: faça uma revisão consolidada por app ao final.
 
-Não altere instrucoes.md, alteracoes_para_realizar.md nem a documentação de outros apps durante a execução deste prompt.
+Atualize este instrucoes.md somente se o código final divergir materialmente deste plano.
 
-Na resposta final, informe de forma objetiva:
-
-- arquivos/módulos criados e a responsabilidade de cada grupo;
-- fachadas e contratos preservados;
-- verificações executadas e seus resultados;
-- qualquer parte não concluída e o motivo.
-
-Não misture melhorias funcionais com a refatoração. Se a inspeção revelar uma correção de comportamento necessária, documente como pendência separada em vez de incluí-la.
+Na resposta final de implementação, liste arquivos e migrações com suas responsabilidades; explique os significados separados de isolacao_panqueca, isolacao_condutores, isolacao_principal e isolacao_antiaderente; documente os parâmetros e quantitativo da transposição; explique Roebel simples/dupla; informe que não houve custo automático de isolacao_entre_colunas sem regra definida; reporte apenas verificações realmente executadas.

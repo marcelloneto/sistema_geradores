@@ -344,19 +344,42 @@ def calcular_valores_orcamento(orcamento, calculos: dict | None = None) -> dict:
                     )
                 )
 
-        # 2b. Isolação de Espiras / Panqueca (Multiespira)
+        # Panqueca e isolamento entre espiras possuem resultados e materiais distintos.
         if _item_no_escopo("isolacao_panqueca") and mat.isolacao_panqueca:
             campos_ja_tratados.add("isolacao_panqueca")
-            if base and getattr(base, "resultado_iso_espiras", {}).get("calculavel"):
+            if base and getattr(base, "resultado_iso_panqueca", {}).get("calculavel"):
                 itens_quantificados.append(
                     _tag_item(
                         _montar_linha_fita_ou_manta(
-                            "Isolação de Espiras / Panqueca",
+                            "Isolacao da Panqueca (etapa preliminar)",
                             mat.isolacao_panqueca,
-                            _dec(cons.get("iso_espiras_metros_total")),
-                            _dec(cons.get("iso_espiras_metros_margem")),
+                            _dec(cons.get("iso_panqueca_metros_total")),
+                            _dec(cons.get("iso_panqueca_metros_margem")),
+                            f"Sobrep. {fmt_num_br(mat.sobreposicao_iso_panqueca, 0)}%",
                         ),
                         "isolacao_panqueca",
+                    )
+                )
+
+        if _item_no_escopo("isolacao_condutores") and mat.isolacao_condutores:
+            campos_ja_tratados.add("isolacao_condutores")
+            resultado_iso = (
+                getattr(base, "resultado_iso_espiras", {})
+                if orc.tipo_bobina == "multiespiras"
+                else getattr(base, "resultado_iso_transposicao", {})
+            ) if base else {}
+            chave = "iso_espiras" if orc.tipo_bobina == "multiespiras" else "iso_transposicao"
+            rotulo = "Isolacao entre espiras" if orc.tipo_bobina == "multiespiras" else "Isolacao da transposicao"
+            if resultado_iso.get("calculavel"):
+                itens_quantificados.append(
+                    _tag_item(
+                        _montar_linha_fita_ou_manta(
+                            rotulo,
+                            mat.isolacao_condutores,
+                            _dec(cons.get(f"{chave}_metros_total")),
+                            _dec(cons.get(f"{chave}_metros_margem")),
+                        ),
+                        "isolacao_condutores",
                     )
                 )
 
@@ -562,6 +585,7 @@ def calcular_valores_orcamento(orcamento, calculos: dict | None = None) -> dict:
     rotulos_campos = [
         ("isolacao_panqueca", "Isolação de Panqueca"),
         ("isolacao_condutores", "Isolação de Condutores (Transposição)"),
+        ("isolacao_entre_colunas", "Isolacao entre colunas (Roebel)"),
         ("isolacao_principal", "Isolação Principal"),
         ("isolacao_antiaderente", "Isolação Antiaderente"),
         ("consolidacao_condutores", "Consolidação de Condutores"),

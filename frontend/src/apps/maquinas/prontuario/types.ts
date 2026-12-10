@@ -1,3 +1,4 @@
+import type { BobinagemVisualizacao } from "../../../components/BobinagemSecaoSvg";
 export interface FieldOption {
   value: string
   label: string
@@ -98,6 +99,7 @@ export interface BobinagemCalculos {
   quantidade_barras?: number
   rotulo_unidade?: string
   campos: Record<string, BobinagemCampoResultado>
+  visualizacao?: BobinagemVisualizacao | null
 }
 
 export interface ProntuarioInitialData {

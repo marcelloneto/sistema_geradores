@@ -1,6 +1,7 @@
 import {
   Archive,
   ArrowLeft,
+  Camera,
   ChevronDown,
   FileSpreadsheet,
   FileText,
@@ -45,6 +46,17 @@ export function CabecalhoOS({
                 <Pencil className="h-3.5 w-3.5" />
                 Editar OS
               </a>
+              {os.fotos_url && (
+                <a
+                  href={os.fotos_url}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-violet-300/30 bg-violet-500/20 px-3 py-1.5 text-xs font-semibold text-violet-100 transition hover:bg-violet-500/30"
+                  title="Abrir galeria de fotos da OS"
+                >
+                  <Camera className="h-3.5 w-3.5" />
+                  Fotos da OS
+                  <span className="rounded-full bg-white/15 px-1.5 py-0.5 text-[10px]">{os.total_fotos ?? 0}</span>
+                </a>
+              )}
             </div>
             <p className="mt-1 text-sm text-slate-300">
               {os.cliente ? `${os.cliente} • ` : ''}

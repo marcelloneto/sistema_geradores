@@ -42,6 +42,12 @@ def _aplicar_overrides_bobinagem(mat_bob: MateriaisBobinagemRoebel, overrides: d
                     setattr(mat_bob, campo, Decimal(str(valor).replace(",", ".")))
                 except Exception:
                     pass
+        elif isinstance(model_field, models.IntegerField):
+            if valor not in ("", None):
+                try:
+                    setattr(mat_bob, campo, int(valor))
+                except (TypeError, ValueError):
+                    pass
 
 
 def _extrair_metricas_lado(
@@ -114,7 +120,11 @@ def _extrair_metricas_lado(
         campos[campo_nome] = {"calculavel": bool(metricas), "metricas": metricas}
 
     _add_linear("isolacao_principal", "resultado_iso_principal", "iso_principal_metros_total", "iso_principal_metros_margem", "iso_principal_rolos_total")
-    _add_linear("isolacao_condutores", "resultado_iso_espiras", "iso_espiras_metros_total", "iso_espiras_metros_margem", "iso_espiras_rolos_total")
+    if is_multiespira:
+        _add_linear("isolacao_panqueca", "resultado_iso_panqueca", "iso_panqueca_metros_total", "iso_panqueca_metros_margem", "iso_panqueca_rolos_total")
+        _add_linear("isolacao_condutores", "resultado_iso_espiras", "iso_espiras_metros_total", "iso_espiras_metros_margem", "iso_espiras_rolos_total")
+    else:
+        _add_linear("isolacao_condutores", "resultado_iso_transposicao", "iso_transposicao_metros_total", "iso_transposicao_metros_margem", "iso_transposicao_rolos_total")
     _add_linear("fita_condutiva", "resultado_fita_condutiva", "fita_condutiva_metros_total", "fita_condutiva_metros_margem", "fita_condutiva_rolos_total")
     _add_linear("fita_semicondutiva", "resultado_fita_semicondutiva", "semicondutiva_metros_total", "semicondutiva_metros_margem", "semicondutiva_rolos_total")
     _add_linear("isolacao_antiaderente", "resultado_armalon", "armalon_metros_total", "armalon_metros_margem", None)
@@ -276,4 +286,5 @@ def calcular_bobinagem_dinamico(
         "quantidade_barras": qtd_barras,
         "rotulo_unidade": "bobinas" if is_multiespira else "barras",
         "campos": campos,
+        "visualizacao": calculos.get("visualizacao"),
     }

@@ -31,4 +31,5 @@ urlpatterns = [
     path('pcp/', include('pcp.urls')),
     path('orcamento/', include('orcamento.urls')),
     path("usinas/", include("usinas.urls")),
+    path("fotos/", include("fotos.urls")),
 ]

@@ -528,6 +528,11 @@ class DadosEstator(models.Model):
         ("multiespiras", "Bobinas Multiespiras")
     ]
 
+    TIPOS_CONSTRUCAO_ROEBEL = [
+        ("simples", "Simples"),
+        ("dupla", "Dupla"),
+    ]
+
     TIPOS_BOBINADO = [
         ("ondulado", "Ondulado"),
         ("imbricado", "Imbricado"),
@@ -542,6 +547,12 @@ class DadosEstator(models.Model):
 
     tipo_bobina = models.CharField("Tipo bobina", max_length=100, choices=TIPOS_BOBINA, blank=True)
     tipo_bobinado = models.CharField("Tipo bobinado", max_length=100, choices=TIPOS_BOBINADO, blank=True)
+    tipo_construcao_roebel = models.CharField(
+        "Constru\u00e7\u00e3o da Barra Roebel",
+        max_length=10,
+        choices=TIPOS_CONSTRUCAO_ROEBEL,
+        default="simples",
+    )
     numero_bobinas = models.PositiveIntegerField("Nº de bobinas", null=True, blank=True)
     numero_condutores_por_espira = models.PositiveIntegerField("Nº cond./espira", null=True, blank=True)
     numero_espiras_por_bobina = models.PositiveIntegerField("Nº de espiras/bobina", null=True, blank=True)
@@ -917,6 +928,14 @@ class MateriaisBobinagemRoebel(models.Model):
     isolacao_condutores = models.ForeignKey(
         "materiais.Isolacao", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
     )
+    isolacao_entre_colunas = models.ForeignKey(
+        "materiais.Isolacao",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name="Isola\u00e7\u00e3o entre colunas (Roebel)",
+    )
     isolacao_principal = models.ForeignKey(
         "materiais.Isolacao", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
     )
@@ -1037,7 +1056,14 @@ class MateriaisBobinagemRoebel(models.Model):
         verbose_name="Vareta de Solda / Brasagem",
     )
 
-    sobreposicao_iso_principal = models.DecimalField("Sobreposição Isol. Principal (%)", max_digits=5, decimal_places=2, default=50)
+    sobreposicao_iso_panqueca = models.DecimalField(
+        "Sobreposi\u00e7\u00e3o Isol. da Panqueca (%)", max_digits=5, decimal_places=2, default=50
+    )
+    comprimento_transposicao_mm = models.DecimalField(
+        "Comprimento por transposi\u00e7\u00e3o (mm)", max_digits=7, decimal_places=2, default=40
+    )
+    n_transposicao = models.PositiveIntegerField("N\u00ba de transposi\u00e7\u00f5es", null=True, blank=True)
+    sobreposicao_iso_principal = models.DecimalField("Sobreposi\u00e7\u00e3o Isol. Principal (%)", max_digits=5, decimal_places=2, default=50)
     sobreposicao_semicondutiva = models.DecimalField("Sobreposição Semicondutiva (%)", max_digits=5, decimal_places=2, default=50)
     comprimento_semicondutiva_cabeceira_mm = models.DecimalField("Saída Ranhura Semicond. (mm)", max_digits=7, decimal_places=2, default=200)
     sobreposicao_fibra_vidro = models.DecimalField("Sobreposição Fibra de Vidro (%)", max_digits=5, decimal_places=2, default=30)
@@ -1093,6 +1119,7 @@ APPS_SISTEMA_PERMISSOES = (
     "usinas",
     "calculos",
     "listagem",
+    "fotos",
 )
 
 

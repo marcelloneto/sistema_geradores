@@ -146,6 +146,8 @@ export interface OrganizadorDetalheInitialData {
     criado_por: string
     modelo_codigo?: 'modelo_1' | 'modelo_2'
     modelo_codigo_display?: string
+    fotos_url?: string
+    total_fotos?: number
   }
   conjuntos: ConjuntoNode[]
   opcoes: {

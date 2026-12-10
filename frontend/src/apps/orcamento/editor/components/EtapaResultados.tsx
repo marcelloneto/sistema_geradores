@@ -1,5 +1,6 @@
 import { AlertTriangle, Calculator, ClipboardList, Loader2, RefreshCw } from "lucide-react";
 import type { SimulacaoOrcamentoResult } from "../../editorTypes";
+import { BobinagemSecaoSvg } from "../../../../components/BobinagemSecaoSvg";
 
 interface EtapaResultadosProps {
   qtdItensAtivos: number;
@@ -53,6 +54,7 @@ export function EtapaResultados({
 
       {simulacao && (
         <div className="space-y-6">
+          <BobinagemSecaoSvg visualizacao={simulacao.visualizacao} />
           {/* KPIs Financeiros */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">

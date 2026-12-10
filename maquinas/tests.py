@@ -1,5 +1,6 @@
 from decimal import Decimal
 
+from django.contrib.auth import get_user_model
 from django.test import TestCase
 
 from cadastros.models import (
@@ -20,22 +21,23 @@ from materiais.models import Condutor, Fita, Isolacao, ResinaVerniz
 
 
 class MaquinasFrontendTests(TestCase):
+    def setUp(self):
+        usuario = get_user_model().objects.create_user(username="tester_maquinas_frontend", password="123")
+        self.client.force_login(usuario)
+
     def test_lista_e_prontuario_usam_urls_estaticas_absolutas(self):
         response = self.client.get("/maquinas/", HTTP_HOST="localhost")
 
-        self.assertContains(response, 'href="/static/react/styles.css?v=3"')
-        self.assertContains(response, 'src="/static/react/maquinas.js?v=3"')
+        self.assertRegex(response.content.decode(), r'href="/static/react/styles\.css\?v=[^"]+"')
+        self.assertRegex(response.content.decode(), r'src="/static/react/maquinas\.js\?v=[^"]+"')
 
         maquina = Maquina.objects.create(numero_serie="FRONTEND-001")
         prontuario = self.client.get(
             f"/maquinas/{maquina.pk}/",
             HTTP_HOST="localhost",
         )
-        self.assertContains(prontuario, 'href="/static/react/styles.css?v=10"')
-        self.assertContains(
-            prontuario,
-            'src="/static/react/maquina_prontuario.js?v=7"',
-        )
+        self.assertRegex(prontuario.content.decode(), r'href="/static/react/styles\.css\?v=[^"]+"')
+        self.assertRegex(prontuario.content.decode(), r'src="/static/react/maquina_prontuario\.js\?v=[^"]+"')
 
 
 class ProntuarioBarrasEBobinagemTests(TestCase):
@@ -243,6 +245,20 @@ class ProntuarioBarrasEBobinagemTests(TestCase):
         self.assertEqual(tab_bob["bobinagem_mode"], "iguais")
         self.assertEqual(len(tab_bob["bobinagem_positions"]), 1)
         self.assertEqual(tab_bob["bobinagem_positions"][0]["posicao"], "compartilhada")
+        campos_roebel = {
+            campo["name"]: campo["label"]
+            for secao in tab_bob["bobinagem_positions"][0]["sections"]
+            for campo in secao["fields"]
+        }
+        self.assertEqual(
+            campos_roebel["isolacao_condutores"],
+            "Isola\u00e7\u00e3o da transposi\u00e7\u00e3o",
+        )
+        self.assertEqual(campos_roebel["isolacao_principal"], "Isola\u00e7\u00e3o principal")
+        self.assertEqual(
+            campos_roebel["isolacao_entre_colunas"],
+            "Isola\u00e7\u00e3o entre colunas (Roebel)",
+        )
 
         # Desmarca igualdade -> passa para modo separado imediatamente
         ok, resp = salvar_secao_prontuario(
@@ -266,6 +282,20 @@ class ProntuarioBarrasEBobinagemTests(TestCase):
             [p["posicao"] for p in tab_bob_m["bobinagem_positions"]],
             ["unica"],
         )
+        campos_multi = {
+            campo["name"]: campo["label"]
+            for secao in tab_bob_m["bobinagem_positions"][0]["sections"]
+            for campo in secao["fields"]
+        }
+        self.assertEqual(
+            campos_multi["isolacao_condutores"],
+            "Isola\u00e7\u00e3o entre espiras",
+        )
+        self.assertEqual(
+            campos_multi["isolacao_panqueca"],
+            "Isola\u00e7\u00e3o da Panqueca (etapa preliminar)",
+        )
+        self.assertEqual(campos_multi["isolacao_principal"], "Isola\u00e7\u00e3o principal")
 
     def test_salvamento_compartilhado_cria_e_grava_em_topo_e_fundo(self):
         maq, _ = self._criar_maquina_roebel("PRONT-02", iguais=True)
@@ -479,6 +509,70 @@ class ProntuarioBarrasEBobinagemTests(TestCase):
         self.assertEqual(res_comp["escopo"], "consolidado")
         metricas_c = {m["label"]: m["valor"] for m in res_comp["campos"]["condutor"]["metricas"]}
         self.assertEqual(metricas_c["Cobre total"], esperado_cons_iguais)
+
+
+    def test_prontuario_persiste_roebel_dupla_e_oculta_parametros_especificos_na_multiespira(self):
+        maq, est = self._criar_maquina_roebel("PRONT-ROEBEL-DUPLA", iguais=True)
+        resultado = serializar_prontuario_completo(maq, "bobinagem")
+        tab = next(t for t in resultado["tabs"] if t["id"] == "bobinagem")
+        nomes = {
+            campo["name"]
+            for secao in tab["sections"]
+            for campo in secao["fields"]
+        }
+        self.assertTrue({"isolacao_entre_colunas", "comprimento_transposicao_mm", "n_transposicao"} <= nomes)
+
+        ok, resposta = salvar_secao_prontuario(
+            maq,
+            "estator",
+            {
+                "tipo_bobina": "barra_roebel",
+                "tipo_bobinado": "ondulado",
+                "tipo_construcao_roebel": "dupla",
+            },
+        )
+        self.assertTrue(ok, resposta)
+        est.refresh_from_db()
+        self.assertEqual(est.tipo_construcao_roebel, "dupla")
+
+        ok, resposta = salvar_secao_prontuario(
+            maq,
+            "bobinagem",
+            {
+                "isolacao_entre_colunas": str(self.iso1.id),
+                "comprimento_transposicao_mm": "40",
+                "n_transposicao": "24",
+            },
+            posicao="compartilhada",
+        )
+        self.assertTrue(ok, resposta)
+        for posicao in ("topo", "fundo"):
+            materiais = MateriaisBobinagemRoebel.objects.get(maquina=maq, posicao=posicao)
+            self.assertEqual(materiais.isolacao_entre_colunas_id, self.iso1.id)
+            self.assertEqual(materiais.comprimento_transposicao_mm, Decimal("40"))
+            self.assertEqual(materiais.n_transposicao, 24)
+
+        ok, resposta = salvar_secao_prontuario(
+            maq,
+            "estator",
+            {"tipo_bobina": "barra_roebel", "tipo_bobinado": "cavalete"},
+        )
+        self.assertFalse(ok)
+        self.assertIn("tipo_bobinado", resposta["errors"])
+
+        maq_multi = Maquina.objects.create(numero_serie="PRONT-ROEBEL-NAO-MULTI")
+        DadosEstator.objects.create(maquina=maq_multi, tipo_bobina="multiespiras")
+        dados_multi = serializar_prontuario_completo(maq_multi, "bobinagem")
+        tab_multi = next(t for t in dados_multi["tabs"] if t["id"] == "bobinagem")
+        nomes_multi = {
+            campo["name"]
+            for secao in tab_multi["sections"]
+            for campo in secao["fields"]
+        }
+        self.assertTrue({"isolacao_panqueca", "sobreposicao_iso_panqueca"} <= nomes_multi)
+        self.assertTrue(
+            {"isolacao_entre_colunas", "comprimento_transposicao_mm", "n_transposicao"}.isdisjoint(nomes_multi)
+        )
 
 
 class FiltroFinalidadeMaquinasTests(TestCase):

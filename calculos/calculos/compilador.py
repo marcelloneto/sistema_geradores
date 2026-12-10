@@ -2,6 +2,7 @@ from decimal import Decimal
 import math
 from calculos.calculos.roebel_ondulada import BarraRoebelOndulada
 from calculos.calculos.bobina_multiespira import BobinaMultiespira
+from calculos.calculos.visualizacao_bobinagem import construir_visualizacao_bobinagem
 from calculos.services.parametros_service import obter_parametro_calculo
 
 
@@ -36,6 +37,8 @@ class CompiladorCalculos:
         if self.escopo_itens is None:
             return pendencias
         mapa_item_pendencia = {
+            "Isolacao da Panqueca (etapa preliminar)": ("isolacao_panqueca",),
+            "Isolacao entre espiras": ("isolacao_condutores",),
             "Peso do Cobre": ("condutor_fundo", "condutor_topo", "condutor_multiespira"),
             "Condutores": ("condutor_fundo", "condutor_topo", "condutor_multiespira"),
             "Isolação Condutores (Transposição)": ("isolacao_condutores",),
@@ -95,6 +98,12 @@ class CompiladorCalculos:
             tipo_bobinado = getattr(estator, "tipo_bobinado", "") if estator else ""
 
         if tipo_bobina == "barra_roebel":
+            if tipo_bobinado == "cavalete":
+                return {
+                    "status": "incompleto",
+                    "mensagem": "Cavalete e uma construcao exclusiva de bobinas Multiespiras.",
+                    "pendencias": [],
+                }
             rotulo = (
                 "Barra Roebel Imbricada"
                 if tipo_bobinado == "imbricado"
@@ -175,7 +184,8 @@ class CompiladorCalculos:
                 if not ranhura_b and cond_fundo:
                     b_cond = Decimal(str(cond_fundo.get("largura_isolacao_mm", 0) if isinstance(cond_fundo, dict) else (getattr(cond_fundo, "largura_isolacao_mm", 0) or 0)))
                     if b_cond > 0:
-                        ranhura_b = (Decimal("2") * b_cond) + (Decimal("2") * esp_iso)
+                        iso_colunas = Decimal(str(getattr(getattr(mat, "isolacao_entre_colunas", None), "espessura_mm", 0) or 0))
+                        ranhura_b = (Decimal("2") * b_cond) + iso_colunas + (Decimal("2") * esp_iso)
 
             return {
                 "qtd_total": qtd_total,
@@ -199,6 +209,7 @@ class CompiladorCalculos:
                     "ranhura_c": roebel.ranhura_c, "ranhura_d": roebel.ranhura_d,
                 },
                 "folga_ranhura_mm": folga_val,
+                "tipo_construcao_roebel": getattr(self.orcamento, "tipo_construcao_roebel", "simples"),
                 "materiais": mat,
                 "materiais_topo": mat,
                 "materiais_fundo": mat,
@@ -286,6 +297,7 @@ class CompiladorCalculos:
                 "ranhura_d": geom.ranhura_d,
             },
             "folga_ranhura_mm": ov.get("folga_ranhura_mm") if "folga_ranhura_mm" in ov else (geom.folga_ranhura or Decimal("0")),
+            "tipo_construcao_roebel": getattr(estator, "tipo_construcao_roebel", "simples"),
             "materiais": mat,
             "materiais_topo": mat_topo,
             "materiais_fundo": mat_fundo,
@@ -335,6 +347,20 @@ class CompiladorCalculos:
         mat = ctx.get(f"materiais_{lado}") or ctx["materiais"]
         ov = self.overrides
 
+        if self.fonte == "orcamento":
+            geo_roebel = self.orcamento.dados_roebel
+            tipo_construcao = getattr(
+                geo_roebel, f"{lado}_tipo_construcao_roebel", None
+            ) or getattr(self.orcamento, "tipo_construcao_roebel", "simples")
+            comprimento_transposicao = getattr(
+                geo_roebel, f"{lado}_comprimento_transposicao_mm", 40
+            )
+            n_transposicao = getattr(geo_roebel, f"{lado}_n_transposicao", None)
+        else:
+            tipo_construcao = getattr(mat, "tipo_construcao_roebel", None) or ctx.get("tipo_construcao_roebel", "simples")
+            comprimento_transposicao = getattr(mat, "comprimento_transposicao_mm", 40)
+            n_transposicao = getattr(mat, "n_transposicao", None)
+
         fita_vidro_ou_acab = None
         if self._item_ativo("cadarco_fibra_vidro") and getattr(mat, "cadarco_fibra_vidro", None):
             fita_vidro_ou_acab = getattr(mat, "cadarco_fibra_vidro", None)
@@ -351,6 +377,10 @@ class CompiladorCalculos:
             condutor=condutor,
             iso_condutores=(ov.get("iso_condutores") if "iso_condutores" in ov else getattr(mat, "isolacao_condutores", None)) if self._item_ativo("isolacao_condutores") else None,
             iso_principal=(ov.get("iso_principal") if "iso_principal" in ov else getattr(mat, "isolacao_principal", None)) if self._item_ativo("isolacao_principal") else None,
+            isolacao_entre_colunas=getattr(mat, "isolacao_entre_colunas", None) if self._item_ativo("isolacao_entre_colunas") else None,
+            tipo_construcao=tipo_construcao,
+            comprimento_transposicao_mm=comprimento_transposicao,
+            n_transposicao=n_transposicao,
             consolidacao_condutores=getattr(mat, "consolidacao_condutores", None) if self._item_ativo("consolidacao_condutores") else None,
             fita_semicondutiva=(ov.get("fita_semicondutiva") if "fita_semicondutiva" in ov else getattr(mat, "fita_semicondutiva", None)) if self._item_ativo("fita_semicondutiva") else None,
             fita_fibra_vidro=ov.get("fita_fibra_vidro") if "fita_fibra_vidro" in ov else fita_vidro_ou_acab,
@@ -425,7 +455,7 @@ class CompiladorCalculos:
                 and res_fundo.altura_feixe_reta_mm == res_topo.altura_feixe_reta_mm
             )
 
-        return {
+        resultado = {
             "status": "ok",
             "tipo": rotulo_tipo,
             "quantidade_barras_considerada": ctx["qtd_total"],
@@ -437,6 +467,8 @@ class CompiladorCalculos:
             "pendencias": pendencias,
             "tem_pendencias": len(pendencias) > 0,
         }
+        resultado["visualizacao"] = construir_visualizacao_bobinagem(resultado)
+        return resultado
 
     @staticmethod
     def _consolidar_fundo_topo(fundo: BarraRoebelOndulada | None, topo: BarraRoebelOndulada | None) -> dict:
@@ -526,6 +558,12 @@ class CompiladorCalculos:
             "iso_espiras_metros_total": soma_attr("resultado_iso_espiras.metros_total"),
             "iso_espiras_metros_margem": soma_attr("resultado_iso_espiras.metros_total_margem"),
             "iso_espiras_rolos_total": int(soma_attr("resultado_iso_espiras.rolos_total_margem")),
+            "iso_panqueca_metros_total": soma_attr("resultado_iso_panqueca.metros_total"),
+            "iso_panqueca_metros_margem": soma_attr("resultado_iso_panqueca.metros_total_margem"),
+            "iso_panqueca_rolos_total": int(soma_attr("resultado_iso_panqueca.rolos_total_margem")),
+            "iso_transposicao_metros_total": soma_attr("resultado_iso_transposicao.metros_total"),
+            "iso_transposicao_metros_margem": soma_attr("resultado_iso_transposicao.metros_total_margem"),
+            "iso_transposicao_rolos_total": int(soma_attr("resultado_iso_transposicao.rolos_total_margem")),
             "fita_condutiva_metros_total": soma_attr("resultado_fita_condutiva.metros_total"),
             "fita_condutiva_metros_margem": soma_attr("resultado_fita_condutiva.metros_total_margem"),
             "fita_condutiva_rolos_total": int(soma_attr("resultado_fita_condutiva.rolos_total_margem")),
@@ -646,11 +684,11 @@ class CompiladorCalculos:
             }
 
         iso_espiras = (
-            ov.get("iso_panqueca")
-            or getattr(mat, "isolacao_panqueca", None)
-            or ov.get("iso_condutores")
-            or getattr(mat, "isolacao_condutores", None)
-        ) if (self._item_ativo("isolacao_panqueca") or self._item_ativo("isolacao_condutores")) else None
+            ov.get("iso_condutores") if "iso_condutores" in ov else getattr(mat, "isolacao_condutores", None)
+        ) if self._item_ativo("isolacao_condutores") else None
+        iso_panqueca = (
+            ov.get("iso_panqueca") if "iso_panqueca" in ov else getattr(mat, "isolacao_panqueca", None)
+        ) if self._item_ativo("isolacao_panqueca") else None
         iso_principal = (ov.get("iso_principal") if "iso_principal" in ov else getattr(mat, "isolacao_principal", None)) if self._item_ativo("isolacao_principal") else None
         fita_semicondutiva = (
             ov.get("fita_semicondutiva") if "fita_semicondutiva" in ov else getattr(mat, "fita_semicondutiva", None)
@@ -677,6 +715,8 @@ class CompiladorCalculos:
         parametros = {
             "folga_ranhura_mm": folga_mm,
             "margem_seguranca_pct": margem_pct,
+            "sobreposicao_iso_panqueca_pct": ov.get("sobreposicao_iso_panqueca_pct")
+            or getattr(mat, "sobreposicao_iso_panqueca", Decimal("50")),
             "sobreposicao_iso_principal_pct": ov.get("sobreposicao_iso_principal_pct")
             or getattr(mat, "sobreposicao_iso_principal", obter_parametro_calculo("sobreposicao_iso_principal_pct", Decimal("50"))),
             "sobreposicao_semicondutiva_pct": ov.get("sobreposicao_semicondutiva_pct")
@@ -693,6 +733,7 @@ class CompiladorCalculos:
             dados_croqui=dados_croqui_dict,
             condutor=condutor,
             iso_espiras=iso_espiras,
+            iso_panqueca=iso_panqueca,
             iso_principal=iso_principal,
             consolidacao_condutores=getattr(mat, "consolidacao_condutores", None) if self._item_ativo("consolidacao_condutores") else None,
             fita_condutiva=fita_condutiva,
@@ -714,7 +755,7 @@ class CompiladorCalculos:
             [{**p, "lado": "Bobina Multiespira"} for p in calc.pendencias]
         )
 
-        return {
+        resultado = {
             "status": "ok",
             "tipo": rotulo_tipo,
             "is_multiespira": True,
@@ -727,6 +768,8 @@ class CompiladorCalculos:
             "pendencias": pendencias,
             "tem_pendencias": len(pendencias) > 0,
         }
+        resultado["visualizacao"] = construir_visualizacao_bobinagem(resultado)
+        return resultado
 
 
 # Alias de retrocompatibilidade para o app orcamento

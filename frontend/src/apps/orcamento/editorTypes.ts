@@ -1,3 +1,4 @@
+import type { BobinagemVisualizacao } from "../../components/BobinagemSecaoSvg";
 export type EtapaId = "cadastro" | "setores" | "itens" | "dados" | "resultados";
 
 export interface EtapaDefinicao {
@@ -95,6 +96,7 @@ export interface OrcamentoFormState {
     quantidade_barras: string;
     tipo_bobina: string;
     tipo_bobinado: string;
+    tipo_construcao_roebel: string;
     status: string;
     data_validade: string;
     observacoes: string;
@@ -110,6 +112,9 @@ export interface OrcamentoFormState {
     fundo_d: string;
     fundo_l: string;
     fundo_num_condutores: string;
+    fundo_tipo_construcao_roebel: string;
+    fundo_comprimento_transposicao_mm: string;
+    fundo_n_transposicao: string;
     fundo_num_espiras: string;
     fundo_condutores_por_espira: string;
     fundo_condutor: string;
@@ -119,6 +124,9 @@ export interface OrcamentoFormState {
     topo_d: string;
     topo_l: string;
     topo_num_condutores: string;
+    topo_tipo_construcao_roebel: string;
+    topo_comprimento_transposicao_mm: string;
+    topo_n_transposicao: string;
     topo_num_espiras: string;
     topo_condutores_por_espira: string;
     topo_condutor: string;
@@ -142,6 +150,7 @@ export interface OrcamentoFormState {
   selecoes_legadas?: Record<string, SelecaoLegadaMaterial>;
   parametros: {
     sobreposicao_iso_principal: string;
+    sobreposicao_iso_panqueca: string;
     sobreposicao_semicondutiva: string;
     comprimento_semicondutiva_cabeceira_mm: string;
     sobreposicao_fibra_vidro: string;
@@ -204,6 +213,7 @@ export interface SetorFinanceiroResumo {
 }
 
 export interface SimulacaoOrcamentoResult {
+  visualizacao?: BobinagemVisualizacao | null;
   status: string;
   tipo: string;
   mensagem: string;

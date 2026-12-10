@@ -3,6 +3,7 @@ import {
   Activity,
   ArrowRight,
   Calculator,
+  Camera,
   Cpu,
   Factory,
   FileSpreadsheet,
@@ -35,6 +36,7 @@ export interface PortalInitialData {
     materiais: string
     organizador: string
     pcp: string
+    fotos: string
   }
 }
 
@@ -240,6 +242,24 @@ export function PortalApp({ initialData }: Props) {
         footerColor: 'text-slate-700',
         hoverBorder: 'hover:border-slate-500',
         Icon: FileText,
+      },
+      {
+        id: 'fotos',
+        titulo: 'Registro Fotogr\u00e1fico',
+        descricao: 'Organize fotos de campo e oficina por ordem de servi\u00e7o e servi\u00e7o executado.',
+        tag: 'Campo e oficina',
+        cta: 'Abrir galerias',
+        href: urls.fotos,
+        categoria: 'engenharia',
+        keywords: 'fotos imagens galeria os reforma campo inspe\u00e7\u00e3o registro fotografico',
+        accentTop: 'bg-violet-600',
+        iconBg: 'bg-violet-50',
+        iconColor: 'text-violet-600',
+        pillBg: 'bg-violet-50',
+        pillColor: 'text-violet-700',
+        footerColor: 'text-violet-600',
+        hoverBorder: 'hover:border-violet-400',
+        Icon: Camera,
       },
       {
         id: 'pcp',

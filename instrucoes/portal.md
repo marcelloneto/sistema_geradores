@@ -6,7 +6,7 @@ P�gina inicial autenticada do Sistema de Geradores. Apresenta indicadores resu
 
 ## Funcionalidades principais
 
-- Exibe totais de m�quinas, usinas, materiais ativos, Ordens de Servi�o e or�amentos ativos.
+- Exibe totais de máquinas, usinas, materiais ativos, Ordens de Serviço e orçamentos ativos; oferece card para abrir fotos e vídeos de campo/oficina.
 - Mostra a data local e fornece URLs dos m�dulos.
 - Apresenta cart�es de acesso com busca e filtros por categoria no React.
 - Fornece a tela de autentica��o do Django e o template da barra flutuante global.
@@ -19,7 +19,7 @@ A rota raiz global (/), declarada em **portal/urls.py**, renderiza a home. Login
 
 ### Django e templates
 
-- **portal/views.py**: view home; consulta totais em Cadastros, Materiais e Or�amento e monta dados/URLs iniciais.
+- **portal/views.py**: view home; consulta totais em Cadastros, Materiais e Orçamento e monta dados/URLs iniciais, incluindo fotos:lista_os.
 - **portal/urls.py**: liga a rota raiz � home.
 - **portal/models.py**: scaffold sem modelos pr�prios; dados pertencem aos apps de dom�nio.
 - **portal/templates/portal/home.html**: shell da home; injeta JSON e carrega portal.js e styles.css.
@@ -30,8 +30,9 @@ A rota raiz global (/), declarada em **portal/urls.py**, renderiza a home. Login
 ### React
 
 - **frontend/src/entries/portal.tsx**: l� os dados iniciais e monta PortalApp.
-- **frontend/src/apps/portal/PortalApp.tsx**: tipos dos dados iniciais, cart�es, busca, categorias e intera��o da home.
+- **frontend/src/apps/portal/PortalApp.tsx**: contratos dos dados iniciais, cards, busca, categorias e interação da home; inclui o card Registro Fotográfico com ícone Camera e acesso às galerias de fotos e vídeos.
 - **frontend/vite.config.ts**: registra/compila a entrada portal para o bundle est�tico.
+- frontend/vite.config.ts também registra as entradas fotos_lista e fotos_os para compilar os bundles do app Fotos.
 
 ## Integra��es e cuidados
 

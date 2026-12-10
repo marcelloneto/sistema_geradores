@@ -17,6 +17,7 @@ class MateriaisBobinagemRoebelForm(forms.ModelForm):
         "condutor_topo",
         "isolacao_panqueca",
         "isolacao_condutores",
+        "isolacao_entre_colunas",
         "isolacao_principal",
         "isolacao_antiaderente",
     ]
@@ -62,6 +63,9 @@ class MateriaisBobinagemRoebelForm(forms.ModelForm):
 
     PARAMETROS = [
         "sobreposicao_iso_principal",
+        "sobreposicao_iso_panqueca",
+        "comprimento_transposicao_mm",
+        "n_transposicao",
         "sobreposicao_semicondutiva",
         "comprimento_semicondutiva_cabeceira_mm",
         "sobreposicao_fibra_vidro",

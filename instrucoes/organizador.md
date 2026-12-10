@@ -45,6 +45,7 @@ Consulte **organizador/urls.py** antes de alterar rotas; o frontend usa URLs for
 - **organizador/views/os.py**: fachada de compatibilidade que reexporta as views de OS e helpers compartilhados a partir dos módulos abaixo:
   - **views/os_lista.py**: `lista_os_view` e montagem do payload da listagem.
   - **views/os_detalhe.py**: `detalhe_os_view` e montagem do contexto inicial da tela de detalhe.
+  - A view de detalhe também expõe fotos_url e total_fotos para o vínculo com cadastros.OrdemServico; o botão de fotos só aparece para OS oficial vinculada.
   - **views/os_serializacao.py**: serialização da hierarquia (`_serializar_conjuntos_os`), montagem do catálogo de OS oficiais (`_montar_catalogo_os_cadastros`) e helpers comuns de requisição/formulário.
   - **views/os_payload.py**: leitura, normalização e validação dos payloads JSON da hierarquia, responsáveis e disciplinas.
   - **views/os_persistencia.py**: salvamento de OS com hierarquia (`_salvar_os_com_hierarquia`), `cadastrar_os`, `editar_os`, `excluir_os` e formatação de `ValidationError`.
@@ -109,6 +110,7 @@ Consulte **organizador/urls.py** antes de alterar rotas; o frontend usa URLs for
 - **PCP** consome `organizador.services.processos_service` e etapas de rota do Organizador para alocação e apontamento.
 - **Materiais** consome `organizador.identificador_mecanico` (`categoria_lm_para_tipo_catalogo`) e fornece o catálogo para os itens da LM (busca genérica preservada sem filtro de finalidade).
 - **Cadastros** fornece relações de OS/máquina/usina.
+- **Fotos** usa o mesmo cadastro oficial de OS; o cabeçalho do detalhe oferece atalho para a galeria de fotos e vídeos e exibe a quantidade total de mídias.
 - Mantenha as fachadas `views/os.py`, `services/processos_service.py`, `identificador_mecanico.py` e `excel_import.py` preservando todos os símbolos públicos utilizados pelos consumidores.
 
 ## Manutenção da documentação

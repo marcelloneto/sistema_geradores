@@ -1,6 +1,7 @@
 from decimal import Decimal
 
-from django.test import SimpleTestCase, TestCase
+from django.contrib.auth import get_user_model
+from django.test import TestCase
 from django.urls import reverse
 
 from materiais.models import ComponenteMistura, PrecoFornecedorMaterial, ResinaVerniz
@@ -9,8 +10,10 @@ from .custos import _montar_linhas_sistema_quimico
 from .calculos.calculo_rapido_condutor import calcular_condutor_externo
 
 
-class CalculoRapidoCondutorTests(SimpleTestCase):
+class CalculoRapidoCondutorTests(TestCase):
     def setUp(self):
+        usuario = get_user_model().objects.create_user(username="tester_condutor_api", password="123")
+        self.client.force_login(usuario)
         self.payload = {
             "densidade_g_cm3": 8.9,
             "instancias": [
@@ -304,6 +307,137 @@ class OrcamentoModularTests(TestCase):
         self.assertEqual(resp.json(), {"materiais": {}})
 
 
+    def test_roebel_colunas_transposicao_persistem_sem_custo_automatico(self):
+        from .models import DadosGeometricosRoebel, MateriaisOrcamentoRoebel, Orcamento
+        from materiais.models import Isolacao
+
+        iso_colunas = Isolacao.objects.create(
+            codigo_material="ISO-COL-01",
+            nome="Isola??o entre colunas",
+            finalidades=["entre_colunas"],
+            largura_mm=Decimal("25"),
+            espessura_mm=Decimal("0.3"),
+            comprimento_rolo_m=Decimal("50"),
+        )
+        payload = {
+            "dados_gerais": {
+                "cliente": str(self.cliente.id),
+                "tipo_planta": "usina",
+                "quantidade_barras": "10",
+                "tipo_bobina": "barra_roebel",
+                "tipo_bobinado": "ondulado",
+                "tipo_construcao_roebel": "simples",
+            },
+            "escopo_setores": ["isolacao"],
+            "escopo_itens": ["isolacao_entre_colunas"],
+            "geometria": {
+                "fundo_tipo_construcao_roebel": "dupla",
+                "fundo_num_condutores": "12",
+                "fundo_comprimento_transposicao_mm": "40",
+                "fundo_n_transposicao": "7",
+            },
+            "materiais": {"isolacao_entre_colunas": str(iso_colunas.id)},
+            "parametros": {},
+            "itens_manuais": {},
+        }
+
+        previa = self.client.post(
+            reverse("orcamento:api_simular"),
+            data=payload,
+            content_type="application/json",
+        )
+        self.assertEqual(previa.status_code, 200)
+        setores = previa.json()["financeiro"]["setores_resumo"]
+        linhas_quantificadas = [
+            item for setor in setores for item in setor["itens_quantificados"]
+        ]
+        linhas_complementares = [
+            item for setor in setores for item in setor["itens_complementares"]
+        ]
+        self.assertFalse(
+            any(item.get("item_id") == "isolacao_entre_colunas" for item in linhas_quantificadas)
+        )
+        linha_colunas = next(
+            item for item in linhas_complementares
+            if item.get("item_id") == "isolacao_entre_colunas"
+        )
+        self.assertEqual(linha_colunas["qtd_calc_fmt"], linha_colunas["qtd_rec_fmt"])
+        self.assertFalse(any(ch.isdigit() for ch in linha_colunas["qtd_calc_fmt"]))
+        self.assertFalse(linha_colunas["contabilizado"])
+
+        resposta = self.client.post(
+            reverse("orcamento:api_criar"),
+            data=payload,
+            content_type="application/json",
+        )
+        self.assertEqual(resposta.status_code, 201)
+        orcamento = Orcamento.objects.get(pk=resposta.json()["id"])
+        geometria = DadosGeometricosRoebel.objects.get(orcamento=orcamento)
+        materiais = MateriaisOrcamentoRoebel.objects.get(orcamento=orcamento)
+        self.assertEqual(geometria.fundo_tipo_construcao_roebel, "dupla")
+        self.assertEqual(geometria.fundo_comprimento_transposicao_mm, Decimal("40"))
+        self.assertEqual(geometria.fundo_n_transposicao, 7)
+        self.assertEqual(materiais.isolacao_entre_colunas_id, iso_colunas.id)
+
+        reaberto = self.client.get(reverse("orcamento:editar", args=[orcamento.id]))
+        dados = reaberto.context["initial_data"]["orcamento"]
+        self.assertEqual(dados["geometria"]["fundo_tipo_construcao_roebel"], "dupla")
+        self.assertEqual(dados["geometria"]["fundo_n_transposicao"], "7")
+        self.assertEqual(dados["materiais"]["isolacao_entre_colunas"], str(iso_colunas.id))
+
+        # Contagem vazia recebe o default derivado da quantidade de condutores.
+        payload_default = {
+            **payload,
+            "geometria": {**payload["geometria"], "fundo_n_transposicao": ""},
+        }
+        resposta_default = self.client.post(
+            reverse("orcamento:api_criar"),
+            data=payload_default,
+            content_type="application/json",
+        )
+        self.assertEqual(resposta_default.status_code, 201)
+        geometria_default = DadosGeometricosRoebel.objects.get(
+            orcamento_id=resposta_default.json()["id"]
+        )
+        self.assertEqual(geometria_default.fundo_n_transposicao, 24)
+
+    def test_orcamento_roebel_rejeita_cavalete(self):
+        from .models import Orcamento
+
+        payload = {
+            "dados_gerais": {
+                "cliente": str(self.cliente.id),
+                "tipo_planta": "usina",
+                "quantidade_barras": "4",
+                "tipo_bobina": "barra_roebel",
+                "tipo_bobinado": "cavalete",
+            },
+            "escopo_setores": [],
+            "escopo_itens": [],
+            "geometria": {},
+            "materiais": {},
+            "parametros": {},
+            "itens_manuais": {},
+        }
+        quantidade_antes = Orcamento.objects.count()
+        simular = self.client.post(
+            reverse("orcamento:api_simular"),
+            data=payload,
+            content_type="application/json",
+        )
+        criar = self.client.post(
+            reverse("orcamento:api_criar"),
+            data=payload,
+            content_type="application/json",
+        )
+        self.assertEqual(simular.status_code, 400)
+        self.assertEqual(criar.status_code, 400)
+        self.assertEqual(
+            Orcamento.objects.count(),
+            quantidade_antes,
+        )
+
+
 class FiltroFinalidadeIsolacaoTests(TestCase):
     def setUp(self):
         from django.contrib.auth import get_user_model
@@ -465,7 +599,7 @@ class FiltroFinalidadeIsolacaoTests(TestCase):
         )
         self.assertEqual(
             set(ids_panqueca),
-            {self.iso_panqueca.id, self.iso_entre_espiras.id, self.iso_dupla.id},
+            {self.iso_panqueca.id, self.iso_dupla.id},
         )
         self.assertEqual(
             set(ids_condutores),

@@ -7,6 +7,7 @@ class DadosEstatorForm(forms.ModelForm):
     BOBINADO = [
         "tipo_bobina",
         "tipo_bobinado",
+        "tipo_construcao_roebel",
         "cor_estator",
         "numero_bobinas",
         "numero_barras_fundo",

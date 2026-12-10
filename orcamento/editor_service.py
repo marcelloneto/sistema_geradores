@@ -207,6 +207,7 @@ def serializar_orcamento_para_editor(orcamento: Orcamento | None = None) -> dict
                 "quantidade_barras": "1",
                 "tipo_bobina": Orcamento.TipoBobina.BARRA_ROEBEL,
                 "tipo_bobinado": Orcamento.TipoBobinado.ONDULADO,
+                "tipo_construcao_roebel": Orcamento.TipoConstrucaoRoebel.SIMPLES,
                 "status": Orcamento.Status.ATIVO,
                 "data_validade": validade_default,
                 "observacoes": "",
@@ -218,9 +219,11 @@ def serializar_orcamento_para_editor(orcamento: Orcamento | None = None) -> dict
             "geometria": {
                 "fundo_a": "", "fundo_b": "", "fundo_c": "", "fundo_d": "", "fundo_l": "",
                 "fundo_num_condutores": "", "fundo_num_espiras": "", "fundo_condutores_por_espira": "",
+                "fundo_tipo_construcao_roebel": "simples", "fundo_comprimento_transposicao_mm": "40.00", "fundo_n_transposicao": "",
                 "fundo_condutor": "",
                 "topo_a": "", "topo_b": "", "topo_c": "", "topo_d": "", "topo_l": "",
                 "topo_num_condutores": "", "topo_num_espiras": "", "topo_condutores_por_espira": "",
+                "topo_tipo_construcao_roebel": "simples", "topo_comprimento_transposicao_mm": "40.00", "topo_n_transposicao": "",
                 "topo_condutor": "",
                 "croqui_j": "", "croqui_k": "", "croqui_l": "", "croqui_ponta": "",
                 "numero_espiras": "", "condutores_por_espira": "",
@@ -233,6 +236,7 @@ def serializar_orcamento_para_editor(orcamento: Orcamento | None = None) -> dict
             "selecoes_legadas": {},
             "parametros": {
                 "sobreposicao_iso_principal": "50.00",
+                "sobreposicao_iso_panqueca": "50.00",
                 "sobreposicao_semicondutiva": "50.00",
                 "comprimento_semicondutiva_cabeceira_mm": "200.00",
                 "sobreposicao_fibra_vidro": "30.00",
@@ -266,6 +270,7 @@ def serializar_orcamento_para_editor(orcamento: Orcamento | None = None) -> dict
             "quantidade_barras": str(orcamento.quantidade_barras or 1),
             "tipo_bobina": orcamento.tipo_bobina or Orcamento.TipoBobina.BARRA_ROEBEL,
             "tipo_bobinado": orcamento.tipo_bobinado or "",
+            "tipo_construcao_roebel": orcamento.tipo_construcao_roebel or Orcamento.TipoConstrucaoRoebel.SIMPLES,
             "status": orcamento.status or Orcamento.Status.ATIVO,
             "data_validade": orcamento.data_validade.isoformat() if orcamento.data_validade else validade_default,
             "observacoes": orcamento.observacoes or "",
@@ -281,6 +286,9 @@ def serializar_orcamento_para_editor(orcamento: Orcamento | None = None) -> dict
             "fundo_d": _dec_str(getattr(roebel, "fundo_d", None)),
             "fundo_l": _dec_str(getattr(roebel, "fundo_l", None)),
             "fundo_num_condutores": _dec_str(getattr(roebel, "fundo_num_condutores", None)),
+            "fundo_tipo_construcao_roebel": getattr(roebel, "fundo_tipo_construcao_roebel", "simples") or "simples",
+            "fundo_comprimento_transposicao_mm": _dec_str(getattr(roebel, "fundo_comprimento_transposicao_mm", Decimal("40.00"))),
+            "fundo_n_transposicao": _dec_str(getattr(roebel, "fundo_n_transposicao", None) if getattr(roebel, "fundo_n_transposicao", None) is not None else ((getattr(roebel, "fundo_num_condutores", 0) or 0) * 2)),
             "fundo_num_espiras": _dec_str(getattr(roebel, "fundo_num_espiras", None)),
             "fundo_condutores_por_espira": _dec_str(getattr(roebel, "fundo_condutores_por_espira", None)),
             "fundo_condutor": str(getattr(roebel, "fundo_condutor_id", "") or ""),
@@ -290,6 +298,9 @@ def serializar_orcamento_para_editor(orcamento: Orcamento | None = None) -> dict
             "topo_d": _dec_str(getattr(roebel, "topo_d", None)),
             "topo_l": _dec_str(getattr(roebel, "topo_l", None)),
             "topo_num_condutores": _dec_str(getattr(roebel, "topo_num_condutores", None)),
+            "topo_tipo_construcao_roebel": getattr(roebel, "topo_tipo_construcao_roebel", "simples") or "simples",
+            "topo_comprimento_transposicao_mm": _dec_str(getattr(roebel, "topo_comprimento_transposicao_mm", Decimal("40.00"))),
+            "topo_n_transposicao": _dec_str(getattr(roebel, "topo_n_transposicao", None) if getattr(roebel, "topo_n_transposicao", None) is not None else ((getattr(roebel, "topo_num_condutores", 0) or 0) * 2)),
             "topo_num_espiras": _dec_str(getattr(roebel, "topo_num_espiras", None)),
             "topo_condutores_por_espira": _dec_str(getattr(roebel, "topo_condutores_por_espira", None)),
             "topo_condutor": str(getattr(roebel, "topo_condutor_id", "") or ""),
@@ -313,6 +324,7 @@ def serializar_orcamento_para_editor(orcamento: Orcamento | None = None) -> dict
         "selecoes_legadas": _extrair_selecoes_legadas(mat),
         "parametros": {
             "sobreposicao_iso_principal": _dec_str(getattr(mat, "sobreposicao_iso_principal", Decimal("50.00"))),
+            "sobreposicao_iso_panqueca": _dec_str(getattr(mat, "sobreposicao_iso_panqueca", Decimal("50.00"))),
             "sobreposicao_semicondutiva": _dec_str(getattr(mat, "sobreposicao_semicondutiva", Decimal("50.00"))),
             "comprimento_semicondutiva_cabeceira_mm": _dec_str(getattr(mat, "comprimento_semicondutiva_cabeceira_mm", Decimal("200.00"))),
             "sobreposicao_fibra_vidro": _dec_str(getattr(mat, "sobreposicao_fibra_vidro", Decimal("30.00"))),
@@ -371,6 +383,11 @@ def _aplicar_dados_geometria(roebel_obj: DadosGeometricosRoebel, geom: dict) -> 
     roebel_obj.fundo_d = _to_dec(geom.get("fundo_d"))
     roebel_obj.fundo_l = _to_dec(geom.get("fundo_l"))
     roebel_obj.fundo_num_condutores = _to_int(geom.get("fundo_num_condutores"))
+    roebel_obj.fundo_tipo_construcao_roebel = geom.get("fundo_tipo_construcao_roebel") or "simples"
+    roebel_obj.fundo_comprimento_transposicao_mm = _to_dec(geom.get("fundo_comprimento_transposicao_mm"), Decimal("40.00"))
+    roebel_obj.fundo_n_transposicao = _to_int(geom.get("fundo_n_transposicao"))
+    if roebel_obj.fundo_n_transposicao is None and roebel_obj.fundo_num_condutores:
+        roebel_obj.fundo_n_transposicao = roebel_obj.fundo_num_condutores * 2
     roebel_obj.fundo_num_espiras = _to_int(geom.get("fundo_num_espiras"))
     roebel_obj.fundo_condutores_por_espira = _to_int(geom.get("fundo_condutores_por_espira"))
     roebel_obj.fundo_condutor_id = _to_int(geom.get("fundo_condutor"))
@@ -381,6 +398,11 @@ def _aplicar_dados_geometria(roebel_obj: DadosGeometricosRoebel, geom: dict) -> 
     roebel_obj.topo_d = _to_dec(geom.get("topo_d"))
     roebel_obj.topo_l = _to_dec(geom.get("topo_l"))
     roebel_obj.topo_num_condutores = _to_int(geom.get("topo_num_condutores"))
+    roebel_obj.topo_tipo_construcao_roebel = geom.get("topo_tipo_construcao_roebel") or "simples"
+    roebel_obj.topo_comprimento_transposicao_mm = _to_dec(geom.get("topo_comprimento_transposicao_mm"), Decimal("40.00"))
+    roebel_obj.topo_n_transposicao = _to_int(geom.get("topo_n_transposicao"))
+    if roebel_obj.topo_n_transposicao is None and roebel_obj.topo_num_condutores:
+        roebel_obj.topo_n_transposicao = roebel_obj.topo_num_condutores * 2
     roebel_obj.topo_num_espiras = _to_int(geom.get("topo_num_espiras"))
     roebel_obj.topo_condutores_por_espira = _to_int(geom.get("topo_condutores_por_espira"))
     roebel_obj.topo_condutor_id = _to_int(geom.get("topo_condutor"))
@@ -411,6 +433,7 @@ def _aplicar_dados_materiais(mat_obj: MateriaisOrcamentoRoebel, dg: dict, mats: 
         setattr(mat_obj, f"{campo}_id", _to_int(mats.get(campo)))
 
     mat_obj.sobreposicao_iso_principal = _to_dec(params.get("sobreposicao_iso_principal"), Decimal("50.00"))
+    mat_obj.sobreposicao_iso_panqueca = _to_dec(params.get("sobreposicao_iso_panqueca"), Decimal("50.00"))
     mat_obj.sobreposicao_semicondutiva = _to_dec(params.get("sobreposicao_semicondutiva"), Decimal("50.00"))
     mat_obj.comprimento_semicondutiva_cabeceira_mm = _to_dec(params.get("comprimento_semicondutiva_cabeceira_mm"), Decimal("200.00"))
     mat_obj.sobreposicao_fibra_vidro = _to_dec(params.get("sobreposicao_fibra_vidro"), Decimal("30.00"))
@@ -425,6 +448,12 @@ def salvar_orcamento_payload(payload: dict, orcamento: Orcamento | None = None) 
     geom = payload.get("geometria") or {}
     mats = payload.get("materiais") or {}
     params = payload.get("parametros") or {}
+
+    if (
+        (dg.get("tipo_bobina") or Orcamento.TipoBobina.BARRA_ROEBEL) == Orcamento.TipoBobina.BARRA_ROEBEL
+        and (dg.get("tipo_bobinado") or "") == Orcamento.TipoBobinado.CAVALETE
+    ):
+        raise ValueError("Cavalete s? est? dispon?vel para bobinas multiespiras.")
 
     _validar_finalidades_materiais(mats)
     escopo_setores = [s for s in (payload.get("escopo_setores") or []) if any(x["id"] == s for x in SETORES_CATALOGO)]
@@ -442,6 +471,8 @@ def salvar_orcamento_payload(payload: dict, orcamento: Orcamento | None = None) 
 
     tipo_planta = dg.get("tipo_planta") or Orcamento.TipoPlanta.USINA
     tipo_bobinado = dg.get("tipo_bobinado") or ""
+    if tipo_bobina == Orcamento.TipoBobina.BARRA_ROEBEL and tipo_bobinado == Orcamento.TipoBobinado.CAVALETE:
+        raise ValueError("Cavalete s? est? dispon?vel para bobinas multiespiras.")
     tipo_bobinado_valido = (
         tipo_bobinado
         if (tipo_bobina == "multiespiras" or tipo_bobinado in ("imbricado", "ondulado"))
@@ -465,6 +496,10 @@ def salvar_orcamento_payload(payload: dict, orcamento: Orcamento | None = None) 
         orcamento.quantidade_barras = max(1, _to_int(dg.get("quantidade_barras"), 1) or 1)
         orcamento.tipo_bobina = tipo_bobina
         orcamento.tipo_bobinado = tipo_bobinado_valido
+        tipo_construcao = dg.get("tipo_construcao_roebel") or "simples"
+        if tipo_construcao not in ("simples", "dupla"):
+            raise ValueError("Constru??o Roebel inv?lida.")
+        orcamento.tipo_construcao_roebel = tipo_construcao
         orcamento.status = dg.get("status") or Orcamento.Status.ATIVO
         if dg.get("data_validade"):
             orcamento.data_validade = dg.get("data_validade")
@@ -580,15 +615,38 @@ def _serializar_resumo_tecnico(calculos: dict, escopo_set: set[str]) -> list[dic
             ],
         )
 
-    if base and getattr(base, "resultado_iso_espiras", {}).get("calculavel"):
+    if base and getattr(base, "resultado_iso_panqueca", {}).get("calculavel"):
         add_card(
             "isolacao_panqueca",
             "isolacao",
-            "Isolação de Espiras / Panqueca",
+            "Isolacao da Panqueca (etapa preliminar)",
+            f"{fmt_num_br(cons.get('iso_panqueca_metros_margem'))} m",
+            [
+                f"Liquido: {fmt_num_br(cons.get('iso_panqueca_metros_total'))} m",
+                f"Rolos est.: {cons.get('iso_panqueca_rolos_total', 0)} rl",
+            ],
+        )
+
+    if base and getattr(base, "resultado_iso_espiras", {}).get("calculavel"):
+        add_card(
+            "isolacao_condutores",
+            "isolacao",
+            "Isolacao entre espiras",
             f"{fmt_num_br(cons.get('iso_espiras_metros_margem'))} m",
             [
-                f"Líquido: {fmt_num_br(cons.get('iso_espiras_metros_total'))} m",
+                f"Liquido: {fmt_num_br(cons.get('iso_espiras_metros_total'))} m",
                 f"Rolos est.: {cons.get('iso_espiras_rolos_total', 0)} rl",
+            ],
+        )
+    elif base and getattr(base, "resultado_iso_transposicao", {}).get("calculavel"):
+        add_card(
+            "isolacao_condutores",
+            "isolacao",
+            "Isolacao da transposicao",
+            f"{fmt_num_br(cons.get('iso_transposicao_metros_margem'))} m",
+            [
+                f"Liquido: {fmt_num_br(cons.get('iso_transposicao_metros_total'))} m",
+                f"Rolos est.: {cons.get('iso_transposicao_rolos_total', 0)} rl",
             ],
         )
 
@@ -714,6 +772,12 @@ def simular_orcamento_payload(payload: dict) -> dict:
     mats = payload.get("materiais") or {}
     params = payload.get("parametros") or {}
 
+    if (
+        (dg.get("tipo_bobina") or Orcamento.TipoBobina.BARRA_ROEBEL) == Orcamento.TipoBobina.BARRA_ROEBEL
+        and (dg.get("tipo_bobinado") or "") == Orcamento.TipoBobinado.CAVALETE
+    ):
+        raise ValueError("Cavalete s\\u00f3 est\\u00e1 dispon\\u00edvel para bobinas multiespiras.")
+
     _validar_finalidades_materiais(mats)
     escopo_setores = [s for s in (payload.get("escopo_setores") or []) if any(x["id"] == s for x in SETORES_CATALOGO)]
     escopo_itens = [i for i in (payload.get("escopo_itens") or []) if i in ITENS_POR_ID]
@@ -722,6 +786,7 @@ def simular_orcamento_payload(payload: dict) -> dict:
         quantidade_barras=max(1, _to_int(dg.get("quantidade_barras"), 1) or 1),
         tipo_bobina=dg.get("tipo_bobina") or Orcamento.TipoBobina.BARRA_ROEBEL,
         tipo_bobinado=dg.get("tipo_bobinado") or "",
+        tipo_construcao_roebel=dg.get("tipo_construcao_roebel") or "simples",
         escopo_setores=escopo_setores,
         escopo_itens=escopo_itens,
     )
@@ -738,6 +803,7 @@ def simular_orcamento_payload(payload: dict) -> dict:
     modelo_por_campo = {
         "isolacao_panqueca": Isolacao,
         "isolacao_condutores": Isolacao,
+        "isolacao_entre_colunas": Isolacao,
         "isolacao_principal": Isolacao,
         "isolacao_antiaderente": Isolacao,
         "consolidacao_condutores": ResinaVerniz,
@@ -781,6 +847,7 @@ def simular_orcamento_payload(payload: dict) -> dict:
         "mensagem": (calculos or {}).get("mensagem", ""),
         "quantidade_barras_considerada": (calculos or {}).get("quantidade_barras_considerada", orc.quantidade_barras),
         "pendencias": (calculos or {}).get("pendencias", []),
+        "visualizacao": (calculos or {}).get("visualizacao"),
         "cards_tecnicos": _serializar_resumo_tecnico(calculos, set(escopo_itens)),
         "financeiro": _serializar_valores_json(valores),
     }

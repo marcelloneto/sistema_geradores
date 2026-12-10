@@ -21,6 +21,7 @@ FINALIDADES_ISOLACAO_CONHECIDAS: frozenset[str] = frozenset({
     "blindagem",
     "desmolde",
     "estrutural",
+    "entre_colunas",
 })
 
 FINALIDADES_FITA_CONHECIDAS: frozenset[str] = frozenset({
@@ -45,8 +46,13 @@ MAPA_FINALIDADES_CAMPO_TECNICO: dict[str, dict] = {
     },
     "isolacao_panqueca": {
         "modelo": "Isolacao",
-        "rotulo": "Isolação de Espiras / Panqueca",
-        "finalidades": frozenset({"panqueca", "entre_espiras"}),
+        "rotulo": "Isolação da Panqueca (etapa preliminar)",
+        "finalidades": frozenset({"panqueca"}),
+    },
+    "isolacao_entre_colunas": {
+        "modelo": "Isolacao",
+        "rotulo": "Isolação entre colunas",
+        "finalidades": frozenset({"entre_colunas"}),
     },
     "isolacao_condutores": {
         "modelo": "Isolacao",
@@ -89,6 +95,7 @@ FINALIDADES_POR_LISTA_ISOLACAO: dict[str, frozenset[str]] = {
     "mat_isolacao_principal": MAPA_FINALIDADES_CAMPO_TECNICO["isolacao_principal"]["finalidades"],
     "mat_isolacao_panqueca": MAPA_FINALIDADES_CAMPO_TECNICO["isolacao_panqueca"]["finalidades"],
     "mat_isolacao_condutores": MAPA_FINALIDADES_CAMPO_TECNICO["isolacao_condutores"]["finalidades"],
+    "mat_isolacao_entre_colunas": MAPA_FINALIDADES_CAMPO_TECNICO["isolacao_entre_colunas"]["finalidades"],
     "mat_iso_antiaderente": MAPA_FINALIDADES_CAMPO_TECNICO["isolacao_antiaderente"]["finalidades"],
 }
 

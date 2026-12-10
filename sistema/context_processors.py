@@ -1,19 +1,16 @@
-import os
-
 from django.conf import settings
 
 
 def react_build_version(request):
-    """
-    Retorna o timestamp (mtime) do último build do Vite em `static/react/styles.css`
-    como versão automática de cache-busting para todos os bundles React.
-
-    Evita 404 em chunks compartilhados com hash (ex.: `vendor-icons-<hash>.js`)
-    quando o navegador mantém em cache um entrypoint JS antigo após um rebuild.
-    """
+    """Return a cache-busting version that changes with any React asset build."""
     try:
-        styles_path = settings.BASE_DIR / "static" / "react" / "styles.css"
-        versao = str(int(os.path.getmtime(styles_path)))
+        react_dir = settings.BASE_DIR / "static" / "react"
+        assets = [
+            asset
+            for pattern in ("*.js", "*.css")
+            for asset in react_dir.rglob(pattern)
+        ]
+        version = str(max(asset.stat().st_mtime_ns for asset in assets)) if assets else "1"
     except OSError:
-        versao = "1"
-    return {"react_build_version": versao}
+        version = "1"
+    return {"react_build_version": version}

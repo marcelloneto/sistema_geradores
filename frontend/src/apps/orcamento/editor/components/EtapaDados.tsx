@@ -141,6 +141,7 @@ export function EtapaDados({
           {abaSetorAtiva && (
             <MateriaisSetor
               aba={abaSetorAtiva}
+              isRoebel={isRoebel}
               itensAtivosSet={itensAtivosSet}
               materiaisSelecionados={materiaisSelecionados}
               selecoesLegadas={selecoesLegadas}

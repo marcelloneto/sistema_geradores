@@ -1,0 +1,15 @@
+{% load static %}
+<!doctype html>
+<html lang="pt-br">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Registro Fotográfico | Sistema de Geradores</title>
+  <link rel="stylesheet" href="{% static 'react/styles.css' %}?v={{ react_build_version }}">
+</head>
+<body class="bg-slate-50">
+  <main id="fotos-lista-root"></main>
+  {{ initial_data|json_script:"fotos-lista-initial-data" }}
+  <script type="module" src="{% static 'react/fotos_lista.js' %}?v={{ react_build_version }}"></script>
+</body>
+</html>

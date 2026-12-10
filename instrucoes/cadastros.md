@@ -12,7 +12,7 @@ App Django que mantém cadastros de referência e dados técnicos usados por Ope
 - **CaboPeriferico:** registros múltiplos de cabos por bloco de periféricos, separados entre barra-terminal e cabo fora da carcaça.
 - **MateriaisBobinagemRoebel:** materiais e parâmetros de bobinagem por posição (única, topo ou fundo).
 - **ResIsolamento:** dados de ensaio de resistência de isolamento.
-- **PerfilUsuario:** função, nível de acesso e integração do perfil com grupos/permissões do Django.
+- **PerfilUsuario:** função, nível de acesso e integração do perfil com grupos/permissões do Django. APPS_SISTEMA_PERMISSOES inclui fotos; configurar_grupos_permissao() aplica as permissões do app aos grupos gerenciados.
 
 Ao salvar DadosEstator, a troca entre bobina Roebel e multiespiras pode sincronizar materiais e parâmetros entre posições. PerfilUsuario.save() também sincroniza grupo e flags de acesso do usuário; essas gravações têm efeitos além do próprio registro.
 
@@ -28,7 +28,7 @@ Ao salvar DadosEstator, a troca entre bobina Roebel e multiespiras pode sincroni
 - **cadastros/management/commands/importar_usinas_json.py:** importa clientes e usinas de JSON em transação; identifica usinas por CEG ou nome e só sobrescreve dados existentes com --sobrescrever.
 - **cadastros/management/commands/importar_siga_aneel.py:** importa empreendimentos e operadoras a partir do CSV oficial SIGA/ANEEL, com filtros por tipo e situação.
 - **cadastros/tests.py:** cobre sincronização de materiais/parâmetros, cenários da migração de recuperação e filtragem/validação por finalidade em `MateriaisBobinagemRoebelAdmin` e `MateriaisBobinagemRoebelResource` (`FiltroFinalidadeAdminResourceTests`).
-- **cadastros/migrations/:** histórico de evolução do esquema e dados. As migrações 0059 e 0061–0064 tratam de migração/recuperação de dados de bobinagem; 0065_cabo_periferico.py cria registros múltiplos de cabos periféricos. Trate migrações aplicadas como histórico imutável.
+- **cadastros/migrations/:** histórico imutável do esquema e dados. As migrações 0059 e 0061–0064 tratam de migração/recuperação de dados de bobinagem; 0065 cria registros múltiplos de cabos periféricos; 0066 adiciona parâmetros e isolante entre colunas para Roebel. A migração fotos.0001 depende da 0066.
 
 ## Integrações e limites
 - OrdemServico é lida pela Listagem e por serviços que selecionam uma OS; dados técnicos de Maquina alimentam cálculos e prontuários.

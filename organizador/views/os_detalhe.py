@@ -6,6 +6,8 @@ from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
 
+from fotos.models import FotoOS
+
 from ..models import (
     DISCIPLINA_CHOICES,
     OrdemServico,
@@ -32,6 +34,12 @@ def detalhe_os_view(request, os_id):
         usuario_atual_nome = request.user.get_full_name().strip() or request.user.username
 
     oc = os_obj.ordem_cadastros
+    fotos_url = reverse("fotos:galeria_os", args=[oc.pk]) if oc else ""
+    total_fotos = (
+        FotoOS.objects.filter(servico__ordem_servico_id=oc.pk).count()
+        if oc
+        else 0
+    )
     initial_data = {
         "os": {
             "id": os_obj.id,
@@ -53,6 +61,8 @@ def detalhe_os_view(request, os_id):
             "criado_por": os_obj.criado_por or "",
             "modelo_codigo": os_obj.modelo_codigo,
             "modelo_codigo_display": os_obj.get_modelo_codigo_display(),
+            "fotos_url": fotos_url,
+            "total_fotos": total_fotos,
         },
         "conjuntos": conjuntos_data,
         "opcoes": {

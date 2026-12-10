@@ -75,3 +75,19 @@ Prefixo global: `/orcamento/`.
 - **App `materiais`:** consome os modelos tipados (`Condutor`, `Isolacao`, `Fita`, `ResinaVerniz`, `Termorretratil`, `MaterialSolda`, `CordaoPavio`, `Calco`, `Cunha`, `SensorTemperatura`, `MaterialAuxiliar`) e suas cotações (`precos_fornecedores`) e composições (`componentes_mistura`).
 - **App `cadastros`:** utiliza `Cliente`, `Usinas`, `TipoPlanta` e `TipoAcionamento`.
 - **Autenticação:** todas as rotas e APIs de `/orcamento/` estão sujeitas ao middleware global de login do sistema; testes de endpoint HTTP devem autenticar o cliente (`force_login`).
+
+## Bobinagem de Multiespiras e Barras Roebel
+- **frontend/src/apps/orcamento/editor/dados/MateriaisSetor.tsx**: exibe rótulos explícitos para os quatro campos de isolação, evitando depender dos nomes recebidos no bootstrap.
+
+- `orcamento/models.py` e a migração `orcamento/migrations/0012_dadosgeometricosroebel_fundo_comprimento_transposicao_mm_and_more.py` armazenam, por lado, a variante Roebel (`simples`/`dupla`), o comprimento de transposição e sua quantidade, além do material opcional de isolação entre colunas. Os valores iniciais são 40 mm e `2 × número de condutores`; valores editados são preservados.
+- A geometria e as regras físicas ficam nos módulos de `calculos/calculos/`, consumidos por `orcamento/editor_service.py` e `orcamento/custos.py`. Em Multiespiras, `isolacao_panqueca` é a aplicação preliminar (uma camada, sobreposição inicial de 50%), `isolacao_condutores` atua nas interfaces entre espiras e `isolacao_principal` forma o envelope externo. `isolacao_antiaderente` permanece independente. A panqueca não substitui a isolação entre espiras nem aparece no desenho final.
+- No seletor de materiais, nomear `isolacao_condutores` como “Isolação da transposição” em Roebel e “Isolação entre espiras” em Multiespiras; os rótulos devem preservar caracteres Unicode.
+- Em Roebel, `isolacao_condutores` é a fita de transposição. O consumo antes da margem é `comprimento_transposicao_mm × n_transposicao / 1000` por barra, consolidado pelas barras calculadas. `isolacao_entre_colunas` pode compor a geometria quando selecionada, mas não recebe consumo ou custo automático sem regra de quantidade definida.
+- Roebel simples mantém a altura reta anterior. Roebel dupla redistribui um par de condutores para as extremidades sem alterar o total e acrescenta à altura reta uma altura isolada do condutor e duas espessuras da isolação de transposição. O backend serializa a distribuição; o React não recalcula dimensões físicas.
+- `frontend/src/components/BobinagemSecaoSvg.tsx` é a visualização vetorial compartilhada, com cantos de raio físico 0,25 mm, resumo, abertura ampliada por seção e download DXF. No editor, `EtapaDados.tsx` exibe controles e prévia; `EtapaResultados.tsx` exibe o resultado serializado. Geometria inválida ou informação insuficiente não deve produzir um desenho enganoso.
+- `frontend/src/components/bobinagemDxf.ts` gera o DXF R12 da seção usando somente o DTO calculado: contornos LINE/ARC em milímetros, camada 0 e cores distintas. Não exporta textos, cotas, layers adicionais nem legenda; Roebel de topo e fundo diferentes geram downloads individuais.
+- `orcamento/tests.py` cobre salvamento/reabertura, defaults, material entre colunas sem custo inventado e rejeição de Cavalete em Roebel. `calculos/tests.py` cobre quantitativos, dimensões e distribuição SVG.
+
+## Atualização destas instruções
+
+Quando uma alteração envolver vários arquivos deste app, atualize esta documentação uma única vez ao concluir o conjunto, reunindo as responsabilidades alteradas. Não gere uma atualização documental para cada arquivo.

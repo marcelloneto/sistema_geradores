@@ -29,6 +29,10 @@ class BarraRoebelOndulada:
         resina_f=None,
         silfoscoper=None,
         massa_condutiva=None,
+        isolacao_entre_colunas=None,
+        tipo_construcao: str = "simples",
+        comprimento_transposicao_mm=40,
+        n_transposicao=None,
         parametros: dict | None = None,
     ):
         self.dados_estator = dados_estator or {}
@@ -42,6 +46,10 @@ class BarraRoebelOndulada:
         # Materiais selecionados (aceita Model Django ou dict)
         self.condutor = condutor
         self.iso_condutores = iso_condutores
+        self.iso_entre_colunas = isolacao_entre_colunas
+        self.tipo_construcao = tipo_construcao or "simples"
+        self.comprimento_transposicao_mm = self._dec(comprimento_transposicao_mm)
+        self.n_transposicao = n_transposicao
         self.iso_principal = iso_principal
         self.consolidacao_condutores = consolidacao_condutores
         self.fita_semicondutiva = fita_semicondutiva
@@ -68,6 +76,23 @@ class BarraRoebelOndulada:
         self.ranhura_largura_mm = self._dec(self.dados_geometricos.get("ranhura_b"))
         self.ranhura_altura_mm = self._dec(self.dados_geometricos.get("ranhura_c"))
         self.folga_ranhura_mm = self._dec(self.parametros.get("folga_ranhura_mm", "0"))
+        try:
+            transposicoes = self.n_transposicao if self.n_transposicao is not None else self.n_condutores * 2
+            transposicoes_decimal = Decimal(str(transposicoes))
+            self._transposicao_valida = (
+                transposicoes_decimal >= 0
+                and transposicoes_decimal == transposicoes_decimal.to_integral_value()
+            )
+            self.n_transposicao = int(transposicoes_decimal) if self._transposicao_valida else 0
+        except Exception:
+            self._transposicao_valida = False
+            self.n_transposicao = 0
+        if not self._transposicao_valida:
+            self._registrar_pendencia(
+                "Isola??o da transposi??o",
+                "A quantidade de transposi??es deve ser um inteiro n?o negativo.",
+                tipo="erro",
+            )
 
         margem_pct = self._dec(self.parametros.get("margem_seguranca_pct", "10"))
         self.fator_margem = Decimal("1") + (margem_pct / Decimal("100"))
@@ -87,6 +112,7 @@ class BarraRoebelOndulada:
         # Executa todos os cálculos com verificação de dependências
         self._calcular_cobre()
         self._calcular_geometria_barra()
+        self._calcular_isolacao_transposicao()
         self._calcular_isolacao_principal()
         self._calcular_fita_semicondutiva()
         self._calcular_fita_fibra_vidro()
@@ -300,11 +326,33 @@ class BarraRoebelOndulada:
                 tipo="aviso",
             )
 
-        if not valido_cond or self.n_condutores <= 0 or self.ranhura_largura_mm <= 0:
+        esp_iso_transposicao = self._dec(self._get_attr(self.iso_condutores, "espessura_mm"))
+        esp_iso_colunas = self._dec(self._get_attr(self.iso_entre_colunas, "espessura_mm"))
+        transposicao_sem_espessura = self.iso_condutores is not None and esp_iso_transposicao <= 0
+        colunas_sem_espessura = self.iso_entre_colunas is not None and esp_iso_colunas <= 0
+        distribuicao_invalida = (
+            self.n_condutores <= 0
+            or self.n_condutores % 2 != 0
+            or (self.tipo_construcao == "dupla" and self.n_condutores < 4)
+            or self.tipo_construcao not in ("simples", "dupla")
+        )
+        if (
+            not valido_cond
+            or distribuicao_invalida
+            or transposicao_sem_espessura
+            or colunas_sem_espessura
+            or self.ranhura_largura_mm <= 0
+        ):
             self.motivo_geometria_invalida = (
                 erro_cond
                 or "Dados insuficientes da ranhura (Largura B) ou nº de condutores para calcular seção e perímetro da barra."
             )
+            if distribuicao_invalida:
+                self.motivo_geometria_invalida = "A distribuicao Roebel exige N par; a variante dupla exige N >= 4."
+            elif transposicao_sem_espessura:
+                self.motivo_geometria_invalida = "O material de transposi??o selecionado precisa ter espessura positiva cadastrada."
+            elif colunas_sem_espessura:
+                self.motivo_geometria_invalida = "O material entre colunas selecionado precisa ter espessura positiva cadastrada."
             if valido_cond:
                 self._registrar_pendencia("Geometria da Barra", self.motivo_geometria_invalida, tipo="erro")
 
@@ -331,11 +379,11 @@ class BarraRoebelOndulada:
 
         b_cond_iso = self._dec(self._get_attr(self.condutor, "largura_isolacao_mm"))
         h_cond_iso = self._dec(self._get_attr(self.condutor, "altura_isolacao_mm"))
-        esp_iso_transposicao = self._dec(self._get_attr(self.iso_condutores, "espessura_mm"))
-
         self.n_colunas = self.COLUNAS_FIXAS
         self.n_linhas_base = Decimal(self.n_condutores) / Decimal(self.n_colunas)
-        self.largura_feixe_mm = Decimal(self.n_colunas) * b_cond_iso
+        self.largura_feixe_mm = (
+            Decimal(self.n_colunas) * b_cond_iso + max(Decimal("0"), esp_iso_colunas)
+        )
 
         self.parede_isolacao_mm = (
             self.ranhura_largura_mm - self.largura_feixe_mm - self.folga_ranhura_mm
@@ -350,11 +398,18 @@ class BarraRoebelOndulada:
             self.parede_isolacao_mm = Decimal("0")
 
         self.altura_feixe_cabeceira_mm = self.n_linhas_base * h_cond_iso
-        self.altura_feixe_reta_mm = (
+        self.espessura_transposicao_mm = esp_iso_transposicao
+        self.espessura_entre_colunas_mm = max(Decimal("0"), esp_iso_colunas)
+        self.largura_condutor_isolado_mm = b_cond_iso
+        self.altura_condutor_isolado_mm = h_cond_iso
+        self.altura_feixe_reta_simples_mm = (
             self.altura_feixe_cabeceira_mm
             + h_cond_iso
             + (Decimal("2") * esp_iso_transposicao)
         )
+        self.altura_feixe_reta_mm = self.altura_feixe_reta_simples_mm
+        if self.tipo_construcao == "dupla":
+            self.altura_feixe_reta_mm += h_cond_iso + (Decimal("2") * esp_iso_transposicao)
 
         self.largura_barra_isolada_mm = self.largura_feixe_mm + (Decimal("2") * self.parede_isolacao_mm)
         self.altura_barra_isolada_cabeceira_mm = self.altura_feixe_cabeceira_mm + (Decimal("2") * self.parede_isolacao_mm)
@@ -477,6 +532,36 @@ class BarraRoebelOndulada:
     # ==========================================================================
     # 3. FITA ISOLANTE PRINCIPAL (PREPREG)
     # ==========================================================================
+    def _calcular_isolacao_transposicao(self):
+        material = self.iso_condutores
+        metros_barra = (
+            self.comprimento_transposicao_mm * Decimal(self.n_transposicao) / Decimal("1000")
+        )
+        metros_total = metros_barra * Decimal(self.n_barras)
+        metros_total_margem = self._com_margem(metros_total)
+        comprimento_rolo = self._dec(self._get_attr(material, "comprimento_rolo_m"))
+        if not self._transposicao_valida:
+            motivo = "A quantidade de transposi??es deve ser um inteiro n?o negativo."
+        elif material is None:
+            motivo = "Material de isola??o da transposi??o n?o selecionado."
+        elif self.comprimento_transposicao_mm <= 0:
+            motivo = "O comprimento por transposi??o deve ser positivo."
+        else:
+            motivo = None
+
+        self.resultado_iso_transposicao = {
+            "calculavel": motivo is None,
+            "motivo_indisponivel": motivo,
+            "material": material,
+            "comprimento_transposicao_mm": self.comprimento_transposicao_mm,
+            "n_transposicao": self.n_transposicao,
+            "metros_barra": metros_barra,
+            "metros_barra_margem": self._com_margem(metros_barra),
+            "metros_total": metros_total,
+            "metros_total_margem": metros_total_margem,
+            "rolos_total_margem": self._ceil_int(metros_total_margem / comprimento_rolo) if comprimento_rolo > 0 else 0,
+        }
+
     def _calcular_isolacao_principal(self):
         sobreposicao_pct = self._dec(self.parametros.get("sobreposicao_iso_principal_pct", "50"))
         esp_fita_mm = self._dec(self._get_attr(self.iso_principal, "espessura_mm"))

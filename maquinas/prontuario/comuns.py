@@ -47,6 +47,16 @@ def _obter_ou_criar_bobinagem(maquina: Maquina, posicao: str) -> MateriaisBobina
         maquina=maquina,
         posicao=posicao,
     )
+    estator = DadosEstator.objects.filter(maquina=maquina).first()
+    if obj.n_transposicao is None and estator and estator.tipo_bobina == "barra_roebel":
+        n_cond = (
+            estator.condutores_barra_topo if posicao == "topo"
+            else estator.condutores_barra_fundo if posicao == "fundo"
+            else estator.numero_condutores_por_espira
+        ) or 0
+        if n_cond:
+            obj.n_transposicao = int(n_cond) * 2
+            obj.save(update_fields=["n_transposicao"])
     return obj
 
 

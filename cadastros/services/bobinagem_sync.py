@@ -13,6 +13,7 @@ CAMPOS_MATERIAIS_DIRETOS: tuple[str, ...] = (
     "consolidacao_condutores",
     "massa_enchimento",
     "isolacao_condutores",
+    "isolacao_entre_colunas",
     "isolacao_principal",
     "fita_sacrificio",
     "verniz_condutivo",
@@ -43,12 +44,16 @@ CAMPO_EXCECAO_TOPO = "condutor_topo"
 # 6 parâmetros decimais editáveis no formulário (comparados contra o default do modelo)
 CAMPOS_PARAMETROS_DECIMAIS: tuple[str, ...] = (
     "sobreposicao_iso_principal",
+    "sobreposicao_iso_panqueca",
+    "comprimento_transposicao_mm",
     "sobreposicao_semicondutiva",
     "comprimento_semicondutiva_cabeceira_mm",
     "sobreposicao_fibra_vidro",
     "sobressalente_bobinas",
     "coeficiente_seguranca_bobinas",
 )
+
+CAMPOS_PARAMETROS_INTEIROS: tuple[str, ...] = ("n_transposicao",)
 
 
 def _to_decimal(val: Any) -> Decimal | None:
@@ -111,9 +116,14 @@ def sincronizar_materiais_por_tipo_bobina(maquina, tipo_bobina: str) -> dict[str
             for nome in CAMPOS_PARAMETROS_DECIMAIS
             if not _eh_default(getattr(origem, nome), defaults_param[nome])
         }
+        parametros_inteiros = {
+            nome: int(getattr(origem, nome))
+            for nome in CAMPOS_PARAMETROS_INTEIROS
+            if getattr(origem, nome) is not None
+        }
         cond_topo_id = getattr(origem, f"{CAMPO_EXCECAO_TOPO}_id")
 
-        if not fks_preenchidos and not params_personalizados and cond_topo_id is None:
+        if not fks_preenchidos and not params_personalizados and not parametros_inteiros and cond_topo_id is None:
             return resultado
 
         for pos_destino in ("topo", "fundo"):
@@ -121,7 +131,7 @@ def sincronizar_materiais_por_tipo_bobina(maquina, tipo_bobina: str) -> dict[str
                 maquina=maquina, posicao=pos_destino
             ).first()
 
-            candidatos: dict[str, Any] = {**fks_preenchidos, **params_personalizados}
+            candidatos: dict[str, Any] = {**fks_preenchidos, **params_personalizados, **parametros_inteiros}
             # condutor_topo nunca é copiado para 'fundo'
             if pos_destino == "topo" and cond_topo_id is not None:
                 candidatos[f"{CAMPO_EXCECAO_TOPO}_id"] = cond_topo_id
@@ -242,6 +252,21 @@ def sincronizar_materiais_por_tipo_bobina(maquina, tipo_bobina: str) -> dict[str
             elif topo_pers:
                 novos_valores[nome] = val_topo
             elif fundo_pers:
+                novos_valores[nome] = val_fundo
+
+        for nome in CAMPOS_PARAMETROS_INTEIROS:
+            if dest is not None and getattr(dest, nome) is not None:
+                continue
+            val_topo = getattr(topo, nome) if topo is not None else None
+            val_fundo = getattr(fundo, nome) if fundo is not None else None
+            if val_topo is not None and val_fundo is not None:
+                if val_topo == val_fundo:
+                    novos_valores[nome] = val_topo
+                else:
+                    resultado["conflitos"].append({"maquina_id": maquina.pk, "campo": nome, "topo": val_topo, "fundo": val_fundo})
+            elif val_topo is not None:
+                novos_valores[nome] = val_topo
+            elif val_fundo is not None:
                 novos_valores[nome] = val_fundo
 
         if dest is None:

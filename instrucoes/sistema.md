@@ -16,8 +16,8 @@ Pacote de configura��o do projeto Django. Define settings globais, roteament
 
 ## Arquivos e responsabilidades
 
-- **sistema/settings.py**: carrega vari�veis de ambiente, define apps, middleware, templates/context processors, banco SQLite ou PostgreSQL, idioma/fuso, est�ticos, login e par�metros de seguran�a. Credenciais devem vir do ambiente.
-- **sistema/urls.py**: raiz global de rotas; inclui Admin, autentica��o e URLs de Portal, Opera��o, C�lculos, Ensaios, Listagem, Materiais, M�quinas, Organizador, PCP, Or�amento e Usinas.
+- **sistema/settings.py**: carrega variáveis de ambiente, define apps, middleware, templates/context processors, banco SQLite ou PostgreSQL, idioma/fuso, estáticos, login e segurança. FOTOS_LIMITE_VIDEO_BYTES define o limite do app Fotos (padrão 500 MB) e pode vir do ambiente.
+- **sistema/urls.py**: raiz global de rotas; inclui Admin, autenticação e URLs de Portal, Operação, Cálculos, Ensaios, Listagem, Materiais, Máquinas, Organizador, PCP, Orçamento, Usinas e Fotos (/fotos/).
 - **sistema/middleware.py**: AutenticacaoObrigatoriaMiddleware, BarraFlutuanteGlobalMiddleware e auxiliares de identifica��o de rotas p�blicas/requisi��es JSON.
 - **sistema/context_processors.py**: fornece react_build_version aos templates para cache busting.
 - **sistema/asgi.py**: inicializa a aplica��o ASGI.
@@ -41,3 +41,8 @@ Pacote de configura��o do projeto Django. Define settings globais, roteament
 ## Manuten��o da documenta��o
 
 Ao alterar este app, atualize este arquivo para refletir arquivos novos/removidos, rotas, contratos globais e responsabilidades afetadas.
+
+
+## React asset cache version
+
+- sistema/context_processors.py computes react_build_version from the highest nanosecond modification time across JavaScript and CSS bundles/chunks in static/react, so JavaScript-only rebuilds and builds within the same second invalidate cached entrypoints.

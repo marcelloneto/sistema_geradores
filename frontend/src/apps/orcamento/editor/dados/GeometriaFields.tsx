@@ -60,6 +60,22 @@ export function GeometriaFields({
                 : "Dimensões da Barra — Comprimentos de Aplicação (mm)"}
             </h3>
 
+            <div className="mb-4 grid grid-cols-1 gap-3 md:grid-cols-3">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Construcao Roebel</label>
+                <select value={geometria.fundo_tipo_construcao_roebel} onChange={(e) => onChangeGeometria("fundo_tipo_construcao_roebel", e.target.value)} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">
+                  <option value="simples">Simples</option><option value="dupla">Dupla</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Comprimento por transposicao (mm)</label>
+                <input type="number" min={0} step="0.01" value={geometria.fundo_comprimento_transposicao_mm} onChange={(e) => onChangeGeometria("fundo_comprimento_transposicao_mm", e.target.value)} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm" />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">N de transposicoes</label>
+                <input type="number" min={0} step="1" value={geometria.fundo_n_transposicao !== "" ? geometria.fundo_n_transposicao : (geometria.fundo_num_condutores ? String(Number(geometria.fundo_num_condutores) * 2) : "")} onChange={(e) => onChangeGeometria("fundo_n_transposicao", e.target.value)} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm" />
+              </div>
+            </div>
             {itensAtivosSet.has("condutor_fundo") && (
               <div className="mb-4 grid grid-cols-1 gap-3 md:grid-cols-3">
                 <div className="md:col-span-2">
@@ -164,6 +180,24 @@ export function GeometriaFields({
             )}
           </div>
 
+
+
+          <div className="mb-4 grid grid-cols-1 gap-3 md:grid-cols-3">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">Construcao Roebel</label>
+              <select value={geometria.topo_tipo_construcao_roebel} onChange={(e) => onChangeGeometria("topo_tipo_construcao_roebel", e.target.value)} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">
+                <option value="simples">Simples</option><option value="dupla">Dupla</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">Comprimento por transposicao (mm)</label>
+              <input type="number" min={0} step="0.01" value={geometria.topo_comprimento_transposicao_mm} onChange={(e) => onChangeGeometria("topo_comprimento_transposicao_mm", e.target.value)} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">N de transposicoes</label>
+              <input type="number" min={0} step="1" value={geometria.topo_n_transposicao !== "" ? geometria.topo_n_transposicao : (geometria.topo_num_condutores ? String(Number(geometria.topo_num_condutores) * 2) : "")} onChange={(e) => onChangeGeometria("topo_n_transposicao", e.target.value)} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm" />
+            </div>
+          </div>
           <div className="mb-4 grid grid-cols-1 gap-3 md:grid-cols-3">
             <div className="md:col-span-2">
               <label className="mb-1 block text-xs font-semibold text-slate-700">

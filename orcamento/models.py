@@ -29,6 +29,10 @@ class Orcamento(models.Model):
         ONDULADO = "ondulado", "Ondulado"
         CAVALETE = "cavalete", "Cavalete"
 
+    class TipoConstrucaoRoebel(models.TextChoices):
+        SIMPLES = "simples", "Simples"
+        DUPLA = "dupla", "Dupla"
+
     class Status(models.TextChoices):
         ATIVO = "ativo", "Ativo"
         APROVADO = "aprovado", "Aprovado"
@@ -101,6 +105,13 @@ class Orcamento(models.Model):
         blank=True
     )
 
+    tipo_construcao_roebel = models.CharField(
+        "Constru\u00e7\u00e3o da Barra Roebel",
+        max_length=10,
+        choices=TipoConstrucaoRoebel.choices,
+        default=TipoConstrucaoRoebel.SIMPLES,
+    )
+
     status = models.CharField(
         "Status",
         max_length=20,
@@ -158,7 +169,16 @@ class DadosGeometricosRoebel(models.Model):
     fundo_d = models.DecimalField("Fundo - Ponta exposta superior D (mm)", max_digits=10, decimal_places=2, null=True, blank=True)
     fundo_l = models.DecimalField("Fundo - Comprimento parte reta L (mm)", max_digits=10, decimal_places=2, null=True, blank=True)
 
-    fundo_num_condutores = models.PositiveIntegerField("Fundo - Nº de condutores", null=True, blank=True)
+    fundo_tipo_construcao_roebel = models.CharField(
+        "Fundo - Constru\u00e7\u00e3o Roebel", max_length=10,
+        choices=Orcamento.TipoConstrucaoRoebel.choices,
+        default=Orcamento.TipoConstrucaoRoebel.SIMPLES,
+    )
+    fundo_comprimento_transposicao_mm = models.DecimalField(
+        "Fundo - Comprimento por transposi\u00e7\u00e3o (mm)", max_digits=7, decimal_places=2, default=Decimal("40.00")
+    )
+    fundo_n_transposicao = models.PositiveIntegerField("Fundo - N\u00ba de transposi\u00e7\u00f5es", null=True, blank=True)
+    fundo_num_condutores = models.PositiveIntegerField("Fundo - N\u00ba de condutores", null=True, blank=True)
     fundo_num_espiras = models.PositiveIntegerField("Fundo - Nº de espiras", null=True, blank=True)
     fundo_condutores_por_espira = models.PositiveIntegerField("Fundo - Nº de condutores por espira", null=True, blank=True)
 
@@ -178,7 +198,16 @@ class DadosGeometricosRoebel(models.Model):
     topo_d = models.DecimalField("Topo - Ponta exposta superior D (mm)", max_digits=10, decimal_places=2, null=True, blank=True)
     topo_l = models.DecimalField("Topo - Comprimento parte reta L (mm)", max_digits=10, decimal_places=2, null=True, blank=True)
 
-    topo_num_condutores = models.PositiveIntegerField("Topo - Nº de condutores", null=True, blank=True)
+    topo_tipo_construcao_roebel = models.CharField(
+        "Topo - Constru\u00e7\u00e3o Roebel", max_length=10,
+        choices=Orcamento.TipoConstrucaoRoebel.choices,
+        default=Orcamento.TipoConstrucaoRoebel.SIMPLES,
+    )
+    topo_comprimento_transposicao_mm = models.DecimalField(
+        "Topo - Comprimento por transposi\u00e7\u00e3o (mm)", max_digits=7, decimal_places=2, default=Decimal("40.00")
+    )
+    topo_n_transposicao = models.PositiveIntegerField("Topo - N\u00ba de transposi\u00e7\u00f5es", null=True, blank=True)
+    topo_num_condutores = models.PositiveIntegerField("Topo - N\u00ba de condutores", null=True, blank=True)
     topo_num_espiras = models.PositiveIntegerField("Topo - Nº de espiras", null=True, blank=True)
     topo_condutores_por_espira = models.PositiveIntegerField("Topo - Nº de condutores por espira", null=True, blank=True)
 
@@ -236,6 +265,10 @@ class MateriaisOrcamentoRoebel(models.Model):
     # --- ISOLAMENTO ---
     isolacao_panqueca = models.ForeignKey(Isolacao, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
     isolacao_condutores = models.ForeignKey(Isolacao, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    isolacao_entre_colunas = models.ForeignKey(
+        Isolacao, on_delete=models.PROTECT, null=True, blank=True, related_name="+",
+        verbose_name="Isola\u00e7\u00e3o entre colunas (Roebel)",
+    )
     isolacao_principal = models.ForeignKey(Isolacao, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
     isolacao_antiaderente = models.ForeignKey(
         Isolacao,
@@ -312,7 +345,10 @@ class MateriaisOrcamentoRoebel(models.Model):
     sensor = models.ForeignKey(SensorTemperatura, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
 
     # --- PARÂMETROS DE APLICAÇÃO E CÁLCULO ---
-    sobreposicao_iso_principal = models.DecimalField("Sobreposição Isolação Principal (%)", max_digits=5, decimal_places=2, default=Decimal("50.00"))
+    sobreposicao_iso_panqueca = models.DecimalField(
+        "Sobreposi\u00e7\u00e3o Isola\u00e7\u00e3o da Panqueca (%)", max_digits=5, decimal_places=2, default=Decimal("50.00")
+    )
+    sobreposicao_iso_principal = models.DecimalField("Sobreposi\u00e7\u00e3o Isola\u00e7\u00e3o Principal (%)", max_digits=5, decimal_places=2, default=Decimal("50.00"))
     sobreposicao_semicondutiva = models.DecimalField("Sobreposição Fita Semicondutiva (%)", max_digits=5, decimal_places=2, default=Decimal("50.00"))
     comprimento_semicondutiva_cabeceira_mm = models.DecimalField("Comp. Semicondutiva por Cabeceira (mm)", max_digits=7, decimal_places=2, default=Decimal("200.00"))
     sobreposicao_fibra_vidro = models.DecimalField("Sobreposição Fibra de Vidro (%)", max_digits=5, decimal_places=2, default=Decimal("30.00"))
