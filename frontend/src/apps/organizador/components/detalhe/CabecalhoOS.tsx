@@ -62,6 +62,15 @@ export function CabecalhoOS({
               {os.cliente ? `${os.cliente} • ` : ''}
               {os.usina_pasta ? `Pasta Usina: ${os.usina_pasta} • ` : ''}
               Criado por: <strong className="text-white">{os.criado_por || '—'}</strong>
+              {os.titulo_documentos &&
+                os.nome_os &&
+                os.titulo_documentos.trim().toUpperCase() !== os.nome_os.trim().toUpperCase() && (
+                  <>
+                    {' • '}
+                    Título nos docs:{' '}
+                    <strong className="text-amber-200">{os.titulo_documentos}</strong>
+                  </>
+                )}
             </p>
             {((os.usinas && os.usinas.length > 0) ||
               (os.maquinas && os.maquinas.length > 0) ||

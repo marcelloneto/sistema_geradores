@@ -82,6 +82,13 @@ class OrdemServico(models.Model):
         return self.descricao or "Projeto"
 
     @property
+    def titulo_documentos(self) -> str:
+        desc = (self.descricao or "").strip()
+        if desc:
+            return desc
+        return self.nome_os
+
+    @property
     def numero_doc(self):
         digitos = re.sub(r'\D', '', str(self.numero_os or ''))
         if len(digitos) >= 4:
@@ -205,8 +212,7 @@ class OrdemServico(models.Model):
                 numero_doc_antigo = antigo.numero_doc
                 modelo_antigo = antigo.modelo_codigo
 
-        if self.ordem_cadastros and not self.descricao:
-            self.descricao = self.ordem_cadastros.nome or ""
+        self.descricao = (self.descricao or "").strip()
         self.full_clean()
         super().save(*args, **kwargs)
 

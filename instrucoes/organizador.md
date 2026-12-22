@@ -44,7 +44,7 @@ Consulte **organizador/urls.py** antes de alterar rotas; o frontend usa URLs for
 - **organizador/views/__init__.py**: fachada que reexporta views por domínio para as URLs.
 - **organizador/views/os.py**: fachada de compatibilidade que reexporta as views de OS e helpers compartilhados a partir dos módulos abaixo:
   - **views/os_lista.py**: `lista_os_view` e montagem do payload da listagem.
-  - **views/os_detalhe.py**: `detalhe_os_view` e montagem do contexto inicial da tela de detalhe.
+  - **views/os_detalhe.py**: `detalhe_os_view`, montagem do contexto inicial da tela de detalhe e leitura da preferência de visualização por cookie do usuário (`organizador_vis_u<id>`, padrão `hierarquia`).
   - A view de detalhe também expõe fotos_url e total_fotos para o vínculo com cadastros.OrdemServico; o botão de fotos só aparece para OS oficial vinculada.
   - **views/os_serializacao.py**: serialização da hierarquia (`_serializar_conjuntos_os`), montagem do catálogo de OS oficiais (`_montar_catalogo_os_cadastros`) e helpers comuns de requisição/formulário.
   - **views/os_payload.py**: leitura, normalização e validação dos payloads JSON da hierarquia, responsáveis e disciplinas.
@@ -91,7 +91,7 @@ Consulte **organizador/urls.py** antes de alterar rotas; o frontend usa URLs for
 
 - Entradas em **frontend/src/entries/**: `organizador_lista.tsx`, `organizador_detalhe.tsx`, `organizador_form_os.tsx` e `organizador_gerenciar.tsx`.
 - **OrganizadorListaApp.tsx** e **OrganizadorDetalheApp.tsx**: listagem de OS e tela principal de detalhe (árvore, filtros, seleção e ações em lote).
-- **components/detalhe/** e **hooks/**: árvore documental, cards, linhas de documento, filtros, indicadores, menus de arquivos, modais de lote/ZIP e hooks de expansão/filtros/seleção.
+- **components/detalhe/** e **hooks/**: barra de ações unificada (`BarraAcoesEstrutura.tsx`), árvore documental (`ArvoreDocumental.tsx`), visão em lista ordenável (`ListaDocumental.tsx`), menu `+ Novo` (`MenuNovoRegistro.tsx`), cards, linhas de documento, filtros, indicadores, menus de arquivos, modais de lote/ZIP e hooks de expansão, filtros, seleção, lista ordenada (`useListaDocumentos.ts`) e preferências por cookie (`usePreferenciasVisualizacao.ts`).
 - **form_os/**: formulário multi-etapas de criação de OS:
   - `OrganizadorFormOsApp.tsx` (coordenador), `useFormOs.ts` (estado/payloads), `hierarquiaUtils.ts` (utilitários puros), `types.ts`, e componentes de etapa `EtapaDadosOs.tsx`, `EtapaHierarquiaDocs.tsx`, `EtapaResponsaveisDocs.tsx` e `EtapaRevisaoOs.tsx`.
 - **modals/**:
@@ -113,6 +113,23 @@ Consulte **organizador/urls.py** antes de alterar rotas; o frontend usa URLs for
 - **Fotos** usa o mesmo cadastro oficial de OS; o cabeçalho do detalhe oferece atalho para a galeria de fotos e vídeos e exibe a quantidade total de mídias.
 - Mantenha as fachadas `views/os.py`, `services/processos_service.py`, `identificador_mecanico.py` e `excel_import.py` preservando todos os símbolos públicos utilizados pelos consumidores.
 
+## Criação e edição na árvore documental
+
+- O menu **+ Novo**, em `components/detalhe/MenuNovoRegistro.tsx`, cria entidades a partir da OS. As opções são habilitadas conforme os pais existentes na árvore completa. Os botões nos cards abrem o mesmo fluxo já no ramo do card.
+- `organizador/urls.py` registra `os/<os_id>/subconjunto/novo/`, `os/<os_id>/item/novo/` e `os/<os_id>/documento/novo/`. As rotas abertas pelos cards continuam disponíveis. O Modelo 2 expõe componentes e itens com o subconjunto interno `000`.
+- `views/hierarquia.py` monta as opções estruturadas e os códigos sugeridos por pai. As views de `estrutura.py` e `documentos.py` ancoram o formulário na OS da rota ou do registro. Os querysets de `forms.py` validam os vínculos nessa OS também no POST.
+- `modals/ArvoreEntityModal.tsx` mantém a seleção e o estado de edição manual do código. `modals/arvore/SeletoresHierarquia.tsx` filtra as opções a cada nível. Ao mudar o pai, seleciona o primeiro filho disponível e informa quando o ramo está vazio. Após salvar, o modal abre os nós do ramo de destino.
+- Nos modais do Modelo 1, **Novo Conjunto** permite montar Subconjunto → Item → Documento. **Novo Subconjunto** reaproveita `modals/arvore/ItensIniciais.tsx` para cadastrar vários itens com seus próprios documentos. O Modelo 2 usa o mesmo editor de itens dentro de **Novo Componente**. `views/estrutura.py` valida os códigos por pai e grava a cascata em uma transação.
+- Ao mover documentos ou seus pais, o salvamento passa pelos modelos e mantém a realocação de arquivos de `sync_fs.py`.
+- `organizador/models/estrutura.py` expõe `OrdemServico.titulo_documentos`: quando o campo `descricao` (*Título nos Documentos / Complemento*) está preenchido, ele substitui `nome_os` na formatação do título dos documentos (`DocumentoItem.nome_completo_formatado`, relatórios Excel e pré-visualizações) sem alterar o nome da pasta física da OS (`nome_pasta_os`). Quando vazio, volta automaticamente ao nome da OS oficial.
+- `test_hierarquia.py` cobre criação, edição, próximos códigos, rejeição de vínculos entre OS, realocação do PDF, isolamento do cookie de visualização por usuário e substituição do título dos documentos via campo `descricao`.
+
+## Visualização Hierarquia vs. Lista
+
+- `BarraAcoesEstrutura.tsx` oferece alternância entre **Hierarquia** (padrão) e **Lista** sem alterar os filtros de `FiltrosArvore.tsx` / `useFiltrosArvore.ts`, preservando `MenuNovoRegistro`, "Meus Itens", seleção em lote e modais de arquivos/status/processos nos dois modos.
+- No modo **Lista**, `useListaDocumentos.ts` projeta `arvoreFiltrada` em linhas ordenáveis por **Código**, **Título**, **Responsável** ou **Data** (crescente/decrescente, mantendo registros sem responsável ou sem data ao final) e `ListaDocumental.tsx` exibe o caminho hierárquico (Modelos 1 e 2) em tabela com rolagem horizontal (`min-w-[1040px]` em container `overflow-x-auto` com `min-w-0` na coluna da grade), paginação de 25 documentos por página e aviso caso existam estruturas sem documentos cadastrados.
+- `usePreferenciasVisualizacao.ts` e `views/os_detalhe.py` persistem `{ modo, ordenar_por, direcao }` em cookie individual por usuário autenticado (`organizador_vis_u<user_id>`, fallback `organizador_vis_anon`, `path=/`, `SameSite=Lax`), garantindo que usuários diferentes no mesmo navegador mantenham preferências independentes com padrão em `hierarquia`.
+
 ## Manutenção da documentação
 
-Ao alterar este app, atualize este arquivo para refletir arquivos novos/removidos, rotas, contratos e responsabilidades afetadas.
+Atualize este arquivo uma vez ao concluir o conjunto de alterações do app. Registre as rotas, contratos e responsabilidades que mudaram no conjunto.

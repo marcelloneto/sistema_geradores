@@ -25,16 +25,19 @@ urlpatterns = [
     path('conjunto/<int:pk>/excluir/', views.excluir_conjunto, name='excluir_conjunto'),
 
     # Subconjunto
+    path('os/<int:os_id>/subconjunto/novo/', views.cadastrar_subconjunto_os, name='cadastrar_subconjunto_os'),
     path('conjunto/<int:conjunto_id>/subconjunto/novo/', views.cadastrar_subconjunto, name='cadastrar_subconjunto'),
     path('subconjunto/<int:pk>/editar/', views.editar_subconjunto, name='editar_subconjunto'),
     path('subconjunto/<int:pk>/excluir/', views.excluir_subconjunto, name='excluir_subconjunto'),
 
     # Item
+    path('os/<int:os_id>/item/novo/', views.cadastrar_item_os, name='cadastrar_item_os'),
     path('subconjunto/<int:subconjunto_id>/item/novo/', views.cadastrar_item, name='cadastrar_item'),
     path('item/<int:pk>/editar/', views.editar_item, name='editar_item'),
     path('item/<int:pk>/excluir/', views.excluir_item, name='excluir_item'),
 
     # Documento (Informações básicas / Hierarquia)
+    path('os/<int:os_id>/documento/novo/', views.cadastrar_documento_os, name='cadastrar_documento_os'),
     path('item/<int:item_id>/documento/novo/', views.cadastrar_documento, name='cadastrar_documento'),
     path('documento/<int:pk>/editar/', views.editar_documento, name='editar_documento'),
     path('documento/<int:pk>/excluir/', views.excluir_documento, name='excluir_documento'),

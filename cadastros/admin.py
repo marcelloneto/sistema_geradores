@@ -3,8 +3,9 @@ from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.contrib.auth.models import User
 from import_export import fields, resources
 from import_export.admin import ImportExportModelAdmin
-from import_export.widgets import ForeignKeyWidget
+from import_export.widgets import CharWidget, ForeignKeyWidget
 
+from maquinas.forms_modules.maquina import PotenciaMaquinaForm
 from materiais.models import (
     Condutor,
     Fita,
@@ -29,6 +30,7 @@ from .models import (
     UnidadeMedida,
     Usinas,
 )
+from .services.dados_nominais import normalizar_numero_elementos
 
 
 class FornecedorResource(resources.ModelResource):
@@ -202,6 +204,7 @@ class OrdemServicoAdmin(admin.ModelAdmin):
 
 @admin.register(Maquina)
 class MaquinaAdmin(admin.ModelAdmin):
+    form = PotenciaMaquinaForm
     list_display = (
         "id",
         "numero_serie",
@@ -244,7 +247,8 @@ class MaquinaAdmin(admin.ModelAdmin):
         }),
         ("Dados elétricos principais", {
             "fields": (
-                "potencia_kva",
+                "potencia_valor",
+                "potencia_unidade",
                 "tensao_v",
                 "corrente_a",
                 "fator_potencia",
@@ -291,7 +295,17 @@ class UnidadeMedidaAdmin(ImportExportModelAdmin):
     )
 
 
+class NumeroElementosWidget(CharWidget):
+    def clean(self, value, row=None, **kwargs):
+        if isinstance(value, float) and value.is_integer():
+            value = int(value)
+        return normalizar_numero_elementos(value)
+
+
 class DadosEstatorResource(resources.ModelResource):
+    numero_elementos = fields.Field(
+        column_name="numero_elementos", attribute="numero_elementos", widget=NumeroElementosWidget(),
+    )
     maquina = fields.Field(
         column_name="maquina",
         attribute="maquina",
@@ -497,6 +511,7 @@ class DadosGeometricosMaquinaResource(resources.ModelResource):
         fields = (
             "maquina",
             "tipo_ranhura",
+            "tipo_canal",
             "ranhura_a",
             "ranhura_b",
             "ranhura_c",
@@ -525,16 +540,36 @@ class DadosGeometricosMaquinaResource(resources.ModelResource):
 class DadosGeometricosMaquinaAdmin(ImportExportModelAdmin):
     resource_class = DadosGeometricosMaquinaResource
 
+    def get_form(self, request, obj=None, **kwargs):
+        form = super().get_form(request, obj, **kwargs)
+        tipo = request.POST.get("tipo_calco") if request.method == "POST" else None
+        tipo = tipo or getattr(obj, "tipo_calco", "")
+        tipo = {"calco1": "trapezoidal", "calco2": "hexagonal", "calco3": "retangular", "calco4": "oblongo"}.get(tipo, tipo)
+        rotulos = {
+            "trapezoidal": {"calco_a": "Largura da base", "calco_b": "Largura do topo", "calco_c": "Altura"},
+            "hexagonal": {"calco_a": "Largura m\u00e1xima", "calco_b": "Largura das faces planas", "calco_c": "Altura"},
+            "retangular": {"calco_a": "Largura", "calco_b": "Altura", "calco_c": "N\u00e3o utilizado"},
+            "oblongo": {"calco_a": "Largura total", "calco_b": "Altura", "calco_c": "Raio dos extremos"},
+        }
+        for campo, label in rotulos.get(tipo, {}).items():
+            if campo in form.base_fields:
+                form.base_fields[campo].label = label
+        if "calco_d" in form.base_fields:
+            form.base_fields["calco_d"].label = "L (comprimento da cunha)"
+        return form
+
     list_display = (
         "id",
         "maquina",
         "tipo_ranhura",
+        "tipo_canal",
         "tipo_calco",
     )
 
     search_fields = (
         "maquina__numero_serie",
         "tipo_ranhura",
+        "tipo_canal",
         "tipo_calco",
     )
 
@@ -545,6 +580,7 @@ class DadosGeometricosMaquinaAdmin(ImportExportModelAdmin):
         ("Ranhura", {
             "fields": (
                 "tipo_ranhura",
+                "tipo_canal",
                 ("ranhura_a", "ranhura_b", "ranhura_c"),
                 ("ranhura_d", "ranhura_e", "ranhura_f"),
                 "folga_ranhura",

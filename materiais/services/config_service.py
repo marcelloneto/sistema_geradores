@@ -344,9 +344,13 @@ def _obter_opcoes_tecnicas_cache() -> dict[str, list[tuple[str, str]]]:
             from materiais.models.configuracoes import OpcaoTecnicaMaterial
 
             por_grupo: dict[str, list[tuple[str, str]]] = {}
-            for obj in OpcaoTecnicaMaterial.objects.filter(ativo=True).order_by("grupo", "ordem", "nome"):
-                por_grupo.setdefault(obj.grupo, []).append((obj.codigo, obj.nome))
+            cadastradas_por_grupo: dict[str, set[str]] = {}
+            for obj in OpcaoTecnicaMaterial.objects.all().order_by("grupo", "ordem", "nome"):
+                cadastradas_por_grupo.setdefault(obj.grupo, set()).add(obj.codigo)
+                if obj.ativo:
+                    por_grupo.setdefault(obj.grupo, []).append((obj.codigo, obj.nome))
             _CACHE["opcoes_tecnicas"] = por_grupo
+            _CACHE["opcoes_tecnicas_cadastradas"] = cadastradas_por_grupo
         except Exception:
             return {}
     return _CACHE["opcoes_tecnicas"]
@@ -357,10 +361,20 @@ def listar_opcoes_tecnicas(
     fallback: list[tuple[str, str]] | None = None,
     incluir_vazio: bool = False,
 ) -> list[tuple[str, str]]:
-    """Retorna choices `(codigo, nome)` do grupo na tabela OpcaoTecnicaMaterial."""
-    itens = list(_obter_opcoes_tecnicas_cache().get(grupo, []))
+    """
+    Retorna choices `(codigo, nome)` do grupo na tabela OpcaoTecnicaMaterial.
+    Inclui automaticamente opções canônicas do `fallback` que ainda não existem
+    cadastradas na tabela (respeitando opções explicitamente desativadas no banco).
+    """
+    cache_ativas = _obter_opcoes_tecnicas_cache()
+    itens = list(cache_ativas.get(grupo, []))
+    cadastradas = _CACHE.get("opcoes_tecnicas_cadastradas", {}).get(grupo, set())
     if not itens and fallback:
         itens = list(fallback)
+    elif fallback:
+        for codigo, nome in fallback:
+            if codigo and codigo not in cadastradas:
+                itens.append((codigo, nome))
     if incluir_vazio:
         return [("", "---------")] + itens
     return itens

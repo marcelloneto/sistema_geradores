@@ -18,6 +18,7 @@ from fotos.services.galeria_service import (
     serializar_galeria_os,
     serializar_os,
 )
+from fotos.services.permissoes_service import usuario_pode
 from fotos.services.storage_service import (
     apagar_pasta_servico_com_backup,
     criar_servico,
@@ -72,13 +73,15 @@ def api_os(request):
 @require_GET
 def api_galeria_os(request, os_id: int):
     ordem = get_object_or_404(OrdemServico.objects.select_related("cliente"), pk=os_id)
-    return JsonResponse(serializar_galeria_os(ordem))
+    return JsonResponse(serializar_galeria_os(ordem, usuario=request.user))
 
 
 @login_required
 @require_http_methods(["POST", "PATCH", "DELETE"])
 def api_servico(request, os_id: int | None = None, servico_id: int | None = None):
     if request.method == "POST":
+        if not usuario_pode(request.user, "criar_servico"):
+            return _erro("Você não tem permissão para criar serviços.", 403)
         if os_id is None:
             return _erro("Informe uma OS válida.", 404)
         ordem = get_object_or_404(OrdemServico, pk=os_id)
@@ -95,6 +98,8 @@ def api_servico(request, os_id: int | None = None, servico_id: int | None = None
         return _erro("Informe um serviço válido.", 404)
     servico = get_object_or_404(ServicoFotosOS.objects.select_related("ordem_servico"), pk=servico_id)
     if request.method == "PATCH":
+        if not usuario_pode(request.user, "editar_servico"):
+            return _erro("Você não tem permissão para editar serviços.", 403)
         try:
             dados = ler_json(request)
             nome_novo = str(dados.get("nome", servico.nome)).strip()
@@ -110,6 +115,8 @@ def api_servico(request, os_id: int | None = None, servico_id: int | None = None
             return _erro("Já existe um serviço com esse nome nesta OS.", 409)
         return JsonResponse({"servico": _serializar_servico(servico)})
 
+    if not usuario_pode(request.user, "excluir_servico"):
+        return _erro("Você não tem permissão para excluir serviços.", 403)
     try:
         with transaction.atomic():
             apagar_pasta_servico_com_backup(servico)

@@ -7,6 +7,10 @@ from django.views import View
 
 from cadastros.models import Maquina
 from calculos.calculos.compilador import CompiladorCalculos
+from calculos.calculos.isolacao_transposicao import (
+    formatar_rolos_transposicao,
+    rotulo_rolo_exibicao,
+)
 
 
 class ListagemMateriaisMaquinaApiView(View):
@@ -62,6 +66,7 @@ class ListagemMateriaisMaquinaApiView(View):
             unidade: str,
             complemento: str = "",
             componentes: list | None = None,
+            casas: int = 2,
         ):
             calc_val = self._to_float(qtd_calc)
             rec_val = self._to_float(qtd_rec)
@@ -88,8 +93,8 @@ class ListagemMateriaisMaquinaApiView(View):
                 "aplicacao": aplicacao,
                 "codigo": getattr(material, "codigo_material", "") or "",
                 "material_nome": getattr(material, "nome", str(material)),
-                "qtd_calculada": round(calc_val, 2),
-                "qtd_recomendada": round(rec_val, 2),
+                "qtd_calculada": round(calc_val, casas),
+                "qtd_recomendada": round(rec_val, casas),
                 "unidade": unidade,
                 "complemento": complemento,
                 "componentes": comps_filtrados,
@@ -158,6 +163,44 @@ class ListagemMateriaisMaquinaApiView(View):
                     f"{rolos} rolo(s)" if rolos > 0 else "",
                 )
 
+            if not is_multiespira:
+                cons_iso = cons.get("iso_transposicao") or {}
+                if cons_iso.get("calculavel"):
+                    for mat_item in cons_iso.get("materiais") or []:
+                        rolos_m = mat_item.get("rolos_equivalentes_margem")
+                        if mat_item.get("rolos_disponiveis") and rolos_m is not None:
+                            comp_txt = f"{formatar_rolos_transposicao(rolos_m)} {rotulo_rolo_exibicao(rolos_m)} eq."
+                        else:
+                            comp_txt = mat_item.get("aviso") or "Comprimento do rolo não cadastrado"
+                        adicionar_item(
+                            "Isolamento & Fitas",
+                            "Isolação da transposição",
+                            mat_item.get("material"),
+                            mat_item.get("metros_total"),
+                            mat_item.get("metros_total_margem"),
+                            "m",
+                            comp_txt,
+                            casas=3,
+                        )
+
+                cons_col = cons.get("iso_entre_colunas") or {}
+                if cons_col.get("calculavel"):
+                    for mat_item in cons_col.get("materiais") or []:
+                        if not mat_item.get("calculavel"):
+                            continue
+                        comps_m = int(mat_item.get("comprimentos_de_corte_margem") or 0)
+                        comp_col_txt = f"{comps_m} compr. de corte" if comps_m > 0 else ""
+                        adicionar_item(
+                            "Isolamento & Fitas",
+                            "Isolação entre colunas",
+                            mat_item.get("material"),
+                            mat_item.get("metros_total"),
+                            mat_item.get("metros_total_margem"),
+                            "m",
+                            comp_col_txt,
+                            casas=3,
+                        )
+
             res_iso_princ = getattr(base, "resultado_iso_principal", None) or {}
             if res_iso_princ.get("calculavel"):
                 rolos = int(cons.get("iso_principal_rolos_total") or 0)
@@ -212,7 +255,12 @@ class ListagemMateriaisMaquinaApiView(View):
 
             res_armalon = getattr(base, "resultado_armalon", None) or {}
             if res_armalon.get("calculavel"):
-                rolos = int(_soma_campo_lados("resultado_armalon", "rolos_total_margem"))
+                rolos = int(cons.get("armalon_rolos_margem") or 0)
+                rendimento = int(cons.get("armalon_pecas_por_rolo") or 0)
+                unidade_rendimento = "bobinas/rolo" if is_multiespira else "barras/rolo"
+                complemento_armalon = f"{rolos} rolo(s)" if rolos > 0 else ""
+                if rendimento > 0:
+                    complemento_armalon = f"{complemento_armalon}; Rendimento: {rendimento} {unidade_rendimento}".strip("; ")
                 adicionar_item(
                     "Isolamento & Fitas",
                     "Isolação Antiaderente (Armalon)",
@@ -220,7 +268,7 @@ class ListagemMateriaisMaquinaApiView(View):
                     cons.get("armalon_metros_total"),
                     cons.get("armalon_metros_margem"),
                     "m",
-                    f"{rolos} rolo(s)" if rolos > 0 else "",
+                    complemento_armalon,
                 )
 
             res_termo = getattr(base, "resultado_termoretratil", None) or {}
@@ -248,18 +296,18 @@ class ListagemMateriaisMaquinaApiView(View):
                     "kg",
                 )
 
-            res_3004 = getattr(base, "resultado_iso_3004", None) or {}
-            if res_3004.get("calculavel"):
-                embs = int(cons.get("iso_3004_embalagens_margem") or 0)
+            resina_consolidacao = getattr(base, "resultado_resina_consolidacao", None) or {}
+            if resina_consolidacao.get("calculavel"):
+                embs = int(cons.get("resina_consolidacao_embalagens_margem") or 0)
                 adicionar_item(
                     "Resinas, Tintas & Solda",
-                    "Consolidação de Condutores (Iso 3004)",
-                    res_3004.get("material"),
-                    cons.get("iso_3004_kg_total"),
-                    cons.get("iso_3004_kg_margem"),
+                    "Resina para consolida\u00e7\u00e3o",
+                    resina_consolidacao.get("material"),
+                    cons.get("resina_consolidacao_kg_total"),
+                    cons.get("resina_consolidacao_kg_margem"),
                     "kg",
                     f"{embs} emb." if embs > 0 else "",
-                    cons.get("iso_3004_componentes"),
+                    cons.get("resina_consolidacao_componentes"),
                 )
 
             res_cy = getattr(base, "resultado_resina_cy", None) or {}

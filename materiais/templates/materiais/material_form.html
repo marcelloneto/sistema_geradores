@@ -91,7 +91,7 @@
             <div class="section-title mb-3">Especificações Técnicas — {{ tipo_label }}</div>
             <div class="row g-3">
                 {% for field in form.campos_tecnicos %}
-                    <div class="{% if field.name == 'finalidades' %}col-12{% else %}col-md-4{% endif %}">
+                    <div class="{% if field.name == 'finalidades' %}col-12{% else %}col-md-4{% endif %}" data-field-name="{{ field.name }}">
                         <label for="{{ field.id_for_label }}" class="form-label fw-medium">
                             {{ field.label }}
                             {% if field.field.required %}<span class="text-danger">*</span>{% endif %}
@@ -290,6 +290,24 @@
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
 <script src="{% static 'materiais/js/multi_finalidades.js' %}"></script>
+<script>
+(function () {
+    const categoriaSelect = document.getElementById('id_categoria');
+    const metrosPorKgWrap = document.querySelector('[data-field-name="metros_por_kg"]');
+    if (categoriaSelect && metrosPorKgWrap) {
+        function syncMetrosPorKg() {
+            const isPapelFilme = categoriaSelect.value === 'papel_filme';
+            metrosPorKgWrap.classList.toggle('d-none', !isPapelFilme);
+            if (!isPapelFilme) {
+                const input = metrosPorKgWrap.querySelector('input, select, textarea');
+                if (input && input.value) input.value = '';
+            }
+        }
+        categoriaSelect.addEventListener('change', syncMetrosPorKg);
+        syncMetrosPorKg();
+    }
+})();
+</script>
 <script>
 (function () {
     const lista = document.getElementById('lista-precos-fornecedores');

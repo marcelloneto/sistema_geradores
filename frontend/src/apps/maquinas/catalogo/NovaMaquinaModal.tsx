@@ -10,7 +10,9 @@ export interface NovaMaquinaFormState {
   unidade_fabril: string
   tag_equipamento: string
   tipo_acionamento: string
-  potencia_kva: string
+  potencia_valor: string
+  potencia_unidade: 'kVA' | 'kW'
+  fator_potencia: string
   numero_polos: string
   rotacao_rpm: string
 }
@@ -23,7 +25,9 @@ export const FORM_VAZIO: NovaMaquinaFormState = {
   unidade_fabril: '',
   tag_equipamento: '',
   tipo_acionamento: '',
-  potencia_kva: '',
+  potencia_valor: '',
+  potencia_unidade: 'kVA',
+  fator_potencia: '',
   numero_polos: '',
   rotacao_rpm: '',
 }
@@ -67,13 +71,9 @@ export function NovaMaquinaModal({
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs"
-      onClick={() => {
-        if (!salvando) onFechar()
-      }}
     >
       <div
         className="w-full max-w-xl overflow-hidden rounded-2xl bg-white shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between bg-emerald-700 px-5 py-4 text-white">
           <h2 className="flex items-center gap-2 text-base font-bold">
@@ -83,6 +83,7 @@ export function NovaMaquinaModal({
           <button
             type="button"
             disabled={salvando}
+            aria-label="Fechar cadastro"
             onClick={onFechar}
             className="rounded-lg p-1 text-white/80 hover:bg-white/15 hover:text-white"
           >
@@ -90,7 +91,7 @@ export function NovaMaquinaModal({
           </button>
         </div>
 
-        <form onSubmit={onSubmit} className="space-y-4 p-5">
+        <form onSubmit={onSubmit} className="max-h-[75vh] space-y-4 overflow-y-auto p-5">
           {erros.__all__ && (
             <div className="rounded-xl bg-rose-50 p-3 text-xs text-rose-700">
               {erros.__all__.join(' ')}
@@ -255,19 +256,57 @@ export function NovaMaquinaModal({
             </select>
           </div>
 
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Potência (kVA)
+              <label htmlFor="nova-maquina-potencia" className="mb-1 block text-xs font-semibold text-slate-700">
+                Potência
               </label>
               <input
-                type="number"
-                step="any"
-                value={form.potencia_kva}
-                onChange={(e) => setForm({ ...form, potencia_kva: e.target.value })}
+                id="nova-maquina-potencia"
+                inputMode="decimal"
+                value={form.potencia_valor}
+                onChange={(e) => setForm({ ...form, potencia_valor: e.target.value })}
                 className={inputBase}
               />
+              {erros.potencia_valor && (
+                <p className="mt-1 text-xs text-rose-600">{erros.potencia_valor.join(' ')}</p>
+              )}
             </div>
+            <div>
+              <label htmlFor="nova-maquina-unidade" className="mb-1 block text-xs font-semibold text-slate-700">
+                Unidade
+              </label>
+              <select
+                id="nova-maquina-unidade"
+                value={form.potencia_unidade}
+                onChange={(e) => setForm({ ...form, potencia_unidade: e.target.value === 'kW' ? 'kW' : 'kVA' })}
+                className={inputBase}
+              >
+                <option value="kVA">kVA</option>
+                <option value="kW">kW</option>
+              </select>
+              {erros.potencia_unidade && (
+                <p className="mt-1 text-xs text-rose-600">{erros.potencia_unidade.join(' ')}</p>
+              )}
+            </div>
+            {form.potencia_unidade === 'kW' && (
+              <div>
+                <label htmlFor="nova-maquina-fator" className="mb-1 block text-xs font-semibold text-slate-700">
+                  Fator de potência
+                </label>
+                <input
+                  id="nova-maquina-fator"
+                  inputMode="decimal"
+                  placeholder="Opcional"
+                  value={form.fator_potencia}
+                  onChange={(e) => setForm({ ...form, fator_potencia: e.target.value })}
+                  className={inputBase}
+                />
+                {erros.fator_potencia && (
+                  <p className="mt-1 text-xs text-rose-600">{erros.fator_potencia.join(' ')}</p>
+                )}
+              </div>
+            )}
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">Polos</label>
               <input

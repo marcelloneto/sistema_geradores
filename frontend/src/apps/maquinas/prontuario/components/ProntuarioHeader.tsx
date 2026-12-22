@@ -26,6 +26,8 @@ function getTabIcon(tabId: string) {
       return <Wrench className="h-4 w-4 shrink-0" />
     case 'ensaios':
       return <Activity className="h-4 w-4 shrink-0" />
+    case 'fabricacao':
+      return <Wrench className="h-4 w-4 shrink-0" />
     case 'bobinagem':
       return <Layers className="h-4 w-4 shrink-0" />
     default:

@@ -71,9 +71,23 @@ function atualizarBlocoMistura(container: HTMLElement) {
   blocoMistura.classList.toggle('d-none', !precisaMistura)
 }
 
+function atualizarCamposIsolacao(container: HTMLElement) {
+  const selectCategoria = container.querySelector<HTMLSelectElement>('#id_categoria')
+  const wrapperMetrosPorKg = container.querySelector<HTMLElement>('[data-field-name="metros_por_kg"]')
+  if (!selectCategoria || !wrapperMetrosPorKg) return
+
+  const ehPapelFilme = selectCategoria.value === 'papel_filme'
+  wrapperMetrosPorKg.classList.toggle('d-none', !ehPapelFilme)
+  if (!ehPapelFilme) {
+    const input = wrapperMetrosPorKg.querySelector<HTMLInputElement>('input')
+    if (input) input.value = ''
+  }
+}
+
 function sincronizarWidgetsPainel(container: HTMLElement | null) {
   if (!container) return
   atualizarCamposCondutor(container)
+  atualizarCamposIsolacao(container)
   atualizarBlocoMistura(container)
   inicializarWidgetsMecanicos(container)
   inicializarFormsetPrecosFornecedores(container)
@@ -154,6 +168,9 @@ export function usePainelMaterial({
       }
       if (target.id === 'id_forma') {
         atualizarCamposCondutor(container!)
+      }
+      if (target.id === 'id_categoria') {
+        atualizarCamposIsolacao(container!)
       }
       if (target.id === 'id_sistema_componentes') {
         atualizarBlocoMistura(container!)

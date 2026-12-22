@@ -7,9 +7,6 @@ type ItemSpec = Extract<ArvoreModalSpec, { kind: 'item' }>
 interface Props {
   spec: ItemSpec
   opcoes: ArvoreModalOpcoes
-  subconjuntoOpcoes: Array<{ id: number; label: string }>
-  subconjuntoId: string
-  setSubconjuntoId: (v: string) => void
   codigo: string
   setCodigo: (v: string) => void
   titulo: string
@@ -24,9 +21,6 @@ interface Props {
 export const FormItem: React.FC<Props> = ({
   spec,
   opcoes,
-  subconjuntoOpcoes,
-  subconjuntoId,
-  setSubconjuntoId,
   codigo,
   setCodigo,
   titulo,
@@ -39,25 +33,6 @@ export const FormItem: React.FC<Props> = ({
 }) => {
   return (
     <>
-      {subconjuntoOpcoes.length > 0 && (
-        <div>
-          <label className="mb-1 block text-xs font-bold uppercase text-slate-600">
-            {spec.ehModelo2 ? 'Componente *' : 'Subconjunto *'}
-          </label>
-          <select
-            required
-            value={subconjuntoId}
-            onChange={(e) => setSubconjuntoId(e.target.value)}
-            className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm"
-          >
-            {subconjuntoOpcoes.map((s) => (
-              <option key={s.id} value={String(s.id)}>
-                {s.label}
-              </option>
-            ))}
-          </select>
-        </div>
-      )}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
         <div className="sm:col-span-4">
           <label className="mb-1 block text-xs font-bold uppercase text-slate-600">

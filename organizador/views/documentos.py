@@ -22,7 +22,11 @@ from django.urls import reverse
 
 from .estrutura import _listar_arquivos_fisicos_documento
 
-from .os import _eh_requisicao_json, _extrair_erros_form, _nome_usuario_logado, _serializar_conjuntos_os
+from .hierarquia import caminho_item, dados_com_pai_padrao, opcoes_documento, sem_pai_disponivel
+from .os import _eh_requisicao_json, _extrair_erros_form, _formatar_validation_error, _nome_usuario_logado, _serializar_conjuntos_os
+
+
+STATUS_SEM_ARQUIVO_OBRIGATORIO = {"Não iniciado", "Em elaboração"}
 
 
 def _sincronizar_pasta_documento(doc: DocumentoItem) -> bool:
@@ -159,8 +163,11 @@ def gerenciar_documento_arquivos(request, pk):
                             "O status do documento foi alterado. É obrigatório selecionar um responsável."
                         )
 
-                if (status_alterado or revisao_alterada) and not (
-                    request.FILES.get('upload_editavel') or request.FILES.get('upload_pdf')
+                exige_arquivo = documento.status not in STATUS_SEM_ARQUIVO_OBRIGATORIO
+                if (
+                    exige_arquivo
+                    and (status_alterado or revisao_alterada)
+                    and not (request.FILES.get('upload_editavel') or request.FILES.get('upload_pdf'))
                 ):
                     padrao_novo = documento.nome_arquivo_padrao.upper()
                     codigo_base = documento.codigo_completo.upper()
@@ -173,7 +180,7 @@ def gerenciar_documento_arquivos(request, pk):
 
                     if not arquivo_fisico_encontrado:
                         raise ValidationError(
-                            f"Você alterou o Status ou a Revisão ('{documento.revisao}'). "
+                            f"Você alterou o Status ('{documento.status}') ou a Revisão ('{documento.revisao}'). "
                             f"Não é permitido prosseguir sem anexar o arquivo correspondente ao padrão '{documento.nome_arquivo_padrao}.ext' "
                             f"ou sem garantir que ele já esteja na pasta física."
                         )
@@ -346,99 +353,78 @@ def extrair_lista_material_pdf_view(request, pk):
 
 
 def cadastrar_documento(request, item_id):
-    item = get_object_or_404(Item, id=item_id)
-    initial = {'item': item}
-    usuario_logado = _nome_usuario_logado(request)
-    if usuario_logado:
-        initial['criado_por'] = usuario_logado
-    form = DocumentoItemForm(request.POST or None, initial=initial)
-    form.fields['item'].queryset = Item.objects.filter(id=item.id)
-    eh_json = _eh_requisicao_json(request)
+    item = get_object_or_404(Item.objects.select_related("subconjunto__conjunto__os"), pk=item_id)
+    return _formulario_documento(request, item.subconjunto.conjunto.os, item=item)
 
-    if request.method == 'POST':
-        if form.is_valid():
-            doc = form.save(commit=False)
-            doc.item = item
-            doc.save()
-            if eh_json:
-                return JsonResponse({
-                    'success': True,
-                    'doc_id': doc.id,
-                    'conjuntos': _serializar_conjuntos_os(item.subconjunto.conjunto.os),
-                })
-            return redirect('organizador:detalhe_os', os_id=item.subconjunto.conjunto.os.id)
-        if eh_json:
-            return JsonResponse({'success': False, 'errors': _extrair_erros_form(form)}, status=400)
 
-    if eh_json:
-        return JsonResponse({
-            'success': True,
-            'eh_modelo_2': item.subconjunto.conjunto.eh_modelo_2,
-            'item_id': item.id,
-            'initial': {
-                'tipo_documento': '',
-                'disciplina': 'MEC',
-                'responsavel': '',
-                'data_emissao_inicial': '',
-                'data_emissao_final': '',
-                'esconder_titulo_2': False,
-                'esconder_titulo_3': False,
-                'titulo_2_custom': '',
-                'titulo_3_custom': '',
-                'criado_por': usuario_logado,
-            },
-        })
-
-    return render(request, 'organizador/documento_form.html', {
-        'form': form,
-        'titulo': f'Novo Documento para o Item {item.acronimo_tt}',
-        'voltar_url': reverse('organizador:detalhe_os', args=[item.subconjunto.conjunto.os.id]),
-    })
+def cadastrar_documento_os(request, os_id):
+    return _formulario_documento(request, get_object_or_404(OrdemServico, pk=os_id))
 
 
 def editar_documento(request, pk):
-    doc = get_object_or_404(DocumentoItem, pk=pk)
-    form = DocumentoItemForm(request.POST or None, instance=doc)
-    form.fields['item'].queryset = Item.objects.filter(id=doc.item.id)
-    eh_json = _eh_requisicao_json(request)
+    doc = get_object_or_404(DocumentoItem.objects.select_related("item__subconjunto__conjunto__os"), pk=pk)
+    return _formulario_documento(request, doc.item.subconjunto.conjunto.os, item=doc.item, doc=doc)
 
-    if request.method == 'POST':
+
+def _formulario_documento(request, os_obj, item=None, doc=None):
+    eh_json = _eh_requisicao_json(request)
+    usuario = _nome_usuario_logado(request)
+    form = DocumentoItemForm(
+        dados_com_pai_padrao(request, "item", item),
+        os_pai=os_obj,
+        instance=doc,
+        initial={"item": item, "criado_por": usuario} if doc is None else None,
+    )
+    itens = form.fields["item"].queryset
+    if item is None:
+        item = itens.first()
+        if item is None:
+            return sem_pai_disponivel(request, "Cadastre um item para adicionar um documento.")
+        form.initial["item"] = item.pk
+
+    if request.method == "POST":
         if form.is_valid():
-            form.save()
-            if eh_json:
-                return JsonResponse({
-                    'success': True,
-                    'doc_id': doc.id,
-                    'conjuntos': _serializar_conjuntos_os(doc.item.subconjunto.conjunto.os),
-                })
-            return redirect('organizador:detalhe_os', os_id=doc.item.subconjunto.conjunto.os.id)
+            try:
+                salvo = form.save()
+            except ValidationError as exc:
+                for msg in _formatar_validation_error(exc):
+                    form.add_error(None, msg)
+            else:
+                if eh_json:
+                    return JsonResponse({
+                        "success": True,
+                        "doc_id": salvo.pk,
+                        "conjuntos": _serializar_conjuntos_os(os_obj),
+                    })
+                return redirect("organizador:detalhe_os", os_id=os_obj.pk)
         if eh_json:
-            return JsonResponse({'success': False, 'errors': _extrair_erros_form(form)}, status=400)
+            return JsonResponse({"success": False, "errors": _extrair_erros_form(form)}, status=400)
 
     if eh_json:
         return JsonResponse({
-            'success': True,
-            'eh_modelo_2': doc.item.subconjunto.conjunto.eh_modelo_2,
-            'item_id': doc.item_id,
-            'codigo_completo': doc.codigo_completo,
-            'initial': {
-                'tipo_documento': doc.tipo_documento,
-                'disciplina': doc.disciplina,
-                'responsavel': doc.responsavel or '',
-                'data_emissao_inicial': doc.data_emissao_inicial.isoformat() if doc.data_emissao_inicial else '',
-                'data_emissao_final': doc.data_emissao_final.isoformat() if doc.data_emissao_final else '',
-                'esconder_titulo_2': bool(doc.esconder_titulo_2),
-                'esconder_titulo_3': bool(doc.esconder_titulo_3),
-                'titulo_2_custom': doc.titulo_2_custom or '',
-                'titulo_3_custom': doc.titulo_3_custom or '',
-                'criado_por': doc.criado_por or '',
+            "success": True,
+            **opcoes_documento(os_obj, itens),
+            "item_id": item.pk,
+            **({"codigo_completo": doc.codigo_completo} if doc else {}),
+            "initial": {
+                **caminho_item(item),
+                "tipo_documento": doc.tipo_documento if doc else "",
+                "disciplina": doc.disciplina if doc else "MEC",
+                "responsavel": (doc.responsavel or "") if doc else "",
+                "data_emissao_inicial": doc.data_emissao_inicial.isoformat() if doc and doc.data_emissao_inicial else "",
+                "data_emissao_final": doc.data_emissao_final.isoformat() if doc and doc.data_emissao_final else "",
+                "esconder_titulo_2": bool(doc and doc.esconder_titulo_2),
+                "esconder_titulo_3": bool(doc and doc.esconder_titulo_3),
+                "titulo_2_custom": (doc.titulo_2_custom or "") if doc else "",
+                "titulo_3_custom": (doc.titulo_3_custom or "") if doc else "",
+                "criado_por": doc.criado_por if doc else usuario,
             },
         })
 
-    return render(request, 'organizador/documento_form.html', {
-        'form': form,
-        'titulo': f'Editar Informações do Documento: {doc.codigo_completo}',
-        'voltar_url': reverse('organizador:detalhe_os', args=[doc.item.subconjunto.conjunto.os.id]),
+    return render(request, "organizador/documento_form.html", {
+        "form": form,
+        "titulo": f"Editar Informações do Documento: {doc.codigo_completo}" if doc else "Novo Documento",
+        "voltar_url": reverse("organizador:detalhe_os", args=[os_obj.pk]),
     })
 
 

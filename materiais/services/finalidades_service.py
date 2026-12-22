@@ -38,6 +38,8 @@ FINALIDADES_FITA_CONHECIDAS: frozenset[str] = frozenset({
 })
 
 # Mapeamento canônico por campo técnico (Isolacao e Fita)
+FINALIDADES_ISOLACAO_PANQUECA_E_COLUNAS = frozenset({"panqueca", "entre_colunas"})
+
 MAPA_FINALIDADES_CAMPO_TECNICO: dict[str, dict] = {
     "isolacao_principal": {
         "modelo": "Isolacao",
@@ -47,12 +49,12 @@ MAPA_FINALIDADES_CAMPO_TECNICO: dict[str, dict] = {
     "isolacao_panqueca": {
         "modelo": "Isolacao",
         "rotulo": "Isolação da Panqueca (etapa preliminar)",
-        "finalidades": frozenset({"panqueca"}),
+        "finalidades": FINALIDADES_ISOLACAO_PANQUECA_E_COLUNAS,
     },
     "isolacao_entre_colunas": {
         "modelo": "Isolacao",
         "rotulo": "Isolação entre colunas",
-        "finalidades": frozenset({"entre_colunas"}),
+        "finalidades": FINALIDADES_ISOLACAO_PANQUECA_E_COLUNAS,
     },
     "isolacao_condutores": {
         "modelo": "Isolacao",
@@ -61,7 +63,12 @@ MAPA_FINALIDADES_CAMPO_TECNICO: dict[str, dict] = {
     },
     "isolacao_antiaderente": {
         "modelo": "Isolacao",
-        "rotulo": "Isolação Antiaderente (Armalon / Teflon)",
+        "rotulo": "Armalon adesivado",
+        "finalidades": frozenset({"desmolde"}),
+    },
+    "protecao_forma_sem_adesivo": {
+        "modelo": "Isolacao",
+        "rotulo": "Armalon sem adesivo (protecao de forma)",
         "finalidades": frozenset({"desmolde"}),
     },
     "fita_condutiva": {
@@ -87,7 +94,7 @@ MAPA_FINALIDADES_CAMPO_TECNICO: dict[str, dict] = {
     "cadarco_fibra_vidro": {
         "modelo": "Fita",
         "rotulo": "Cadarço / Fita Fibra de Vidro",
-        "finalidades": frozenset({"cadarco"}),
+        "finalidades": frozenset({"cadarco", "acabamento"}),
     },
 }
 
@@ -97,6 +104,7 @@ FINALIDADES_POR_LISTA_ISOLACAO: dict[str, frozenset[str]] = {
     "mat_isolacao_condutores": MAPA_FINALIDADES_CAMPO_TECNICO["isolacao_condutores"]["finalidades"],
     "mat_isolacao_entre_colunas": MAPA_FINALIDADES_CAMPO_TECNICO["isolacao_entre_colunas"]["finalidades"],
     "mat_iso_antiaderente": MAPA_FINALIDADES_CAMPO_TECNICO["isolacao_antiaderente"]["finalidades"],
+    "mat_protecao_forma_sem_adesivo": MAPA_FINALIDADES_CAMPO_TECNICO["protecao_forma_sem_adesivo"]["finalidades"],
 }
 
 FINALIDADES_POR_LISTA_FITA: dict[str, frozenset[str]] = {
@@ -184,15 +192,50 @@ def material_compativel_com_finalidades(
     return bool(obter_finalidades_efetivas(material) & aceitas)
 
 
-def material_compativel_com_campo(material, nome_campo: str) -> bool:
+def obter_spec_campo_tecnico(nome_campo: str, posicao: str | None = None) -> dict | None:
+    """
+    Retorna a especificação de finalidade para um campo técnico.
+
+    Quando `posicao` é informada (contexto por tipo de bobina no prontuário):
+    - `isolacao_condutores` em Multiespiras (`posicao == "unica"`): aceita apenas `entre_espiras`.
+    - `isolacao_condutores` em Roebel (`posicao != "unica"`): aceita apenas `condutores` (transposição).
+    Sem `posicao`, preserva o mapeamento genérico de `MAPA_FINALIDADES_CAMPO_TECNICO`.
+    """
     spec = MAPA_FINALIDADES_CAMPO_TECNICO.get(nome_campo)
     if not spec:
+        return None
+    if nome_campo == "isolacao_condutores" and posicao:
+        if posicao == "unica":
+            return {
+                "modelo": spec["modelo"],
+                "rotulo": "Isolação entre espiras",
+                "finalidades": frozenset({"entre_espiras"}),
+            }
+        return {
+            "modelo": spec["modelo"],
+            "rotulo": "Isolação da transposição",
+            "finalidades": frozenset({"condutores"}),
+        }
+    return spec
+
+
+def material_compativel_com_campo(material, nome_campo: str, posicao: str | None = None) -> bool:
+    spec = obter_spec_campo_tecnico(nome_campo, posicao=posicao)
+    if not spec:
         return True
-    return material_compativel_com_finalidades(
+    compativel = material_compativel_com_finalidades(
         material,
         spec["finalidades"],
         modelo_esperado=spec["modelo"],
     )
+    if not compativel:
+        return False
+    if nome_campo == "protecao_forma_sem_adesivo":
+        # Cadastros antigos sem classificacao de adesivo seguem selecionaveis;
+        # quando a flag existe, o campo sem adesivo exige False.
+        adesivado = getattr(material, "adesivado", None)
+        return adesivado is not True
+    return True
 
 
 def filtrar_materiais_por_finalidade(
@@ -216,24 +259,34 @@ def filtrar_materiais_por_finalidade(
     return filtrados
 
 
-def filtrar_materiais_por_campo(materiais: Iterable, nome_campo: str) -> list:
-    spec = MAPA_FINALIDADES_CAMPO_TECNICO.get(nome_campo)
+def filtrar_materiais_por_campo(
+    materiais: Iterable,
+    nome_campo: str,
+    posicao: str | None = None,
+) -> list:
+    spec = obter_spec_campo_tecnico(nome_campo, posicao=posicao)
     if not spec:
         return list(materiais)
-    return filtrar_materiais_por_finalidade(
-        materiais,
-        spec["finalidades"],
-        modelo_esperado=spec["modelo"],
-    )
+    filtrados = []
+    vistos: set = set()
+    for material in materiais:
+        mat_id = getattr(material, "id", None)
+        if mat_id is not None and mat_id in vistos:
+            continue
+        if material_compativel_com_campo(material, nome_campo, posicao=posicao):
+            if mat_id is not None:
+                vistos.add(mat_id)
+            filtrados.append(material)
+    return filtrados
 
 
-def ids_compativeis_para_campo(queryset, nome_campo: str) -> list[int]:
+def ids_compativeis_para_campo(queryset, nome_campo: str, posicao: str | None = None) -> list[int]:
     """Materializa o queryset uma única vez em Python e devolve os IDs compatíveis."""
-    return [m.id for m in filtrar_materiais_por_campo(queryset, nome_campo)]
+    return [m.id for m in filtrar_materiais_por_campo(queryset, nome_campo, posicao=posicao)]
 
 
-def descrever_incompatibilidade(material, nome_campo: str) -> str:
-    spec = MAPA_FINALIDADES_CAMPO_TECNICO.get(nome_campo)
+def descrever_incompatibilidade(material, nome_campo: str, posicao: str | None = None) -> str:
+    spec = obter_spec_campo_tecnico(nome_campo, posicao=posicao)
     rotulo = spec["rotulo"] if spec else nome_campo
     aceitas_fmt = ", ".join(sorted(spec["finalidades"])) if spec else ""
     codigo = getattr(material, "codigo_material", "") or ""

@@ -6,6 +6,10 @@ import json
 
 from ..models import DISCIPLINA_CHOICES, TIPO_DOCUMENTO_CHOICES
 
+MAX_LEN_ACRONIMO = 10
+MAX_LEN_TITULO = 150
+MAX_LEN_RESPONSAVEL = 100
+
 
 def _parse_hierarquia_os_payload(raw_payload: str, eh_modelo_2: bool) -> tuple[list[dict], list[str]]:
     """Valida e normaliza a árvore opcional (Conjunto/Componente -> Subconjunto -> Item) na criação da OS."""
@@ -60,13 +64,21 @@ def _parse_hierarquia_os_payload(raw_payload: str, eh_modelo_2: bool) -> tuple[l
         if not acronimo_vv:
             erros.append(f"{rotulo_conj} #{idx_c}: informe o número.")
         else:
-            chave_vv = acronimo_vv.lower()
+            if len(acronimo_vv) > MAX_LEN_ACRONIMO:
+                erros.append(
+                    f"{rotulo_conj} '{acronimo_vv}': o número pode ter no máximo {MAX_LEN_ACRONIMO} caracteres."
+                )
+            chave_vv = acronimo_vv.casefold()
             if chave_vv in vv_vistos:
                 erros.append(f"{rotulo_conj} '{acronimo_vv}': número duplicado na hierarquia.")
             vv_vistos.add(chave_vv)
 
         if titulo_1:
-            chave_t1 = titulo_1.lower()
+            if len(titulo_1) > MAX_LEN_TITULO:
+                erros.append(
+                    f"{rotulo_conj} '{acronimo_vv or idx_c}': o nome pode ter no máximo {MAX_LEN_TITULO} caracteres."
+                )
+            chave_t1 = titulo_1.casefold()
             if chave_t1 in t1_vistos:
                 erros.append(f"{rotulo_conj} '{titulo_1}': nome duplicado na hierarquia.")
             t1_vistos.add(chave_t1)
@@ -89,12 +101,20 @@ def _parse_hierarquia_os_payload(raw_payload: str, eh_modelo_2: bool) -> tuple[l
                 if not acronimo_tt:
                     erros.append(f"{rotulo_conj} '{acronimo_vv or idx_c}' — Item #{idx_i}: informe o número (TTT).")
                 else:
-                    chave_tt = acronimo_tt.lower()
+                    if len(acronimo_tt) > MAX_LEN_ACRONIMO:
+                        erros.append(
+                            f"{rotulo_conj} '{acronimo_vv or idx_c}' — Item '{acronimo_tt}': o número pode ter no máximo {MAX_LEN_ACRONIMO} caracteres."
+                        )
+                    chave_tt = acronimo_tt.casefold()
                     if chave_tt in tt_vistos:
                         erros.append(f"{rotulo_conj} '{acronimo_vv or idx_c}': Item '{acronimo_tt}' duplicado.")
                     tt_vistos.add(chave_tt)
                 if titulo_3:
-                    chave_t3 = titulo_3.lower()
+                    if len(titulo_3) > MAX_LEN_TITULO:
+                        erros.append(
+                            f"{rotulo_conj} '{acronimo_vv or idx_c}' — Item '{acronimo_tt or idx_i}': o nome pode ter no máximo {MAX_LEN_TITULO} caracteres."
+                        )
+                    chave_t3 = titulo_3.casefold()
                     if chave_t3 in t3_vistos:
                         erros.append(f"{rotulo_conj} '{acronimo_vv or idx_c}': nome de Item '{titulo_3}' duplicado.")
                     t3_vistos.add(chave_t3)
@@ -121,14 +141,22 @@ def _parse_hierarquia_os_payload(raw_payload: str, eh_modelo_2: bool) -> tuple[l
                 if not acronimo_uu:
                     erros.append(f"Conjunto '{acronimo_vv or idx_c}' — Subconjunto #{idx_s}: informe o número (UU).")
                 else:
+                    if len(acronimo_uu) > MAX_LEN_ACRONIMO:
+                        erros.append(
+                            f"Conjunto '{acronimo_vv or idx_c}' — Subconjunto '{acronimo_uu}': o número pode ter no máximo {MAX_LEN_ACRONIMO} caracteres."
+                        )
                     if acronimo_uu == "000":
                         erros.append(f"Conjunto '{acronimo_vv or idx_c}': código '000' é reservado para Modelo 2.")
-                    chave_uu = acronimo_uu.lower()
+                    chave_uu = acronimo_uu.casefold()
                     if chave_uu in uu_vistos:
                         erros.append(f"Conjunto '{acronimo_vv or idx_c}': Subconjunto '{acronimo_uu}' duplicado.")
                     uu_vistos.add(chave_uu)
                 if titulo_2:
-                    chave_t2 = titulo_2.lower()
+                    if len(titulo_2) > MAX_LEN_TITULO:
+                        erros.append(
+                            f"Conjunto '{acronimo_vv or idx_c}' — Subconjunto '{acronimo_uu or idx_s}': o nome pode ter no máximo {MAX_LEN_TITULO} caracteres."
+                        )
+                    chave_t2 = titulo_2.casefold()
                     if chave_t2 in t2_vistos:
                         erros.append(f"Conjunto '{acronimo_vv or idx_c}': nome de Subconjunto '{titulo_2}' duplicado.")
                     t2_vistos.add(chave_t2)
@@ -152,14 +180,22 @@ def _parse_hierarquia_os_payload(raw_payload: str, eh_modelo_2: bool) -> tuple[l
                             f"Conjunto '{acronimo_vv or idx_c}' / Subconjunto '{acronimo_uu or idx_s}' — Item #{idx_i}: informe o número (TT)."
                         )
                     else:
-                        chave_tt = acronimo_tt.lower()
+                        if len(acronimo_tt) > MAX_LEN_ACRONIMO:
+                            erros.append(
+                                f"Conjunto '{acronimo_vv or idx_c}' / Subconjunto '{acronimo_uu or idx_s}' — Item '{acronimo_tt}': o número pode ter no máximo {MAX_LEN_ACRONIMO} caracteres."
+                            )
+                        chave_tt = acronimo_tt.casefold()
                         if chave_tt in tt_vistos:
                             erros.append(
                                 f"Conjunto '{acronimo_vv or idx_c}' / Subconjunto '{acronimo_uu or idx_s}': Item '{acronimo_tt}' duplicado."
                             )
                         tt_vistos.add(chave_tt)
                     if titulo_3:
-                        chave_t3 = titulo_3.lower()
+                        if len(titulo_3) > MAX_LEN_TITULO:
+                            erros.append(
+                                f"Conjunto '{acronimo_vv or idx_c}' / Subconjunto '{acronimo_uu or idx_s}' — Item '{acronimo_tt or idx_i}': o nome pode ter no máximo {MAX_LEN_TITULO} caracteres."
+                            )
+                        chave_t3 = titulo_3.casefold()
                         if chave_t3 in t3_vistos:
                             erros.append(
                                 f"Conjunto '{acronimo_vv or idx_c}' / Subconjunto '{acronimo_uu or idx_s}': nome de Item '{titulo_3}' duplicado."
@@ -195,12 +231,18 @@ def _parse_responsaveis_docs_payload(raw_payload: str) -> tuple[dict[str, str], 
     if not isinstance(dados, dict):
         return {}, ["Estrutura inválida para os responsáveis por documento."]
     mapa: dict[str, str] = {}
+    erros: list[str] = []
     for k, v in dados.items():
         chave = str(k or "").strip()
         resp = str(v or "").strip()
         if chave and resp:
-            mapa[chave] = resp
-    return mapa, []
+            if len(resp) > MAX_LEN_RESPONSAVEL:
+                erros.append(
+                    f"Responsável '{resp[:30]}...': o nome pode ter no máximo {MAX_LEN_RESPONSAVEL} caracteres."
+                )
+            else:
+                mapa[chave] = resp
+    return mapa, erros
 
 
 def _parse_disciplinas_docs_payload(raw_payload: str) -> tuple[dict[str, str], list[str]]:

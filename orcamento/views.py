@@ -30,6 +30,7 @@ from .custos import calcular_valores_orcamento
 from .editor_service import (
     ValidacaoMateriaisError,
     construir_bootstrap_editor,
+    construir_importacao_maquina,
     salvar_orcamento_payload,
     serializar_materiais_agrupados,
     simular_orcamento_payload,
@@ -43,12 +44,12 @@ from .models import DadosGeometricosRoebel, MateriaisOrcamentoRoebel, Orcamento
 
 
 CAMPOS_MATERIAIS_ROEBEL = [
-    "isolacao_panqueca", "isolacao_condutores", "isolacao_entre_colunas", "isolacao_principal", "isolacao_antiaderente",
+    "isolacao_panqueca", "isolacao_condutores", "isolacao_entre_colunas", "isolacao_principal", "isolacao_antiaderente", "protecao_forma_sem_adesivo",
     "consolidacao_condutores", "resina_impregnacao", "resina_acabamento",
     "massa_enchimento", "massa_condutiva",
     "verniz_condutivo", "fita_condutiva", "verniz_semicondutivo", "fita_semicondutiva",
     "fita_sacrificio", "cadarco_fibra_vidro", "fita_acabamento", "termorretratil",
-    "material_solda", "calcos_radiais", "calcos_tangenciais",
+    "material_solda", "lamina_solda", "tinta_acabamento", "calcos_radiais", "calcos_tangenciais",
     "conexoes", "barramentos_ligacao", "pavio_central",
     "cunhagem", "sensor", "aros_amarracao",
 ]
@@ -79,6 +80,7 @@ CHAVES_MATERIAIS_PERMITIDAS: set[str] = {
     "mat_isolacao_condutores",
     "mat_isolacao_entre_colunas",
     "mat_iso_antiaderente",
+    "mat_protecao_forma_sem_adesivo",
     "mat_resina",
     "mat_tinta_acabamento",
     "mat_massa",
@@ -109,6 +111,7 @@ _CHAVES_ISOLACAO = {
     "mat_isolacao_condutores",
     "mat_isolacao_entre_colunas",
     "mat_iso_antiaderente",
+    "mat_protecao_forma_sem_adesivo",
 }
 
 _CHAVES_RESINAS = {
@@ -128,6 +131,7 @@ _CHAVES_FITAS = {
     "mat_cadarco",
 }
 _CHAVES_CORDOES = {"mat_pavio", "mat_aro"}
+_CHAVES_SOLDA = {"mat_solda", "mat_lamina_solda"}
 
 
 def get_materiais_agrupados(listas: set[str] | list[str] | None = None) -> dict:
@@ -160,9 +164,12 @@ def get_materiais_agrupados(listas: set[str] | list[str] | None = None) -> dict:
             resultado["mat_isolacao"] = isolacoes_base
         for chave_iso, finalidades_aceitas in FINALIDADES_POR_LISTA_ISOLACAO.items():
             if chave_iso in chaves:
-                resultado[chave_iso] = filtrar_materiais_por_finalidade(
+                materiais_filtrados = filtrar_materiais_por_finalidade(
                     isolacoes_base, finalidades_aceitas, modelo_esperado="Isolacao"
                 )
+                if chave_iso == "mat_protecao_forma_sem_adesivo":
+                    materiais_filtrados = [m for m in materiais_filtrados if getattr(m, "adesivado", None) is not True]
+                resultado[chave_iso] = materiais_filtrados
 
     if chaves & _CHAVES_RESINAS:
         resinas_vernizes = (
@@ -176,9 +183,15 @@ def get_materiais_agrupados(listas: set[str] | list[str] | None = None) -> dict:
                 categoria_quimica=ResinaVerniz.CategoriaQuimica.RESINA
             )
         if "mat_tinta_acabamento" in chaves:
-            resultado["mat_tinta_acabamento"] = resinas_vernizes.filter(
-                finalidades__contains=[ResinaVerniz.Finalidade.ACABAMENTO]
-            )
+            from materiais.services.finalidades_service import material_compativel_com_finalidades
+            resultado["mat_tinta_acabamento"] = [
+                material for material in resinas_vernizes
+                if material_compativel_com_finalidades(
+                    material,
+                    {"acabamento", "consolidacao"},
+                    modelo_esperado="ResinaVerniz",
+                )
+            ]
         if "mat_massa" in chaves:
             resultado["mat_massa"] = resinas_vernizes.filter(
                 categoria_quimica=ResinaVerniz.CategoriaQuimica.MASSA
@@ -224,12 +237,16 @@ def get_materiais_agrupados(listas: set[str] | list[str] | None = None) -> dict:
             .order_by(*ordem_padrao)
         )
 
-    if "mat_solda" in chaves:
-        resultado["mat_solda"] = (
+    if chaves & _CHAVES_SOLDA:
+        soldas = list(
             MaterialSolda.objects.filter(ativo=True)
             .prefetch_related(*prefetch_precos)
             .order_by(*ordem_padrao)
         )
+        if "mat_solda" in chaves:
+            resultado["mat_solda"] = soldas
+        if "mat_lamina_solda" in chaves:
+            resultado["mat_lamina_solda"] = soldas
 
     if chaves & _CHAVES_CORDOES:
         cordoes = (
@@ -386,6 +403,24 @@ def api_materiais_editor(request):
     if not chaves_validas:
         return JsonResponse({"materiais": {}})
     return JsonResponse({"materiais": serializar_materiais_agrupados(listas=chaves_validas)})
+
+
+@require_POST
+def api_importar_maquina(request):
+    try:
+        payload = json.loads(request.body.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return JsonResponse({"erro": "Corpo JSON inválido."}, status=400)
+    if not isinstance(payload, dict):
+        return JsonResponse({"erro": "O corpo deve ser um objeto JSON."}, status=400)
+    try:
+        resultado = construir_importacao_maquina(
+            int(payload.get("maquina_id")),
+            int(payload["cliente_id"]) if payload.get("cliente_id") else None,
+        )
+    except (TypeError, ValueError) as exc:
+        return JsonResponse({"erro": str(exc) or "Informe uma máquina válida."}, status=400)
+    return JsonResponse(resultado)
 
 
 @require_POST

@@ -5,6 +5,44 @@ const numFmt = new Intl.NumberFormat('pt-BR', {
   maximumFractionDigits: 2,
 })
 
+export function roundHalfUp(val: number, casas: number): number {
+  const fator = 10 ** casas
+  const sinal = val < 0 ? -1 : 1
+  const rounded = Math.floor(Math.abs(val) * fator + 0.5 + 1e-12) / fator
+  return rounded === 0 ? 0 : sinal * rounded
+}
+
+export function fmtNumero(
+  val: unknown,
+  opcoes?: { minCasas?: number; maxCasas?: number; halfUp?: boolean },
+): string {
+  if (val === null || val === undefined || val === '') return '—'
+  const n = Number(val)
+  if (!Number.isFinite(n)) return '—'
+  const maxCasas = opcoes?.maxCasas ?? 2
+  const minCasas = opcoes?.minCasas ?? 0
+  const valor = opcoes?.halfUp ? roundHalfUp(n, maxCasas) : n
+  return new Intl.NumberFormat('pt-BR', {
+    minimumFractionDigits: minCasas,
+    maximumFractionDigits: maxCasas,
+  }).format(valor)
+}
+
+export function fmtMetrosTransposicao(val: unknown): string {
+  return fmtNumero(val, { minCasas: 0, maxCasas: 3, halfUp: true })
+}
+
+export function fmtRolosTransposicao(val: unknown): string {
+  return fmtNumero(val, { minCasas: 0, maxCasas: 1, halfUp: true })
+}
+
+export function rotuloRoloExibicao(val: unknown): string {
+  if (val === null || val === undefined || val === '') return 'rolos'
+  const n = Number(val)
+  if (!Number.isFinite(n)) return 'rolos'
+  return roundHalfUp(n, 1) <= 1 ? 'rolo' : 'rolos'
+}
+
 export function fmt2(val: unknown): string {
   if (val === null || val === undefined || val === '') return '—'
   const n = Number(val)

@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, CheckCircle2, Loader2, Save } from 'lucide-react'
 import { BobinagemView } from './components/BobinagemView'
+import { FabricacaoView } from './components/FabricacaoView'
 import { EditarSecaoModal } from './components/EditarSecaoModal'
 import { ProntuarioHeader } from './components/ProntuarioHeader'
 import { SecoesProntuarioView } from './components/SecoesProntuarioView'
@@ -15,9 +16,12 @@ import {
   type ToastMessage,
 } from './helpers'
 import type {
+  BobinaVariacao,
   BobinagemCalculos,
   CableGroupKey,
+  FixacaoCura,
   PerifericoCable,
+  PerifericoShim,
   ProntuarioInitialData,
   ProntuarioSection,
   ProntuarioTab,
@@ -58,11 +62,19 @@ export function MaquinaProntuarioApp({ initialData }: Props) {
     tabId: string
     section: ProntuarioSection
   } | null>(null)
+  const estadoInicialModalRef = useRef('')
   const [modalValues, setModalValues] = useState<Record<string, string | boolean>>({})
   const [modalBarrasIguais, setModalBarrasIguais] = useState<boolean>(true)
   const [modalCables, setModalCables] = useState<Record<CableGroupKey, PerifericoCable[]>>({
     barra_terminal: [],
     fora_carcaca: [],
+  })
+  const [modalShims, setModalShims] = useState<PerifericoShim[]>([])
+  const [modalFixacoes, setModalFixacoes] = useState<FixacaoCura[]>([])
+  const [modalVariacoesBobina, setModalVariacoesBobina] = useState<BobinaVariacao[]>([])
+  const [fabricacaoPosAtiva, setFabricacaoPosAtiva] = useState<'unica' | 'topo' | 'fundo' | 'compartilhada'>(() => {
+    const tab = initialData.tabs.find((item) => item.id === 'fabricacao')
+    return tab?.fabricacao_positions?.[0]?.posicao || 'topo'
   })
   const [modalErrors, setModalErrors] = useState<Record<string, string[]>>({})
   const [salvandoModal, setSalvandoModal] = useState(false)
@@ -83,16 +95,27 @@ export function MaquinaProntuarioApp({ initialData }: Props) {
     return () => window.clearTimeout(timer)
   }, [toast])
 
+  const estadoAtualModal = JSON.stringify([
+    modalValues, modalCables, modalShims, modalFixacoes, modalVariacoesBobina, modalBarrasIguais,
+  ])
+  const fecharModalSecao = useCallback(() => {
+    if (salvandoModal) return
+    if (estadoAtualModal !== estadoInicialModalRef.current &&
+        !window.confirm('Descartar as alterações não salvas desta seção?')) return
+    setEditingSection(null)
+  }, [estadoAtualModal, salvandoModal])
+
   useEffect(() => {
     if (!editingSection) return
     function onKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape' && !salvandoModal) {
-        setEditingSection(null)
+      if (e.key === 'Escape' && !e.defaultPrevented) {
+        e.preventDefault()
+        fecharModalSecao()
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [editingSection, salvandoModal])
+  }, [editingSection, fecharModalSecao])
 
   // Garante que bobPosAtiva existe nas posições da aba Bobinagem
   useEffect(() => {
@@ -102,6 +125,14 @@ export function MaquinaProntuarioApp({ initialData }: Props) {
       setBobPosAtiva(positions[0].posicao)
     }
   }, [tabs, bobPosAtiva])
+
+  useEffect(() => {
+    const tab = tabs.find((item) => item.id === 'fabricacao')
+    const positions = tab?.fabricacao_positions || []
+    if (positions.length > 0 && !positions.some((item) => item.posicao === fabricacaoPosAtiva)) {
+      setFabricacaoPosAtiva(positions[0].posicao)
+    }
+  }, [tabs, fabricacaoPosAtiva])
 
   function trocarAba(tab: ProntuarioTab) {
     setActiveTabId(tab.id)
@@ -118,9 +149,18 @@ export function MaquinaProntuarioApp({ initialData }: Props) {
           ? formatDecimalPlaces(f.value)
           : f.value
     })
+    const cabos = section.cable_groups || { barra_terminal: [], fora_carcaca: [] }
+    const calcos = section.shim_groups || []
+    const fixacoes = section.fixacao_groups || []
+    const variacoes = section.variacoes_bobina || []
+    const barrasIguais = section.barras_toggle?.value ?? true
+    estadoInicialModalRef.current = JSON.stringify([vals, cabos, calcos, fixacoes, variacoes, barrasIguais])
     setModalValues(vals)
-    setModalCables(section.cable_groups || { barra_terminal: [], fora_carcaca: [] })
-    setModalBarrasIguais(section.barras_toggle ? section.barras_toggle.value : true)
+    setModalCables(cabos)
+    setModalShims(calcos)
+    setModalFixacoes(fixacoes)
+    setModalVariacoesBobina(variacoes)
+    setModalBarrasIguais(barrasIguais)
     setModalErrors({})
     setEditingSection({ tabId, section })
   }
@@ -180,7 +220,7 @@ export function MaquinaProntuarioApp({ initialData }: Props) {
 
   async function salvarModalSecao(e: React.FormEvent) {
     e.preventDefault()
-    if (!editingSection) return
+    if (!editingSection || salvandoModal) return
     setSalvandoModal(true)
     setModalErrors({})
 
@@ -194,7 +234,19 @@ export function MaquinaProntuarioApp({ initialData }: Props) {
       editingSection.section.barras_toggle ? modalBarrasIguais : undefined,
       modalTipoBobina
     )
+    const secaoPassosCavalete = editingSection.section.id === "passos_cavalete"
+    const usarVariacoesPassos = editingSection.tabId === "estator" && Boolean(modalValues.possui_varios_tamanhos_bobina) && (
+      secaoPassosCavalete || (editingSection.section.id === "bobinado" &&
+        modalValues.tipo_bobina === "multiespiras" && modalValues.tipo_bobinado !== "cavalete")
+    )
+    const usarVariacoesMedidas = editingSection.tabId === "construtivos" && editingSection.section.id === "croqui" && Boolean(editingSection.section.variacoes_bobina_ativas)
 
+    const camposLegadosCroqui = new Set(["croqui_j", "croqui_k", "croqui_l", "croqui_ponta"])
+    const selectorField = editingSection.section.image_selector_field
+    const selectorValue = selectorField ? String(modalValues[selectorField] ?? '') : ''
+    const dynamicHiddenFields = new Set(
+      selectorValue ? editingSection.section.hidden_fields_by_selector?.[selectorValue] || [] : []
+    )
     const fieldsToSend = [
       ...split.beforeBarFields,
       ...split.afterBarFields,
@@ -203,7 +255,14 @@ export function MaquinaProntuarioApp({ initialData }: Props) {
           ? split.singleBarFields
           : [...split.topoFields, ...split.fundoFields]
         : []),
-    ]
+    ].filter((field) => {
+      if (dynamicHiddenFields.has(field.name)) return false
+      if (editingSection.section.id === "bobinado" && modalValues.tipo_bobina === "multiespiras" &&
+          modalValues.tipo_bobinado === "cavalete" && ["possui_varios_tamanhos_bobina", "passo", "numero_bobinas"].includes(field.name)) return false
+      if (usarVariacoesPassos && field.name === "passo") return false
+      if (usarVariacoesMedidas && camposLegadosCroqui.has(field.name)) return false
+      return true
+    })
 
     const payloadFields: Record<string, unknown> = {}
     fieldsToSend.forEach((f) => {
@@ -226,6 +285,19 @@ export function MaquinaProntuarioApp({ initialData }: Props) {
     if (editingSection.tabId === 'perifericos' && editingSection.section.id === 'inferior') {
       payloadFields.cabos = modalCables
     }
+    if (editingSection.tabId === 'perifericos' && editingSection.section.id === 'calcos_ranhura') {
+      payloadFields.calcos_ranhura = modalShims
+    }
+    if (editingSection.tabId === 'fabricacao' && editingSection.section.id === 'fixacoes_cura_isolacao') {
+      payloadFields.fixacoes_cura_isolacao = modalFixacoes
+    }
+    if (usarVariacoesPassos) {
+      payloadFields.variacoes_bobina = modalVariacoesBobina.map(({ id, passo, quantidade }) => ({
+        id, passo, quantidade,
+      }))
+    } else if (usarVariacoesMedidas) {
+      payloadFields.variacoes_bobina = modalVariacoesBobina
+    }
 
     try {
       const resp = await fetch(initialData.urls.api_salvar_secao, {
@@ -237,13 +309,18 @@ export function MaquinaProntuarioApp({ initialData }: Props) {
         credentials: 'same-origin',
         body: JSON.stringify({
           tab_id: editingSection.tabId,
+          posicao: editingSection.section.posicao,
           fields: payloadFields,
         }),
       })
-      const data = await resp.json()
+      const data = await resp.json().catch(() => null)
       if (!resp.ok) {
-        if (data.errors) setModalErrors(data.errors)
-        else setToast({ type: 'error', text: data.error || 'Não foi possível salvar a seção.' })
+        if (data?.errors) setModalErrors(data.errors)
+        else setToast({ type: 'error', text: data?.error || `Erro do servidor (${resp.status}) ao salvar a seção.` })
+        return
+      }
+      if (!data) {
+        setToast({ type: "error", text: "Resposta inv\u00e1lida do servidor ao salvar a se\u00e7\u00e3o." })
         return
       }
       atualizarTabsNoEstado(data.tabs_atualizadas || [data.tab], data.bobinagem_calculos)
@@ -420,7 +497,15 @@ export function MaquinaProntuarioApp({ initialData }: Props) {
           )}
         </div>
 
-        {activeTab.id === 'bobinagem' && activeBobPosition ? (
+        {activeTab.id === 'fabricacao' ? (
+          <FabricacaoView
+            activeTab={activeTab}
+            posicao={fabricacaoPosAtiva}
+            onPosicaoChange={setFabricacaoPosAtiva}
+            onAlternarBarrasIguais={alternarBarrasIguaisDireto}
+            onEditarSecao={abrirModalSecao}
+          />
+        ) : activeTab.id === 'bobinagem' && activeBobPosition ? (
           <BobinagemView
             activeTab={activeTab}
             activeBobPosition={activeBobPosition}
@@ -452,9 +537,15 @@ export function MaquinaProntuarioApp({ initialData }: Props) {
         setModalBarrasIguais={setModalBarrasIguais}
         modalCables={modalCables}
         setModalCables={setModalCables}
+        modalShims={modalShims}
+        setModalShims={setModalShims}
+        modalFixacoes={modalFixacoes}
+        setModalFixacoes={setModalFixacoes}
+        modalVariacoesBobina={modalVariacoesBobina}
+        setModalVariacoesBobina={setModalVariacoesBobina}
         modalErrors={modalErrors}
         salvandoModal={salvandoModal}
-        onFechar={() => setEditingSection(null)}
+        onFechar={fecharModalSecao}
         onSubmit={salvarModalSecao}
       />
 

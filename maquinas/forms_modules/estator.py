@@ -1,6 +1,7 @@
 from django import forms
 
 from cadastros.models import DadosEstator
+from cadastros.services.dados_nominais import normalizar_numero_elementos
 
 
 class DadosEstatorForm(forms.ModelForm):
@@ -25,6 +26,7 @@ class DadosEstatorForm(forms.ModelForm):
         "numero_sensores",
         "tipo_cunha",
         "passo",
+        "possui_varios_tamanhos_bobina",
         "tipo_sensor",
         "local_sensor",
         "peso_cobre_total",
@@ -59,6 +61,9 @@ class DadosEstatorForm(forms.ModelForm):
 
             elif isinstance(field, forms.IntegerField):
                 field.widget.attrs.update({"step": "1", "min": "0"})
+
+    def clean_numero_elementos(self):
+        return normalizar_numero_elementos(self.cleaned_data["numero_elementos"])
 
     def obter_grupo(self, grupo):
         return [self[campo] for campo in grupo]

@@ -95,7 +95,7 @@ class DocumentoItem(models.Model):
         subconjunto = self.item.subconjunto
         conjunto = subconjunto.conjunto
         os_obj = conjunto.os
-        t_os = os_obj.nome_os
+        t_os = os_obj.titulo_documentos
 
         dict_docs = dict(TIPO_DOCUMENTO_CHOICES)
         t_tipo = dict_docs.get(self.tipo_documento, self.tipo_documento)

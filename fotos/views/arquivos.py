@@ -5,8 +5,11 @@ import mimetypes
 import os
 from pathlib import Path
 
+from uuid import uuid4
+
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.http import FileResponse, Http404, HttpResponse, HttpResponseNotModified, JsonResponse, StreamingHttpResponse
 from django.shortcuts import get_object_or_404
 from django.views.decorators.http import require_http_methods
@@ -15,6 +18,7 @@ from cadastros.models import OrdemServico
 from fotos.models import FotoOS, ServicoFotosOS
 from fotos.services.galeria_service import obter_foto
 from fotos.services.imagem_service import processar_arquivo_caminho
+from fotos.services.relatorio_pdf_service import ConfiguracaoRelatorioFotos, gerar_pdf_relatorio_fotos
 from fotos.services.storage_service import caminho_contido
 from fotos.services.zip_service import zip_os, zip_servico
 from fotos.views.utils import ler_json, mensagens_validacao
@@ -129,13 +133,36 @@ def arquivo_foto(request, foto_id: int, tipo: str):
         if not os.path.isfile(original):
             raise Http404("Foto original não encontrada para regenerar a miniatura.")
         imagem = processar_arquivo_caminho(original)
-        os.makedirs(os.path.dirname(thumb), exist_ok=True)
-        temporario = thumb + ".tmp"
-        with open(temporario, "wb") as saida:
-            saida.write(imagem.conteudo_thumb)
-        os.replace(temporario, thumb)
-        foto.caminho_thumb = thumb
-        foto.save(update_fields=["caminho_thumb", "atualizado_em"])
+        with transaction.atomic():
+            ServicoFotosOS.objects.select_for_update().filter(pk=foto.servico_id).first()
+            foto_lock = FotoOS.objects.select_for_update().filter(pk=foto.pk).first()
+            if foto_lock is None:
+                raise Http404("Foto não encontrada.")
+            thumb_atual = (
+                caminho_contido(foto_lock.caminho_thumb)
+                if foto_lock.caminho_thumb
+                else caminho_contido(Path(caminho_contido(foto_lock.caminho_arquivo)).parent / ".thumbs" / f"{Path(foto_lock.nome_arquivo).stem}.webp")
+            )
+            if not os.path.isfile(thumb_atual):
+                if not foto_lock.hash_sha256 or foto_lock.hash_sha256 == imagem.hash_sha256:
+                    os.makedirs(os.path.dirname(thumb_atual), exist_ok=True)
+                    temporario = caminho_contido(
+                        Path(thumb_atual).parent / f".edit-thumb-repair-{foto_lock.pk}-{uuid4().hex}.tmp"
+                    )
+                    try:
+                        with open(temporario, "wb") as saida:
+                            saida.write(imagem.conteudo_thumb)
+                        os.replace(temporario, thumb_atual)
+                    except Exception:
+                        try:
+                            os.remove(temporario)
+                        except OSError:
+                            pass
+                        raise
+                    foto_lock.caminho_thumb = thumb_atual
+                    foto_lock.save(update_fields=["caminho_thumb", "atualizado_em"])
+            thumb = thumb_atual
+            foto = foto_lock
     etag_base = hashlib.sha256(f"{foto.hash_sha256}:thumb:{os.path.getsize(thumb)}".encode()).hexdigest()
     return _resposta_arquivo(request, thumb, f'"{etag_base}"', f"{Path(thumb).name}")
 
@@ -166,3 +193,25 @@ def zip_os_view(request, os_id: int):
         mensagem = " ".join(mensagens_validacao(exc)) if isinstance(exc, ValidationError) else "Seleção de fotos inválida."
         return JsonResponse({"erro": mensagem}, status=400)
     return FileResponse(spool, as_attachment=True, filename=nome, content_type="application/zip")
+
+
+@login_required
+@require_http_methods(["GET"])
+def relatorio_pdf_os_view(request, os_id: int):
+    ordem = get_object_or_404(OrdemServico.objects.select_related("cliente"), pk=os_id)
+    try:
+        apenas_destaques = request.GET.get("apenas_destaques", "").lower() in {"1", "true", "sim"}
+        servico_raw = request.GET.get("servico_id", "").strip()
+        servico_id = int(servico_raw) if servico_raw else None
+        por_pagina_raw = request.GET.get("fotos_por_pagina", "4").strip()
+        fotos_por_pagina = 2 if por_pagina_raw == "2" else 4
+        config = ConfiguracaoRelatorioFotos(
+            apenas_destaques=apenas_destaques,
+            servico_id=servico_id,
+            fotos_por_pagina=fotos_por_pagina,
+        )
+        pdf_buffer, nome = gerar_pdf_relatorio_fotos(ordem, config)
+    except (ValidationError, ValueError, TypeError) as exc:
+        mensagem = " ".join(mensagens_validacao(exc)) if isinstance(exc, ValidationError) else "Parâmetros do relatório inválidos."
+        return JsonResponse({"erro": mensagem}, status=400)
+    return FileResponse(pdf_buffer, as_attachment=True, filename=nome, content_type="application/pdf")

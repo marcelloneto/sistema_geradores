@@ -1,3 +1,4 @@
+from django.core.exceptions import ValidationError
 from django.db import models
 
 from ..base import ClasseTermica, Material, MultiFinalidadesMixin
@@ -15,10 +16,13 @@ class Isolacao(MultiFinalidadesMixin, Material):
         PLACA_LAMINADO = "placa_laminado", "Placa / Laminado Rígido (TVE G11, HGW, Matex, Delpormat)"
 
     class Aplicacao(models.TextChoices):
-        PRINCIPAL = "principal", "Isolação Principal"
-        PANQUECA = "panqueca", "Isolação de Panqueca / Entre Espiras"
-        CONDUTORES = "condutores", "Isolação de Condutores / Transposição"
-        RANHURA = "ranhura", "Forração de Ranhura / Separação de Fase"
+        PRINCIPAL = "principal", "Isolação Principal (Contra Massa / Alta Tensão)"
+        PANQUECA = "panqueca", "Isolação da Panqueca (Multiespiras)"
+        ENTRE_ESPIRAS = "entre_espiras", "Isolação Entre Espiras (Multiespiras)"
+        CONDUTORES = "condutores", "Isolação da Transposição (Roebel)"
+        ENTRE_COLUNAS = "entre_colunas", "Isolação Entre Colunas (Roebel)"
+        RANHURA = "ranhura", "Forração / Fundo / Separador de Ranhura"
+        ENTRE_FASES = "entre_fases", "Separador Entre Fases"
         CABECEIRA = "cabeceira", "Isolação / Conformação de Cabeceira"
         BLINDAGEM = "blindagem", "Blindagem / Camada Condutiva ou Semicondutiva"
         DESMOLDE = "desmolde", "Separação / Antiaderente (PTFE / Armalon)"
@@ -112,6 +116,14 @@ class Isolacao(MultiFinalidadesMixin, Material):
         null=True,
         blank=True,
     )
+    metros_por_kg = models.DecimalField(
+        "Metros por kg (m/kg)",
+        max_digits=10,
+        decimal_places=4,
+        null=True,
+        blank=True,
+        help_text="Rendimento linear (m/kg) usado para converter metros em massa (kg) em Papel / Filme Isolante.",
+    )
     tensao_maxima_kv = models.DecimalField(
         "Tensão nominal máx. (kV)",
         max_digits=6,
@@ -133,10 +145,18 @@ class Isolacao(MultiFinalidadesMixin, Material):
             self.tipo_adesivo = self.TipoAdesivo.SEM_ADESIVO
         elif self.tipo_adesivo == self.TipoAdesivo.SEM_ADESIVO:
             self.adesivado = False
+        if self.categoria != self.Categoria.PAPEL_FILME:
+            self.metros_por_kg = None
+        elif self.metros_por_kg is not None and self.metros_por_kg <= 0:
+            raise ValidationError(
+                {"metros_por_kg": "Informe um valor maior que zero para metros/kg."}
+            )
         if self.finalidades:
             self.aplicacao = self.finalidades[0]
 
     def save(self, *args, **kwargs):
+        if self.categoria != self.Categoria.PAPEL_FILME:
+            self.metros_por_kg = None
         if self.finalidades:
             self.aplicacao = self.finalidades[0]
         elif not self.aplicacao:
@@ -348,6 +368,13 @@ class Termorretratil(Material):
         max_digits=8,
         decimal_places=2,
         db_index=True,
+    )
+    comprimento_rolo_m = models.DecimalField(
+        "Comprimento do rolo (m)",
+        max_digits=8,
+        decimal_places=2,
+        null=True,
+        blank=True,
     )
     diametro_contraido_mm = models.DecimalField(
         "Ø interno após contração máx. (mm)",

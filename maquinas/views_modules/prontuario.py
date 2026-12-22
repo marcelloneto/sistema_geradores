@@ -153,6 +153,12 @@ class BobinagemRoebelView(View):
         return _render_prontuario_react(request, pk, "bobinagem")
 
 
+@method_decorator(ensure_csrf_cookie, name="dispatch")
+class FabricacaoView(View):
+    def get(self, request, pk):
+        return _render_prontuario_react(request, pk, "fabricacao")
+
+
 class ProntuarioSalvarApiView(View):
     def post(self, request, pk):
         from ..prontuario_service import salvar_secao_prontuario

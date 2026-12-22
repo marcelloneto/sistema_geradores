@@ -20,12 +20,14 @@ class MateriaisBobinagemRoebelForm(forms.ModelForm):
         "isolacao_entre_colunas",
         "isolacao_principal",
         "isolacao_antiaderente",
+        "protecao_forma_sem_adesivo",
     ]
 
     RESINAS = [
         "consolidacao_condutores",
         "resina_impregnacao",
         "resina_acabamento",
+        "tinta_acabamento",
         "massa_enchimento",
         "massa_condutiva",
     ]
@@ -53,6 +55,7 @@ class MateriaisBobinagemRoebelForm(forms.ModelForm):
 
     COMPONENTES = [
         "material_solda",
+        "lamina_solda",
         "calcos_radiais",
         "calcos_tangenciais",
         "conexoes",
@@ -80,6 +83,7 @@ class MateriaisBobinagemRoebelForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.selecoes_legadas_incompativeis: dict[str, dict] = {}
+        posicao = getattr(self.instance, "posicao", None) or MateriaisBobinagemRoebel.Posicao.TOPO
 
         for nome, field in self.fields.items():
             if isinstance(field, forms.ModelChoiceField):
@@ -88,12 +92,12 @@ class MateriaisBobinagemRoebelForm(forms.ModelForm):
 
                 if nome in MAPA_FINALIDADES_CAMPO_TECNICO:
                     ativos_qs = field.queryset.filter(ativo=True).order_by("codigo_material", "nome")
-                    ids_validos = ids_compativeis_para_campo(ativos_qs, nome)
+                    ids_validos = ids_compativeis_para_campo(ativos_qs, nome, posicao=posicao)
 
                     if atual_id:
                         atual_obj = field.queryset.filter(pk=atual_id).first()
                         if atual_obj is not None:
-                            if material_compativel_com_campo(atual_obj, nome):
+                            if material_compativel_com_campo(atual_obj, nome, posicao=posicao):
                                 if atual_id not in ids_validos:
                                     ids_validos.append(atual_id)
                             else:
@@ -104,9 +108,21 @@ class MateriaisBobinagemRoebelForm(forms.ModelForm):
                                     "codigo": getattr(atual_obj, "codigo_material", "") or "",
                                     "nome": getattr(atual_obj, "nome", str(atual_obj)),
                                     "finalidades": sorted(obter_finalidades_efetivas(atual_obj)),
-                                    "mensagem": descrever_incompatibilidade(atual_obj, nome),
+                                    "mensagem": descrever_incompatibilidade(atual_obj, nome, posicao=posicao),
                                 }
 
+                    field.queryset = field.queryset.filter(pk__in=ids_validos).order_by(
+                        "codigo_material", "nome"
+                    )
+                    if nome == "protecao_forma_sem_adesivo":
+                        field.queryset = field.queryset.filter(adesivado=False)
+                elif nome == "tinta_acabamento":
+                    from materiais.models import ResinaVerniz
+                    permitidas = {ResinaVerniz.Finalidade.ACABAMENTO, ResinaVerniz.Finalidade.CONSOLIDACAO}
+                    ids_validos = [
+                        material.pk for material in field.queryset
+                        if set(getattr(material, "finalidades", []) or []) & permitidas
+                    ]
                     field.queryset = field.queryset.filter(pk__in=ids_validos).order_by(
                         "codigo_material", "nome"
                     )

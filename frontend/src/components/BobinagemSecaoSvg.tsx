@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { baixarDxfBobinagem } from "./bobinagemDxf";
+import { EnchimentoRanhuraSvg } from "./EnchimentoRanhuraSvg";
 
 export interface BobinagemVisualRetangulo {
   x: number;
@@ -55,12 +56,67 @@ export interface BobinagemVisualSecao {
   resumo?: Record<string, string | number>;
 }
 
+export interface EnchimentoRanhuraComponente {
+  tipo: "calco" | "perna";
+  posicao: string;
+  x_mm: number;
+  y_mm: number;
+  largura_mm: number;
+  altura_desenho_mm: number;
+  espessura_mm?: number;
+  quantidade?: number;
+  total_mm?: number;
+  ordem?: number;
+  secao?: BobinagemVisualSecao;
+}
+
+export interface EnchimentoRanhura {
+  valido: boolean;
+  aviso?: string | null;
+  maquina_nome?: string | null;
+  tipo_ranhura?: string;
+  tipo_canal?: "cheia" | "duplo" | string;
+  altura_total_mm?: number;
+  largura_mm?: number;
+  altura_util_mm?: number;
+  abertura_mm?: number;
+  altura_ombro_mm?: number;
+  largura_boca_mm?: number;
+  largura_encaixe_mm?: number;
+  contorno_ranhura?: { x: number; y: number }[] | null;
+  inicio_util_y_mm?: number;
+  altura_livre_mm?: number;
+  altura_empilhada_mm?: number;
+  cunha?: {
+    tipo: "trapezoidal" | "hexagonal" | "retangular" | "oblongo" | string;
+    largura_mm: number;
+    altura_mm: number;
+    comprimento_mm: number;
+    raio_mm: number;
+    x_mm: number;
+    y_mm: number;
+    pontos: { x: number; y: number }[];
+    base_mm: number;
+    topo_mm: number;
+  };
+  grupos_calcos?: Record<"fundo" | "meio" | "topo", {
+    id?: number;
+    posicao: "fundo" | "meio" | "topo";
+    ordem: number;
+    espessura_mm: number;
+    quantidade: number;
+    total_mm: number;
+  }[]>;
+  componentes?: EnchimentoRanhuraComponente[];
+}
+
 export interface BobinagemVisualizacao {
   tipo?: "multiespiras" | "roebel";
   valido: boolean;
   espiras?: number;
   aviso?: string | null;
   secoes: BobinagemVisualSecao[];
+  enchimento_ranhura?: EnchimentoRanhura | null;
 }
 
 const CORES_ISOLACAO: Record<BobinagemVisualIsolacao["tipo"], string> = {
@@ -335,6 +391,8 @@ export function BobinagemSecaoSvg({ visualizacao }: { visualizacao?: BobinagemVi
       </div>
 
       {visualizacao.aviso && <p className="mt-3 text-xs text-amber-700">{visualizacao.aviso}</p>}
+
+      <EnchimentoRanhuraSvg dados={visualizacao.enchimento_ranhura} />
 
       {secaoAmpliada && (
         <div

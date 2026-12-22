@@ -183,3 +183,98 @@ export function serializarHierarquiaPayload(
   )
   return JSON.stringify(data)
 }
+
+export function validarHierarquiaLocal(
+  hierarquia: ConjuntoNode[],
+  ehModelo2: boolean,
+): string | null {
+  const rotuloConj = ehModelo2 ? 'Componente' : 'Conjunto'
+  const vvVistos = new Set<string>()
+  const t1Vistos = new Set<string>()
+
+  for (let idxC = 0; idxC < hierarquia.length; idxC += 1) {
+    const c = hierarquia[idxC]
+    const vv = c.acronimo_vv.trim()
+    const t1 = c.titulo_1.trim()
+    const filhos = ehModelo2 ? c.itens : c.subconjuntos
+    if (!vv && !t1 && filhos.length === 0) continue
+
+    if (!vv) return `${rotuloConj} #${idxC + 1}: informe o número.`
+    if (vv.length > 10) return `${rotuloConj} '${vv}': o número pode ter no máximo 10 caracteres.`
+    const kVv = vv.toLowerCase()
+    if (vvVistos.has(kVv)) return `${rotuloConj} '${vv}': número duplicado na hierarquia.`
+    vvVistos.add(kVv)
+
+    if (t1) {
+      if (t1.length > 150) return `${rotuloConj} '${vv}': o nome pode ter no máximo 150 caracteres.`
+      const kT1 = t1.toLowerCase()
+      if (t1Vistos.has(kT1)) return `${rotuloConj} '${t1}': nome duplicado na hierarquia.`
+      t1Vistos.add(kT1)
+    }
+
+    if (ehModelo2) {
+      const ttVistos = new Set<string>()
+      const t3Vistos = new Set<string>()
+      for (let idxI = 0; idxI < c.itens.length; idxI += 1) {
+        const it = c.itens[idxI]
+        const tt = it.acronimo_tt.trim()
+        const t3 = it.titulo_3.trim()
+        if (!tt && !t3 && it.tipos_doc.length === 0) continue
+        if (!tt) return `${rotuloConj} '${vv}' — Item #${idxI + 1}: informe o número (TTT).`
+        if (tt.length > 10) return `${rotuloConj} '${vv}' — Item '${tt}': o número pode ter no máximo 10 caracteres.`
+        const kTt = tt.toLowerCase()
+        if (ttVistos.has(kTt)) return `${rotuloConj} '${vv}': Item '${tt}' duplicado.`
+        ttVistos.add(kTt)
+        if (t3) {
+          if (t3.length > 150) return `${rotuloConj} '${vv}' — Item '${tt}': o nome pode ter no máximo 150 caracteres.`
+          const kT3 = t3.toLowerCase()
+          if (t3Vistos.has(kT3)) return `${rotuloConj} '${vv}': nome de Item '${t3}' duplicado.`
+          t3Vistos.add(kT3)
+        }
+      }
+    } else {
+      const uuVistos = new Set<string>()
+      const t2Vistos = new Set<string>()
+      for (let idxS = 0; idxS < c.subconjuntos.length; idxS += 1) {
+        const s = c.subconjuntos[idxS]
+        const uu = s.acronimo_uu.trim()
+        const t2 = s.titulo_2.trim()
+        if (!uu && !t2 && s.itens.length === 0) continue
+        if (!uu) return `Conjunto '${vv}' — Subconjunto #${idxS + 1}: informe o número (UU).`
+        if (uu.length > 10) return `Conjunto '${vv}' — Subconjunto '${uu}': o número pode ter no máximo 10 caracteres.`
+        if (uu === '000') return `Conjunto '${vv}': código '000' é reservado para o Modelo 2.`
+        const kUu = uu.toLowerCase()
+        if (uuVistos.has(kUu)) return `Conjunto '${vv}': Subconjunto '${uu}' duplicado.`
+        uuVistos.add(kUu)
+        if (t2) {
+          if (t2.length > 150) return `Conjunto '${vv}' — Subconjunto '${uu}': o nome pode ter no máximo 150 caracteres.`
+          const kT2 = t2.toLowerCase()
+          if (t2Vistos.has(kT2)) return `Conjunto '${vv}': nome de Subconjunto '${t2}' duplicado.`
+          t2Vistos.add(kT2)
+        }
+
+        const ttVistos = new Set<string>()
+        const t3Vistos = new Set<string>()
+        for (let idxI = 0; idxI < s.itens.length; idxI += 1) {
+          const it = s.itens[idxI]
+          const tt = it.acronimo_tt.trim()
+          const t3 = it.titulo_3.trim()
+          if (!tt && !t3 && it.tipos_doc.length === 0) continue
+          if (!tt) return `Conjunto '${vv}' / Subconjunto '${uu}' — Item #${idxI + 1}: informe o número (TT).`
+          if (tt.length > 10) return `Conjunto '${vv}' / Subconjunto '${uu}' — Item '${tt}': o número pode ter no máximo 10 caracteres.`
+          const kTt = tt.toLowerCase()
+          if (ttVistos.has(kTt)) return `Conjunto '${vv}' / Subconjunto '${uu}': Item '${tt}' duplicado.`
+          ttVistos.add(kTt)
+          if (t3) {
+            if (t3.length > 150) return `Conjunto '${vv}' / Subconjunto '${uu}' — Item '${tt}': o nome pode ter no máximo 150 caracteres.`
+            const kT3 = t3.toLowerCase()
+            if (t3Vistos.has(kT3)) return `Conjunto '${vv}' / Subconjunto '${uu}': nome de Item '${t3}' duplicado.`
+            t3Vistos.add(kT3)
+          }
+        }
+      }
+    }
+  }
+
+  return null
+}

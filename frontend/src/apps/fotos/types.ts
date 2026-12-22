@@ -75,6 +75,15 @@ export interface EtapaOpcao {
   label: string
 }
 
+export interface PermissoesFotos {
+  criar_servico: boolean
+  editar_servico: boolean
+  excluir_servico: boolean
+  enviar_midia: boolean
+  editar_midia: boolean
+  excluir_midia: boolean
+}
+
 export interface GaleriaOSData {
   os: OrdemServicoFotos
   servicos: ServicoFoto[]
@@ -82,12 +91,15 @@ export interface GaleriaOSData {
   sugestoes_servicos: string[]
   etapas: EtapaOpcao[]
   url_zip: string
+  url_relatorio_pdf?: string
+  permissoes?: PermissoesFotos
   hoje: string
   limite_video_bytes: number
 }
 
 export interface FotosListaInitialData {
   api_os: string
+  portal_home: string
   hoje: string
   csrf_token: string
 }
@@ -96,4 +108,41 @@ export interface FotosOSInitialData {
   os_id: number
   api_galeria: string
   csrf_token: string
+}
+
+export type OperacaoEdicaoImagem = 'recortar' | 'girar'
+export type DestinoEdicaoImagem = 'arquivo' | 'nova'
+export type AnguloRotacaoImagem = 90 | 180 | 270
+
+export interface RetanguloRecorteImagem {
+  x: number
+  y: number
+  largura: number
+  altura: number
+}
+
+export interface PreviaEdicaoImagem {
+  blobUrl: string
+  largura: number
+  altura: number
+  versao: string
+}
+
+export type PayloadEdicaoImagem =
+  | {
+      operacao: 'recortar'
+      destino: 'nova'
+      versao: string
+      retangulo: RetanguloRecorteImagem
+    }
+  | {
+      operacao: 'girar'
+      destino: DestinoEdicaoImagem
+      versao: string
+      graus: AnguloRotacaoImagem
+    }
+
+export interface RespostaEdicaoImagem {
+  destino: DestinoEdicaoImagem
+  foto: FotoOS
 }

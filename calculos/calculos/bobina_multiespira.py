@@ -1,4 +1,13 @@
 from decimal import Decimal, ROUND_CEILING
+
+from .armalon import calcular_manta_antiaderente
+from .massa_isolacao import anexar_massa_isolacao, obter_metros_por_kg_isolacao
+from .quimicos import explodir_componentes_quimico
+from .rolos_fita import (
+    POLITICA_ROLOS_PADRAO,
+    POLITICA_ROLOS_PERDA_FIXA,
+    calcular_rolos_fita_com_perda,
+)
 import math
 
 
@@ -32,11 +41,17 @@ class BobinaMultiespira:
         silfoscoper=None,             # Vareta de solda/brasagem (MaterialSolda)
         iso_panqueca=None,
         parametros: dict | None = None,
+        protecao_forma_sem_adesivo=None,
+        tinta_acabamento=None,
+        lamina_solda=None,
     ):
         self.dados_estator = dados_estator or {}
         self.dados_geometricos = dados_geometricos or {}
         self.dados_croqui = dados_croqui or {}
         self.parametros = parametros or {}
+        self.tipo_bobinado = str(self.parametros.get("tipo_bobinado") or "imbricado")
+        self.tipo_canal = str(self.parametros.get("tipo_canal") or "duplo")
+        self.politica_rolos_fita = str(self.parametros.get("politica_rolos_fita") or POLITICA_ROLOS_PADRAO)
 
         self.pendencias: list[dict] = []
 
@@ -50,6 +65,9 @@ class BobinaMultiespira:
         self.fita_semicondutiva = fita_semicondutiva
         self.fita_fibra_vidro = fita_fibra_vidro
         self.armalon_adesivado = armalon_adesivado
+        self.protecao_forma_sem_adesivo = protecao_forma_sem_adesivo
+        self.tinta_acabamento = tinta_acabamento
+        self.lamina_solda = lamina_solda
         self.termoretratil = termoretratil
         self.verniz_condutivo = verniz_condutivo
         self.verniz_semicondutivo = verniz_semicondutivo
@@ -112,6 +130,7 @@ class BobinaMultiespira:
         self._calcular_fita_semicondutiva()
         self._calcular_fita_fibra_vidro()
         self._calcular_armalon()
+        self._calcular_protecao_forma_sem_adesivo()
         self._calcular_termoretratil()
         self._calcular_quimicos_e_solda()
 
@@ -194,31 +213,7 @@ class BobinaMultiespira:
         return True, None
 
     def _explodir_sistema_componentes(self, material_quimico, kg_total: Decimal, kg_total_margem: Decimal) -> list[dict]:
-        if material_quimico is None or isinstance(material_quimico, dict):
-            return []
-        if not hasattr(material_quimico, "componentes_mistura"):
-            return []
-
-        itens = list(material_quimico.componentes_mistura.select_related("componente").all())
-        if not itens:
-            return []
-
-        soma_partes = sum((self._dec(item.proporcao) for item in itens), Decimal("0"))
-        if soma_partes <= 0:
-            return []
-
-        resultado = []
-        for item in itens:
-            fracao = self._dec(item.proporcao) / soma_partes
-            resultado.append({
-                "papel": item.get_papel_display(),
-                "codigo_material": item.componente.codigo_material,
-                "nome": item.componente.nome,
-                "proporcao": item.proporcao,
-                "kg_total": kg_total * fracao,
-                "kg_total_margem": kg_total_margem * fracao,
-            })
-        return resultado
+        return explodir_componentes_quimico(material_quimico, kg_total, kg_total_margem)
 
     # ==========================================================================
     # 1. COBRE (Área do Condutor, Área da Espira e Peso por Bobina / Total)
@@ -343,7 +338,8 @@ class BobinaMultiespira:
         esp_iso_espiras = self._dec(self._get_attr(self.iso_espiras, "espessura_mm"))
 
         # Disposição dos condutores na largura útil da ranhura (mantendo regra legada: (ranhura_b - 5) / largura_iso)
-        col_calc = math.floor((self.ranhura_largura_mm - Decimal("5")) / b_cond_iso) if b_cond_iso > 0 else 1
+        col_calc = math.floor(self.ranhura_largura_mm / b_cond_iso) if b_cond_iso > 0 else 1
+        print(col_calc)
         self.n_colunas = max(1, min(col_calc, self.n_condutores_espira))
         self.n_linhas_espira = Decimal(self.n_condutores_espira) / Decimal(self.n_colunas)
 
@@ -384,7 +380,8 @@ class BobinaMultiespira:
 
         # Espaço para calço (2 lados de bobina sobrepostos na ranhura)
         if self.ranhura_altura_mm > 0:
-            self.espaco_calco_ranhura_mm = self.ranhura_altura_mm - (Decimal("2") * self.altura_barra_isolada_reta_mm)
+            lados_por_ranhura = Decimal("1") if self.tipo_canal == "cheia" else Decimal("2")
+            self.espaco_calco_ranhura_mm = self.ranhura_altura_mm - (lados_por_ranhura * self.altura_barra_isolada_reta_mm)
         else:
             self.espaco_calco_ranhura_mm = Decimal("0")
 
@@ -438,11 +435,12 @@ class BobinaMultiespira:
         if exigir_espessura:
             campos_req.append(("espessura_mm", "Espessura (mm)"))
 
+        usa_massa_kg = obter_metros_por_kg_isolacao(fita) is not None
         valido, erro = self._validar_material_e_campos(
             nome_item,
             fita,
             campos_obrigatorios=campos_req,
-            campos_opcionais_aviso=[("comprimento_rolo_m", "Comprimento do rolo (m)")],
+            campos_opcionais_aviso=None if usa_massa_kg else [("comprimento_rolo_m", "Comprimento do rolo (m)")],
         )
         if not valido:
             return self._resultado_fita_indisponivel(erro)
@@ -473,13 +471,58 @@ class BobinaMultiespira:
         else:
             rolos_bobina = rolos_bobina_margem = rolos_total = rolos_total_margem = 0
 
-        return {
+        campos_politica: dict = {}
+        if self.politica_rolos_fita == POLITICA_ROLOS_PERDA_FIXA:
+            calc_rolos = calcular_rolos_fita_com_perda(
+                metros_total=metros_total,
+                metros_total_margem=metros_total_margem,
+                quantidade_pecas=self.n_bobinas,
+                comprimento_rolo_m=comprimento_rolo_m,
+            )
+            rolos_total = calc_rolos["rolos_total"]
+            rolos_total_margem = calc_rolos["rolos_total_margem"]
+            campos_politica = {
+                "politica_rolos": calc_rolos["politica_rolos"],
+                "perda_por_peca_m": calc_rolos["perda_por_peca_m"],
+                "quantidade_pecas": calc_rolos["quantidade_pecas"],
+                "perda_metros": calc_rolos["perda_metros"],
+                "rolos_disponiveis": calc_rolos["rolos_disponiveis"],
+                "rolos_equivalentes_consumo": calc_rolos["rolos_equivalentes_consumo"],
+                "rolos_equivalentes_consumo_margem": calc_rolos["rolos_equivalentes_consumo_margem"],
+                "rolos_extras_perda": calc_rolos["rolos_extras_perda"],
+                "rolos_equivalentes_total": calc_rolos["rolos_equivalentes_total"],
+                "rolos_equivalentes_total_margem": calc_rolos["rolos_equivalentes_total_margem"],
+            }
+
+        aviso_rolo = (
+            "Comprimento do rolo (m) não cadastrado no material — quantidade de rolos não calculada."
+            if comprimento_rolo_m <= 0 and metros_total_margem > 0 and not usa_massa_kg
+            else None
+        )
+        return anexar_massa_isolacao({
             "calculavel": True,
             "motivo_indisponivel": None,
+            "aviso": aviso_rolo,
             "material": fita,
+            "comprimento_rolo_m": comprimento_rolo_m,
             "voltas_barra": self._ceil_int(voltas_exact),
             "camadas": n_camadas,
             "sobreposicao_pct": sobreposicao_pct,
+            "base_calculo": {
+                "largura_fita_mm": largura_fita_mm,
+                "espessura_fita_mm": self._dec(self._get_attr(fita, "espessura_mm")),
+                "comprimento_rolo_m": comprimento_rolo_m,
+                "sobreposicao_pct": sobreposicao_pct,
+                "passo_fita_mm": passo_mm,
+                "camadas": n_camadas,
+                "espessura_parede_mm": self.parede_isolacao_mm,
+                "voltas_calculadas": voltas_exact,
+                "n_bobinas": self.n_bobinas,
+                "trechos": [{
+                    "comprimento_mm": comprimento_aplicacao_mm,
+                    "perimetro_mm": perimetro_mm,
+                }],
+            },
             "metros_barra": metros_bobina,
             "metros_barra_margem": metros_bobina_margem,
             "metros_total": metros_total,
@@ -488,29 +531,64 @@ class BobinaMultiespira:
             "rolos_barra_margem": rolos_bobina_margem,
             "rolos_total": rolos_total,
             "rolos_total_margem": rolos_total_margem,
-        }
+            **campos_politica,
+        }, fita)
 
     # ==========================================================================
     # 3. ISOLAÇÃO ENTRE ESPIRAS / PANQUECA
     # ==========================================================================
     def _calcular_isolacao_espiras(self):
         if self.n_espiras_bobina <= 1:
-            self.resultado_iso_espiras = {
+            comp_rolo_zero = self._dec(self._get_attr(self.iso_espiras, "comprimento_rolo_m"))
+            campos_politica_zero: dict = {}
+            if self.politica_rolos_fita == POLITICA_ROLOS_PERDA_FIXA:
+                calc_zero = calcular_rolos_fita_com_perda(
+                    metros_total=Decimal("0"),
+                    metros_total_margem=Decimal("0"),
+                    quantidade_pecas=self.n_bobinas,
+                    comprimento_rolo_m=comp_rolo_zero,
+                )
+                campos_politica_zero = {
+                    "politica_rolos": calc_zero["politica_rolos"],
+                    "perda_por_peca_m": calc_zero["perda_por_peca_m"],
+                    "quantidade_pecas": calc_zero["quantidade_pecas"],
+                    "perda_metros": calc_zero["perda_metros"],
+                    "rolos_disponiveis": calc_zero["rolos_disponiveis"],
+                    "rolos_equivalentes_consumo": calc_zero["rolos_equivalentes_consumo"],
+                    "rolos_equivalentes_consumo_margem": calc_zero["rolos_equivalentes_consumo_margem"],
+                    "rolos_extras_perda": calc_zero["rolos_extras_perda"],
+                    "rolos_equivalentes_total": calc_zero["rolos_equivalentes_total"],
+                    "rolos_equivalentes_total_margem": calc_zero["rolos_equivalentes_total_margem"],
+                }
+            self.resultado_iso_espiras = anexar_massa_isolacao({
                 "calculavel": True,
                 "motivo_indisponivel": None,
                 "material": self.iso_espiras,
+                "comprimento_rolo_m": comp_rolo_zero,
+                "base_calculo": {
+                    "espiras_por_bobina": self.n_espiras_bobina,
+                    "interfaces_entre_espiras": max(0, self.n_espiras_bobina - 1),
+                    "comprimento_espira_media_mm": self.comprimento_espira_media_mm,
+                    "espessura_isolacao_mm": self._dec(self._get_attr(self.iso_espiras, "espessura_mm")),
+                    "n_bobinas": self.n_bobinas,
+                    "comprimento_rolo_m": comp_rolo_zero,
+                },
                 "metros_barra": Decimal("0"),
+                "metros_barra_margem": Decimal("0"),
                 "metros_total": Decimal("0"),
                 "metros_total_margem": Decimal("0"),
+                "rolos_total": 0,
                 "rolos_total_margem": 0,
-            }
+                **campos_politica_zero,
+            }, self.iso_espiras)
             return
 
+        usa_massa_espiras = obter_metros_por_kg_isolacao(self.iso_espiras) is not None
         valido, erro = self._validar_material_e_campos(
             "Isolacao entre espiras",
             self.iso_espiras,
             campos_obrigatorios=[("espessura_mm", "Espessura (mm)")],
-            campos_opcionais_aviso=[("comprimento_rolo_m", "Comprimento do rolo (m)")],
+            campos_opcionais_aviso=None if usa_massa_espiras else [("comprimento_rolo_m", "Comprimento do rolo (m)")],
         )
         if not valido:
             self.resultado_iso_espiras = {"calculavel": False, "motivo_indisponivel": erro}
@@ -518,19 +596,63 @@ class BobinaMultiespira:
 
         # Separador contínuo entre cada par de espiras adjacentes: (N_espiras - 1) voltas completas
         metros_bobina = (Decimal(self.n_espiras_bobina - 1) * self.comprimento_espira_media_mm) / Decimal("1000")
+        metros_bobina_margem = self._com_margem(metros_bobina)
         metros_total = metros_bobina * Decimal(self.n_bobinas)
         metros_total_margem = self._com_margem(metros_total)
         comp_rolo_m = self._dec(self._get_attr(self.iso_espiras, "comprimento_rolo_m"))
 
-        self.resultado_iso_espiras = {
+        rolos_total = self._ceil_int(metros_total / comp_rolo_m) if comp_rolo_m > 0 else 0
+        rolos_total_margem = self._ceil_int(metros_total_margem / comp_rolo_m) if comp_rolo_m > 0 else 0
+        campos_politica: dict = {}
+        if self.politica_rolos_fita == POLITICA_ROLOS_PERDA_FIXA:
+            calc_rolos = calcular_rolos_fita_com_perda(
+                metros_total=metros_total,
+                metros_total_margem=metros_total_margem,
+                quantidade_pecas=self.n_bobinas,
+                comprimento_rolo_m=comp_rolo_m,
+            )
+            rolos_total = calc_rolos["rolos_total"]
+            rolos_total_margem = calc_rolos["rolos_total_margem"]
+            campos_politica = {
+                "politica_rolos": calc_rolos["politica_rolos"],
+                "perda_por_peca_m": calc_rolos["perda_por_peca_m"],
+                "quantidade_pecas": calc_rolos["quantidade_pecas"],
+                "perda_metros": calc_rolos["perda_metros"],
+                "rolos_disponiveis": calc_rolos["rolos_disponiveis"],
+                "rolos_equivalentes_consumo": calc_rolos["rolos_equivalentes_consumo"],
+                "rolos_equivalentes_consumo_margem": calc_rolos["rolos_equivalentes_consumo_margem"],
+                "rolos_extras_perda": calc_rolos["rolos_extras_perda"],
+                "rolos_equivalentes_total": calc_rolos["rolos_equivalentes_total"],
+                "rolos_equivalentes_total_margem": calc_rolos["rolos_equivalentes_total_margem"],
+            }
+
+        aviso_rolo = (
+            "Comprimento do rolo (m) não cadastrado no material — quantidade de rolos não calculada."
+            if comp_rolo_m <= 0 and metros_total_margem > 0 and not usa_massa_espiras
+            else None
+        )
+        self.resultado_iso_espiras = anexar_massa_isolacao({
             "calculavel": True,
             "motivo_indisponivel": None,
+            "aviso": aviso_rolo,
             "material": self.iso_espiras,
+            "comprimento_rolo_m": comp_rolo_m,
+            "base_calculo": {
+                "espiras_por_bobina": self.n_espiras_bobina,
+                "interfaces_entre_espiras": max(0, self.n_espiras_bobina - 1),
+                "comprimento_espira_media_mm": self.comprimento_espira_media_mm,
+                "espessura_isolacao_mm": self._dec(self._get_attr(self.iso_espiras, "espessura_mm")),
+                "n_bobinas": self.n_bobinas,
+                "comprimento_rolo_m": comp_rolo_m,
+            },
             "metros_barra": metros_bobina,
+            "metros_barra_margem": metros_bobina_margem,
             "metros_total": metros_total,
             "metros_total_margem": metros_total_margem,
-            "rolos_total_margem": self._ceil_int(metros_total_margem / comp_rolo_m) if comp_rolo_m > 0 else 0,
-        }
+            "rolos_total": rolos_total,
+            "rolos_total_margem": rolos_total_margem,
+            **campos_politica,
+        }, self.iso_espiras)
 
     # ==========================================================================
     # 4. ISOLAÇÃO PRINCIPAL (PREPREG)
@@ -540,7 +662,7 @@ class BobinaMultiespira:
             self.parametros.get("sobreposicao_iso_panqueca_pct", "50")
         )
         if not sobreposicao_pct.is_finite() or sobreposicao_pct < 0 or sobreposicao_pct >= 100:
-            motivo = "A sobreposi??o da isola??o da panqueca deve ser maior ou igual a 0% e menor que 100%."
+            motivo = "A sobreposição da isolação da panqueca deve ser maior ou igual a 0% e menor que 100%."
             self._registrar_pendencia("Isolacao da Panqueca", motivo, tipo="erro")
             self.resultado_iso_panqueca = self._resultado_fita_indisponivel(motivo)
             return
@@ -627,40 +749,106 @@ class BobinaMultiespira:
     # 6. ARMALON E TERMORRETRÁTIL
     # ==========================================================================
     def _calcular_armalon(self):
+        folga = self._dec(self.parametros.get("folga_tira_armalon_mm", "0"))
+        if self.tipo_bobinado == "cavalete":
+            comprimento_tira = self.H + Decimal("250")
+            formula_tira = "parte_reta + 250 mm (regra da bobina Cavalete)"
+        else:
+            comprimento_tira = self.H + (self.G / Decimal("2")) + (self.I / Decimal("2"))
+            formula_tira = "parte_reta + metade de cada cabeceira"
         if not self.geometria_valida:
-            self.resultado_armalon = {"calculavel": False, "motivo_indisponivel": self.motivo_geometria_invalida}
+            resultado = calcular_manta_antiaderente(
+                material=self.armalon_adesivado,
+                largura_rolo_mm=self._get_attr(self.armalon_adesivado, "largura_mm"),
+                comprimento_rolo_m=self._get_attr(self.armalon_adesivado, "comprimento_rolo_m"),
+                largura_secao_mm=0,
+                altura_secao_mm=0,
+                comprimento_tira_mm=0,
+                n_pernas=2,
+                n_pecas=self.n_bobinas,
+                fator_margem=self.fator_margem,
+                folga_tira_mm=folga,
+            )
+            resultado["motivo_indisponivel"] = self.motivo_geometria_invalida
+            self.resultado_armalon = resultado
             return
 
+        usa_massa_armalon = obter_metros_por_kg_isolacao(self.armalon_adesivado) is not None
         valido, erro = self._validar_material_e_campos(
-            "Isolação Antiaderente (Armalon)",
+            "Isola\u00e7\u00e3o Antiaderente (Armalon)",
             self.armalon_adesivado,
             campos_obrigatorios=[("largura_mm", "Largura do rolo/manta (mm)")],
-            campos_opcionais_aviso=[("comprimento_rolo_m", "Comprimento do rolo (m)")],
+            campos_opcionais_aviso=None if usa_massa_armalon else [("comprimento_rolo_m", "Comprimento do rolo (m)")],
         )
+        resultado = calcular_manta_antiaderente(
+            material=self.armalon_adesivado,
+            largura_rolo_mm=self._get_attr(self.armalon_adesivado, "largura_mm"),
+            comprimento_rolo_m=self._get_attr(self.armalon_adesivado, "comprimento_rolo_m"),
+            largura_secao_mm=self.largura_barra_isolada_mm,
+            altura_secao_mm=self.altura_barra_isolada_reta_mm,
+            comprimento_tira_mm=comprimento_tira,
+            n_pernas=2,
+            n_pecas=self.n_bobinas,
+            fator_margem=self.fator_margem,
+            folga_tira_mm=folga,
+        )
+        resultado["base_calculo"] = {
+            "formula_comprimento_tira": formula_tira,
+            "parte_reta_mm": self.H,
+            "cabeceira_a_mm": self.G,
+            "cabeceira_b_mm": self.I,
+            "comprimento_tira_mm": comprimento_tira,
+        }
         if not valido:
-            self.resultado_armalon = {"calculavel": False, "motivo_indisponivel": erro}
+            resultado["calculavel"] = False
+            resultado["motivo_indisponivel"] = erro
+        elif not resultado["calculavel"]:
+            self._registrar_pendencia(
+                "Isola\u00e7\u00e3o Antiaderente (Armalon)",
+                resultado["motivo_indisponivel"],
+                tipo="erro",
+            )
+        self.resultado_armalon = anexar_massa_isolacao(resultado, self.armalon_adesivado)
+
+    def _calcular_protecao_forma_sem_adesivo(self):
+        material = self.protecao_forma_sem_adesivo
+        if not self.geometria_valida:
+            resultado = calcular_manta_antiaderente(
+                material=material,
+                largura_rolo_mm=self._get_attr(material, "largura_mm"),
+                comprimento_rolo_m=self._get_attr(material, "comprimento_rolo_m"),
+                largura_secao_mm=0,
+                altura_secao_mm=0,
+                comprimento_tira_mm=0,
+                n_pernas=2,
+                n_pecas=self.n_bobinas,
+                fator_margem=self.fator_margem,
+            )
+            resultado["motivo_indisponivel"] = "Geometria nua indisponivel para protecao de forma."
+            self.resultado_protecao_forma_sem_adesivo = resultado
             return
 
-        largura_rolo_mm = self._dec(self._get_attr(self.armalon_adesivado, "largura_mm"))
-        comp_rolo_m = self._dec(self._get_attr(self.armalon_adesivado, "comprimento_rolo_m"))
-
-        n_faixas_bobina = self._ceil_int(self.comprimento_isolado_mm / largura_rolo_mm) if self.comprimento_isolado_mm > 0 else 0
-        metros_bobina = (Decimal(n_faixas_bobina) * self.perimetro_ext_reta_mm) / Decimal("1000")
-        metros_total = metros_bobina * Decimal(self.n_bobinas)
-        metros_total_margem = self._com_margem(metros_total)
-
-        self.resultado_armalon = {
-            "calculavel": True,
-            "motivo_indisponivel": None,
-            "material": self.armalon_adesivado,
-            "n_faixas_barra": n_faixas_bobina,
-            "metros_barra": metros_bobina,
-            "metros_barra_margem": self._com_margem(metros_bobina),
-            "metros_total": metros_total,
-            "metros_total_margem": metros_total_margem,
-            "rolos_total": self._ceil_int(metros_total / comp_rolo_m) if comp_rolo_m > 0 else 0,
-            "rolos_total_margem": self._ceil_int(metros_total_margem / comp_rolo_m) if comp_rolo_m > 0 else 0,
-        }
+        usa_massa_prot = obter_metros_por_kg_isolacao(material) is not None
+        valido, erro = self._validar_material_e_campos(
+            "Protecao de forma sem adesivo", material,
+            campos_obrigatorios=[("largura_mm", "Largura do rolo/manta (mm)")],
+            campos_opcionais_aviso=None if usa_massa_prot else [("comprimento_rolo_m", "Comprimento do rolo (m)")],
+        )
+        resultado = calcular_manta_antiaderente(
+            material=material,
+            largura_rolo_mm=self._get_attr(material, "largura_mm"),
+            comprimento_rolo_m=self._get_attr(material, "comprimento_rolo_m"),
+            largura_secao_mm=self.largura_feixe_mm,
+            altura_secao_mm=self.altura_feixe_reta_mm,
+            comprimento_tira_mm=self.comprimento_isolado_mm,
+            n_pernas=2,
+            n_pecas=self.n_bobinas,
+            fator_margem=self.fator_margem,
+        )
+        if not valido:
+            resultado["calculavel"] = False
+            resultado["motivo_indisponivel"] = erro
+        self.resultado_protecao_forma_sem_adesivo = anexar_massa_isolacao(resultado, material)
 
     def _calcular_termoretratil(self):
         valido, erro = self._validar_material_e_campos(
@@ -688,6 +876,11 @@ class BobinaMultiespira:
             "metros_total_margem": metros_total_margem,
             "rolos_total": self._ceil_int(metros_total / comp_rolo_m) if comp_rolo_m > 0 else 0,
             "rolos_total_margem": self._ceil_int(metros_total_margem / comp_rolo_m) if comp_rolo_m > 0 else 0,
+            "base_calculo": {
+                "metros_por_bobina": metros_bobina,
+                "n_bobinas": self.n_bobinas,
+                "comprimento_rolo_m": comp_rolo_m,
+            },
         }
 
     # ==========================================================================
@@ -724,21 +917,21 @@ class BobinaMultiespira:
                 "componentes": self._explodir_sistema_componentes(self.verniz_condutivo, kg_total, kg_total_margem),
             }
 
-        # 7.2 Consolidação Condutores (Iso 3004 A/B)
-        valido_3004, erro_3004 = self._validar_material_e_campos(
-            "Consolidação de Condutores (Iso 3004 A/B)",
+        # 7.2 Resina para consolidação
+        resina_valida, erro_resina = self._validar_material_e_campos(
+            "Resina para consolidação",
             self.consolidacao_condutores,
             campos_obrigatorios=[],
             campos_opcionais_aviso=[("quantidade_embalagem", "Peso/Volume por embalagem")],
         )
-        if not valido_3004:
-            self.resultado_iso_3004 = {"calculavel": False, "motivo_indisponivel": erro_3004}
+        if not resina_valida:
+            self.resultado_resina_consolidacao = {"calculavel": False, "motivo_indisponivel": erro_resina}
         else:
-            g_bobina = self._dec(self.parametros.get("iso3004_gramas_bobina", "60"))
+            g_bobina = self._dec(self.parametros.get("resina_consolidacao_gramas_bobina", "60"))
             emb_kg = self._dec(self._get_attr(self.consolidacao_condutores, "quantidade_embalagem") or "5")
             kg_total = (g_bobina / Decimal("1000")) * n_bobinas_dec
             kg_total_margem = self._com_margem(kg_total)
-            self.resultado_iso_3004 = {
+            self.resultado_resina_consolidacao = {
                 "calculavel": True,
                 "motivo_indisponivel": None,
                 "material": self.consolidacao_condutores,
@@ -791,6 +984,26 @@ class BobinaMultiespira:
                 "componentes": self._explodir_sistema_componentes(self.resina_f, f_total, f_margem),
             }
 
+        valido_tinta, erro_tinta = self._validar_material_e_campos(
+            "Tinta", self.tinta_acabamento, campos_obrigatorios=[],
+            campos_opcionais_aviso=[("quantidade_embalagem", "Peso por embalagem")],
+        )
+        if not valido_tinta:
+            self.resultado_tinta = {"calculavel": False, "motivo_indisponivel": erro_tinta}
+        else:
+            gramas_tinta = self._dec(self.parametros.get("tinta_gramas_bobina", "60"))
+            tinta_kg = (gramas_tinta / Decimal("1000")) * n_bobinas_dec
+            tinta_margem = self._com_margem(tinta_kg)
+            embalagem = self._dec(self._get_attr(self.tinta_acabamento, "quantidade_embalagem") or 0)
+            self.resultado_tinta = {
+                "calculavel": True, "motivo_indisponivel": None, "material": self.tinta_acabamento,
+                "gramas_barra": gramas_tinta, "kg_total": tinta_kg, "kg_total_margem": tinta_margem,
+                "embalagem_kg": embalagem,
+                "embalagens_total": self._ceil_int(tinta_kg / embalagem) if embalagem > 0 else 0,
+                "embalagens_total_margem": self._ceil_int(tinta_margem / embalagem) if embalagem > 0 else 0,
+                "componentes": self._explodir_sistema_componentes(self.tinta_acabamento, tinta_kg, tinta_margem),
+            }
+
         # 7.5 Massa Condutiva
         valido_massa, erro_massa = self._validar_material_e_campos(
             "Massa Condutiva", self.massa_condutiva, campos_obrigatorios=[]
@@ -798,30 +1011,19 @@ class BobinaMultiespira:
         if not valido_massa:
             self.resultado_massa_condutiva = {"calculavel": False, "motivo_indisponivel": erro_massa}
         else:
-            massa_a = (Decimal("1.0") / Decimal("5")) * n_bobinas_dec
-            massa_b = (Decimal("0.4") / Decimal("5")) * n_bobinas_dec
-            massa_total = massa_a + massa_b
+            massa_total = (Decimal("1.4") / Decimal("5")) * n_bobinas_dec
             massa_margem = self._com_margem(massa_total)
             componentes = self._explodir_sistema_componentes(self.massa_condutiva, massa_total, massa_margem)
             if not componentes:
-                componentes = [
-                    {
-                        "papel": "Componente A (Base)",
-                        "codigo_material": None,
-                        "nome": "Massa Condutiva - Parte A",
-                        "proporcao": Decimal("100"),
-                        "kg_total": massa_a,
-                        "kg_total_margem": self._com_margem(massa_a),
-                    },
-                    {
-                        "papel": "Componente B (Endurecedor)",
-                        "codigo_material": None,
-                        "nome": "Massa Condutiva - Parte B",
-                        "proporcao": Decimal("40"),
-                        "kg_total": massa_b,
-                        "kg_total_margem": self._com_margem(massa_b),
-                    },
-                ]
+                componentes = self._explodir_sistema_componentes(
+                    {"nome": "Massa Condutiva", "proporcao_mistura": "100:40"},
+                    massa_total,
+                    massa_margem,
+                )
+            comp_a = componentes[0] if componentes else {}
+            comp_b = componentes[1] if len(componentes) > 1 else {}
+            massa_a = Decimal(str(comp_a.get("kg_total", 0) or 0))
+            massa_b = Decimal(str(comp_b.get("kg_total", 0) or 0))
             self.resultado_massa_condutiva = {
                 "calculavel": True,
                 "motivo_indisponivel": None,

@@ -3,6 +3,16 @@ from __future__ import annotations
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
+from .perfis_ranhura import (
+    construir_perfil_ranhura_tipo_1,
+    construir_perfil_ranhura_tipo_2,
+    eh_ranhura_tipo_1,
+    eh_ranhura_tipo_2,
+    tem_cota_f_ranhura_tipo_1,
+    verificar_interferencia_cunha_tipo_1,
+    verificar_interferencia_cunha_tipo_2,
+)
+
 
 def _attr(obj: Any, name: str, default=None):
     if obj is None:
@@ -286,3 +296,363 @@ def construir_visualizacao_bobinagem(calculos: dict) -> dict:
         "aviso": " ".join(warnings) if warnings else None,
         "secoes": sections,
     }
+
+
+def _ler_atributo_numerico(obj: Any, name: str) -> float:
+    return _float(_attr(obj, name))
+
+
+def _agrupamento_calcos(perifericos: Any) -> dict[str, list[dict]]:
+    grupos: dict[str, list[dict]] = {"fundo": [], "meio": [], "topo": []}
+    if perifericos is None:
+        return grupos
+    manager = _attr(perifericos, "calcos_ranhura")
+    if manager is None:
+        return grupos
+    try:
+        registros = manager.all()
+    except Exception:
+        registros = manager if isinstance(manager, (list, tuple)) else []
+    for item in registros:
+        posicao = str(_attr(item, "posicao", ""))
+        if posicao not in grupos:
+            continue
+        espessura = _ler_atributo_numerico(item, "espessura_mm")
+        quantidade = int(_float(_attr(item, "quantidade", 1)))
+        grupos[posicao].append({
+            "id": _attr(item, "pk", _attr(item, "id")),
+            "posicao": posicao,
+            "ordem": int(_float(_attr(item, "ordem", 0))),
+            "espessura_mm": espessura,
+            "quantidade": quantidade,
+            "total_mm": espessura * quantidade,
+        })
+    for itens in grupos.values():
+        itens.sort(key=lambda item: (item["ordem"], item["id"] or 0))
+    return grupos
+
+
+def _definir_cunha(geo: Any, slot_top_y: float, largura_slot: float) -> dict | None:
+    tipo = str(_attr(geo, "tipo_calco", "") or "")
+    tipo = {
+        "calco1": "trapezoidal",
+        "calco2": "hexagonal",
+        "calco3": "retangular",
+        "calco4": "oblongo",
+    }.get(tipo, tipo)
+    a = _ler_atributo_numerico(geo, "calco_a")
+    b = _ler_atributo_numerico(geo, "calco_b")
+    c = _ler_atributo_numerico(geo, "calco_c")
+    comprimento = _ler_atributo_numerico(geo, "calco_d")
+    centro = largura_slot / 2
+
+    if tipo == "trapezoidal":
+        largura_base, largura_topo, altura = a, b, c
+        if min(largura_base, largura_topo, altura) <= 0:
+            return None
+        y = slot_top_y - altura
+        pontos = [
+            {"x": centro - largura_topo / 2, "y": y},
+            {"x": centro + largura_topo / 2, "y": y},
+            {"x": centro + largura_base / 2, "y": slot_top_y},
+            {"x": centro - largura_base / 2, "y": slot_top_y},
+        ]
+        largura = max(largura_base, largura_topo)
+    elif tipo == "hexagonal":
+        largura_maxima, largura_faces, altura = a, b, c
+        if min(largura_maxima, largura_faces, altura) <= 0 or largura_faces > largura_maxima:
+            return None
+        y = slot_top_y - altura
+        meio = y + altura / 2
+        pontos = [
+            {"x": centro - largura_faces / 2, "y": y},
+            {"x": centro + largura_faces / 2, "y": y},
+            {"x": centro + largura_maxima / 2, "y": meio},
+            {"x": centro + largura_faces / 2, "y": slot_top_y},
+            {"x": centro - largura_faces / 2, "y": slot_top_y},
+            {"x": centro - largura_maxima / 2, "y": meio},
+        ]
+        largura = largura_maxima
+    elif tipo == "retangular":
+        largura, altura = a, b
+        if min(largura, altura) <= 0:
+            return None
+        y = slot_top_y - altura
+        pontos = [
+            {"x": centro - largura / 2, "y": y},
+            {"x": centro + largura / 2, "y": y},
+            {"x": centro + largura / 2, "y": slot_top_y},
+            {"x": centro - largura / 2, "y": slot_top_y},
+        ]
+    elif tipo == "oblongo":
+        largura, altura, raio = a, b, c
+        if min(largura, altura, raio) <= 0 or raio > min(largura / 2, altura / 2):
+            return None
+        y = slot_top_y - altura
+        pontos = []
+    else:
+        return None
+
+    return {
+        "tipo": tipo,
+        "largura_mm": largura,
+        "altura_mm": altura,
+        "comprimento_mm": comprimento,
+        "raio_mm": c if tipo == "oblongo" else 0,
+        "x_mm": centro - largura / 2,
+        "y_mm": y,
+        "pontos": pontos,
+        "base_mm": a,
+        "topo_mm": b,
+    }
+
+
+def anexar_enchimento_ranhura(
+    visualizacao: dict | None,
+    geometria: Any,
+    perifericos: Any = None,
+) -> dict | None:
+    if not isinstance(visualizacao, dict):
+        return visualizacao
+    resultado = dict(visualizacao)
+    if geometria is None:
+        resultado["enchimento_ranhura"] = {
+            "valido": False,
+            "aviso": "Cadastre a geometria da ranhura e a cunha na m\u00e1quina.",
+        }
+        return resultado
+
+    tipo_canal = str(_attr(geometria, "tipo_canal", "duplo") or "duplo")
+    tipo_ranhura = str(_attr(geometria, "tipo_ranhura", "") or "ranhura1")
+    secoes = resultado.get("secoes") or []
+
+    eh_tipo_1 = eh_ranhura_tipo_1(tipo_ranhura)
+    eh_tipo_2 = eh_ranhura_tipo_2(tipo_ranhura)
+    cota_f = _attr(geometria, "ranhura_f")
+    tipo_1_com_encaixe = eh_tipo_1 and tem_cota_f_ranhura_tipo_1(cota_f)
+    contorno_ranhura = None
+    largura_encaixe = None
+
+    if eh_tipo_2 or tipo_1_com_encaixe:
+        cotas = {
+            campo: _attr(geometria, campo)
+            for campo in ("ranhura_a", "ranhura_b", "ranhura_c", "ranhura_d", "ranhura_e")
+        }
+        perfil = (
+            construir_perfil_ranhura_tipo_1(**cotas, ranhura_f=cota_f)
+            if tipo_1_com_encaixe
+            else construir_perfil_ranhura_tipo_2(**cotas)
+        )
+        if not perfil["valido"]:
+            resultado["enchimento_ranhura"] = {
+                "valido": False,
+                "aviso": perfil["aviso"],
+                "tipo_ranhura": tipo_ranhura,
+            }
+            return resultado
+        if tipo_canal not in ("cheia", "duplo"):
+            resultado["enchimento_ranhura"] = {
+                "valido": False,
+                "aviso": "Selecione canal cheio ou duplo na geometria da m\u00e1quina.",
+                "tipo_ranhura": tipo_ranhura,
+            }
+            return resultado
+        altura_total = perfil["altura_total_mm"]
+        largura = perfil["largura_mm"]
+        altura_util = perfil["altura_util_mm"]
+        altura_ombro = perfil["altura_ombro_mm"]
+        largura_boca = perfil["largura_boca_mm"]
+        altura_ombro_cadastrada = perfil["abertura_mm"]
+        inicio_util_y = perfil["inicio_util_y_mm"]
+        largura_encaixe = perfil.get("largura_encaixe_mm")
+        contorno_ranhura = perfil["contorno_ranhura"]
+    else:
+        altura_total = _ler_atributo_numerico(geometria, "ranhura_a")
+        largura = _ler_atributo_numerico(geometria, "ranhura_b")
+        altura_util = _ler_atributo_numerico(geometria, "ranhura_c")
+        altura_ombro_cadastrada = _ler_atributo_numerico(geometria, "ranhura_d")
+        largura_boca_cadastrada = _ler_atributo_numerico(geometria, "ranhura_e")
+        if min(altura_total, largura, altura_util) <= 0 or altura_total <= altura_util:
+            resultado["enchimento_ranhura"] = {
+                "valido": False,
+                "aviso": "Informe A, B e C da ranhura; A deve ser maior que C.",
+            }
+            return resultado
+        if tipo_canal not in ("cheia", "duplo"):
+            resultado["enchimento_ranhura"] = {"valido": False, "aviso": "Selecione canal cheio ou duplo na geometria da m\u00e1quina."}
+            return resultado
+        if altura_ombro_cadastrada < 0 or altura_ombro_cadastrada > altura_total:
+            resultado["enchimento_ranhura"] = {
+                "valido": False,
+                "aviso": "A medida D do ressalto deve estar entre zero e A.",
+            }
+            return resultado
+        if largura_boca_cadastrada < 0:
+            resultado["enchimento_ranhura"] = {
+                "valido": False,
+                "aviso": "A largura E da boca da ranhura deve ser positiva ou ficar vazia.",
+            }
+            return resultado
+        altura_ombro = altura_ombro_cadastrada if altura_ombro_cadastrada > 0 else altura_total - altura_util
+        largura_boca = largura_boca_cadastrada if largura_boca_cadastrada > 0 else largura
+        inicio_util_y = altura_total - altura_util
+
+    cunha = _definir_cunha(geometria, altura_ombro, largura)
+    if cunha is None:
+        resultado["enchimento_ranhura"] = {
+            "valido": False,
+            "aviso": "Preencha o formato e as dimens\u00f5es da cunha na aba Geom\u00e9tricos.",
+            "tipo_ranhura": tipo_ranhura,
+        }
+        return resultado
+
+    por_posicao = {str(sec.get("posicao")): sec for sec in secoes}
+    secao_base = (
+        por_posicao.get("unica")
+        or por_posicao.get("compartilhada")
+        or (secoes[0] if secoes else None)
+    )
+    if tipo_canal == "cheia":
+        pernas_secoes = [("unica", por_posicao.get("fundo") or por_posicao.get("topo") or secao_base)]
+    else:
+        topo_secao = por_posicao.get("topo") or por_posicao.get("compartilhada") or secao_base
+        fundo_secao = por_posicao.get("fundo") or por_posicao.get("compartilhada") or secao_base
+        pernas_secoes = [("superior", topo_secao), ("inferior", fundo_secao)]
+
+    if not pernas_secoes or any(not sec or not sec.get("valido") or not sec.get("envelope") for _, sec in pernas_secoes):
+        resultado["enchimento_ranhura"] = {
+            "valido": False,
+            "aviso": "A secao calculada da bobina ou barra esta incompleta.",
+        }
+        return resultado
+
+    grupos = _agrupamento_calcos(perifericos)
+    alturas = {
+        pos: sum(item["total_mm"] for item in itens)
+        for pos, itens in grupos.items()
+    }
+    altura_pernas = [float(sec.get("altura_mm", 0)) for _, sec in pernas_secoes]
+    altura_empilhada = sum(altura_pernas) + alturas["fundo"] + alturas["topo"]
+    if tipo_canal == "duplo":
+        altura_empilhada += alturas["meio"]
+    alturas_livres = altura_util - altura_empilhada
+
+    componentes: list[dict] = []
+    cursor = altura_total
+
+    def add_calcos(posicao: str) -> None:
+        nonlocal cursor
+        for item in grupos[posicao]:
+            cursor -= item["total_mm"]
+            componentes.append({
+                "tipo": "calco",
+                **item,
+                "x_mm": 0,
+                "y_mm": cursor,
+                "largura_mm": largura,
+                "altura_desenho_mm": item["total_mm"],
+            })
+
+    def add_perna(label: str, secao: dict) -> None:
+        nonlocal cursor
+        leg_w = float(secao.get("largura_mm", 0))
+        leg_h = float(secao.get("altura_mm", 0))
+        cursor -= leg_h
+        componentes.append({
+            "tipo": "perna",
+            "posicao": label,
+            "x_mm": (largura - leg_w) / 2,
+            "y_mm": cursor,
+            "largura_mm": leg_w,
+            "altura_desenho_mm": leg_h,
+            "secao": secao,
+        })
+
+    add_calcos("fundo")
+    if len(pernas_secoes) == 1:
+        add_perna(pernas_secoes[0][0], pernas_secoes[0][1])
+    else:
+        add_perna("inferior", pernas_secoes[1][1])
+        add_calcos("meio")
+        add_perna("superior", pernas_secoes[0][1])
+    add_calcos("topo")
+
+    avisos = []
+    if alturas_livres < -0.01:
+        avisos.append("Bobinas, barras e cal\u00e7os excedem a altura \u00fatil C.")
+    elif alturas_livres > 0.01:
+        avisos.append("H\u00e1 altura \u00fatil C sem componentes informados.")
+    if tipo_canal == "cheia" and grupos["meio"]:
+        avisos.append("Cal\u00e7os de meio est\u00e3o cadastrados, mas o canal cheio possui uma \u00fanica perna.")
+    if eh_tipo_2:
+        aviso_cunha_t2 = verificar_interferencia_cunha_tipo_2(
+            cunha,
+            largura_b=largura,
+            altura_rampas=altura_ombro,
+            largura_boca_e=largura_boca,
+        )
+        if aviso_cunha_t2:
+            avisos.append(aviso_cunha_t2)
+    elif largura_encaixe is not None:
+        aviso_cunha = verificar_interferencia_cunha_tipo_1(
+            cunha, largura_b=largura, altura_encaixe=altura_ombro,
+            largura_boca_e=largura_boca, largura_encaixe_f=largura_encaixe,
+        )
+        if aviso_cunha:
+            avisos.append(aviso_cunha)
+    elif cunha["largura_mm"] > largura:
+        avisos.append("A cunha ultrapassa a largura B da ranhura; a geometria foi mantida.")
+    larguras_pernas = [float(sec.get("largura_mm", 0)) for _, sec in pernas_secoes]
+    if any(largura_perna > largura + 0.01 for largura_perna in larguras_pernas):
+        avisos.append("A largura externa isolada da bobina/barra excede B.")
+    elif any(largura_perna >= largura - 0.01 for largura_perna in larguras_pernas):
+        avisos.append("A bobina/barra ocupa praticamente toda a largura B; não há folga lateral visível.")
+    if not eh_tipo_2 and not tipo_1_com_encaixe and altura_ombro_cadastrada > 0 and abs(altura_ombro_cadastrada - (altura_total - altura_util)) > 0.01:
+        avisos.append("A medida D difere de A - C; confira a altura do ressalto superior.")
+    if abs(cunha["altura_mm"] - (altura_total - altura_util)) > 0.01:
+        avisos.append("A altura da cunha difere do acrescimo A - C da ranhura.")
+    if cunha["comprimento_mm"] <= 0:
+        avisos.append("Informe L, comprimento da cunha; ele n\u00e3o altera o corte transversal.")
+
+    if eh_tipo_1 and not tipo_1_com_encaixe:
+        avisos.append("Informe a largura do encaixe (F) para desenhar as rampas e os ombros do Tipo 1.")
+        x_boca_esquerda = (largura - largura_boca) / 2
+        x_boca_direita = (largura + largura_boca) / 2
+        contorno_ranhura = [
+            {"x": x_boca_esquerda, "y": 0},
+            {"x": 0, "y": altura_ombro},
+            {"x": 0, "y": altura_total},
+            {"x": largura, "y": altura_total},
+            {"x": largura, "y": altura_ombro},
+            {"x": x_boca_direita, "y": 0},
+        ]
+
+    maquina_obj = _attr(geometria, "maquina", None)
+    maquina_nome = (
+        str(_attr(maquina_obj, "numero_serie", "") or "").strip()
+        or (str(maquina_obj).strip() if maquina_obj is not None else "")
+        or None
+    )
+
+    resultado["enchimento_ranhura"] = {
+        "valido": True,
+        "aviso": " ".join(avisos) if avisos else None,
+        "maquina_nome": maquina_nome,
+        "tipo_ranhura": tipo_ranhura,
+        "tipo_canal": tipo_canal,
+        "altura_total_mm": altura_total,
+        "largura_mm": largura,
+        "altura_util_mm": altura_util,
+        "abertura_mm": altura_ombro_cadastrada,
+        "altura_ombro_mm": altura_ombro,
+        "largura_boca_mm": largura_boca,
+        **({"largura_encaixe_mm": largura_encaixe} if largura_encaixe is not None else {}),
+        "inicio_util_y_mm": inicio_util_y,
+        "altura_livre_mm": alturas_livres,
+        "altura_empilhada_mm": altura_empilhada,
+        "cunha": cunha,
+        "contorno_ranhura": contorno_ranhura,
+        "grupos_calcos": grupos,
+        "componentes": componentes,
+    }
+    return resultado

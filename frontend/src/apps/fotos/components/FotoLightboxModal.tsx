@@ -1,118 +1,483 @@
-import { useEffect, useState } from 'react'
-import { ChevronLeft, ChevronRight, Download, Star, X } from 'lucide-react'
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent,
+  type PointerEvent,
+  type SyntheticEvent,
+} from 'react'
+import { ChevronLeft, ChevronRight, X } from 'lucide-react'
+import type { MetaEdicaoFotoLightbox, MetaExclusaoFotoLightbox } from '../hooks/useLightboxPaginado'
 import { fotosApi } from '../services/fotosApi'
-import type { EtapaFoto, FotoOS, Fotografo } from '../types'
+import type { EtapaFoto, FotoOS, Fotografo, PermissoesFotos, RespostaEdicaoImagem } from '../types'
+import { FotoEditorImagem } from './FotoEditorImagem'
+import { FotoLightboxPainel } from './FotoLightboxPainel'
+import { FotoLightboxPalco } from './FotoLightboxPalco'
 
 interface Props {
-  fotos: FotoOS[]
-  indice: number
+  foto: FotoOS | null
+  indiceGlobal: number
+  total: number
+  carregando?: boolean
+  erroCarregamento?: string
+  sessaoId: number
   fotografos: Fotografo[]
   etapas: { value: EtapaFoto; label: string }[]
-  onChangeIndice: (indice: number) => void
+  permissoes?: PermissoesFotos
+  onNavegarDelta: (delta: -1 | 1) => void
+  onTentarNovamente?: () => void
   onClose: () => void
-  onUpdated: (foto: FotoOS) => void
-  onDelete: (foto: FotoOS) => void
+  onUpdated: (foto: FotoOS, meta: MetaEdicaoFotoLightbox) => void
+  onNovaFotoCriada: (foto: FotoOS, meta: { sessaoId: number }) => void
+  onDelete: (foto: FotoOS, meta: MetaExclusaoFotoLightbox) => Promise<void>
+  onErroExterno?: (mensagem: string) => void
+  onRevalidarOrigem?: () => void
+  onRestaurarFocoFallback?: () => void
 }
 
-function bytes(value: number | null) {
-  if (!value) return '?'
-  return value > 1024 * 1024 ? (value / 1024 / 1024).toFixed(1) + ' MB' : Math.ceil(value / 1024) + ' KB'
+function ehElementoEditavel(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  if (target.isContentEditable) return true
+  const tag = target.tagName
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'VIDEO'
 }
 
-export function FotoLightboxModal({ fotos, indice, fotografos, etapas, onChangeIndice, onClose, onUpdated, onDelete }: Props) {
-  const foto = fotos[indice]
+function ehCliqueNoBackdrop(
+  dialog: HTMLDialogElement,
+  event: MouseEvent<HTMLDialogElement> | PointerEvent<HTMLDialogElement>,
+): boolean {
+  if (event.target !== dialog) return false
+  const rect = dialog.getBoundingClientRect()
+  return (
+    event.clientX < rect.left ||
+    event.clientX > rect.right ||
+    event.clientY < rect.top ||
+    event.clientY > rect.bottom
+  )
+}
+
+export function FotoLightboxModal({
+  foto,
+  indiceGlobal,
+  total,
+  carregando = false,
+  erroCarregamento = '',
+  sessaoId,
+  fotografos,
+  etapas,
+  permissoes,
+  onNavegarDelta,
+  onTentarNovamente,
+  onClose,
+  onUpdated,
+  onNovaFotoCriada,
+  onDelete,
+  onErroExterno,
+  onRevalidarOrigem,
+  onRestaurarFocoFallback,
+}: Props) {
+  const tituloId = useId()
+  const podeEditar = permissoes?.editar_midia ?? true
+  const podeEnviar = permissoes?.enviar_midia ?? true
+  const podeExcluir = permissoes?.excluir_midia ?? true
+  const podeEditarImagem = podeEditar || podeEnviar
+  const fotoId = foto?.id ?? null
+
   const [legenda, setLegenda] = useState(foto?.legenda ?? '')
   const [etapa, setEtapa] = useState<EtapaFoto>(foto?.etapa ?? '')
   const [fotografoKey, setFotografoKey] = useState('__manter')
   const [destaque, setDestaque] = useState(foto?.destaque_relatorio ?? false)
-  const [zoom, setZoom] = useState(1)
   const [erro, setErro] = useState('')
-  const [salvando, setSalvando] = useState(false)
-  const ehVideo = foto?.tipo_midia === 'video'
+  const [salvoOk, setSalvoOk] = useState(false)
+  const [salvandoIds, setSalvandoIds] = useState<Set<number>>(() => new Set())
+  const [excluindoIds, setExcluindoIds] = useState<Set<number>>(() => new Set())
+  const [editorAlvo, setEditorAlvo] = useState<{ foto: FotoOS; sessaoId: number; indiceOriginal: number } | null>(null)
 
+  const dialogRef = useRef<HTMLDialogElement>(null)
+  const botaoFecharRef = useRef<HTMLButtonElement>(null)
+  const botaoEditarImagemRef = useRef<HTMLButtonElement>(null)
+  const solicitarCancelarEditorRef = useRef<(() => void) | null>(null)
+  const devolverFocoEditarRef = useRef(false)
+  const elementoOrigemFocoRef = useRef<HTMLElement | null>(null)
+  const onRestaurarFocoFallbackRef = useRef(onRestaurarFocoFallback)
+  onRestaurarFocoFallbackRef.current = onRestaurarFocoFallback
+
+  const pointerDownBackdropRef = useRef(false)
+  const montadoRef = useRef(true)
+  const fotoIdAtualRef = useRef<number | null>(fotoId)
+  const salvandoRef = useRef<Set<number>>(new Set())
+  const excluindoRef = useRef<Set<number>>(new Set())
+
+  fotoIdAtualRef.current = fotoId
+
+  useEffect(() => {
+    montadoRef.current = true
+    const dialog = dialogRef.current
+    if (!dialog) {
+      return () => {
+        montadoRef.current = false
+      }
+    }
+
+    elementoOrigemFocoRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null
+
+    const overflowHtmlAnterior = document.documentElement.style.overflow
+    const overflowBodyAnterior = document.body.style.overflow
+    document.documentElement.style.overflow = 'hidden'
+    document.body.style.overflow = 'hidden'
+
+    if (!dialog.open) {
+      dialog.showModal()
+    }
+    botaoFecharRef.current?.focus({ preventScroll: true })
+
+    return () => {
+      montadoRef.current = false
+      document.documentElement.style.overflow = overflowHtmlAnterior
+      document.body.style.overflow = overflowBodyAnterior
+      if (dialog.open) {
+        dialog.close()
+      }
+      const alvoFoco = elementoOrigemFocoRef.current
+      if (alvoFoco && alvoFoco.isConnected && !alvoFoco.hasAttribute('disabled')) {
+        alvoFoco.focus({ preventScroll: true })
+      } else {
+        onRestaurarFocoFallbackRef.current?.()
+      }
+    }
+  }, [])
+
+  // Vincula o estado do formulário ao ID da mídia exibida; respostas de prefetch não resetam edições em andamento.
   useEffect(() => {
     setLegenda(foto?.legenda ?? '')
     setEtapa(foto?.etapa ?? '')
     setDestaque(foto?.destaque_relatorio ?? false)
     setFotografoKey('__manter')
-    setZoom(1)
     setErro('')
-  }, [foto])
+    setSalvoOk(false)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fotoId, sessaoId])
 
+  // Se a sessão mudar, encerra qualquer editor vinculado à sessão anterior.
   useEffect(() => {
-    function teclado(event: KeyboardEvent) {
-      if (event.key === 'Escape') onClose()
-      if (event.target instanceof HTMLVideoElement && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) return
-      if (event.key === 'ArrowLeft') onChangeIndice(Math.max(0, indice - 1))
-      if (event.key === 'ArrowRight') onChangeIndice(Math.min(fotos.length - 1, indice + 1))
-    }
-    window.addEventListener('keydown', teclado)
-    return () => window.removeEventListener('keydown', teclado)
-  }, [fotos.length, indice, onChangeIndice, onClose])
+    setEditorAlvo((atual) => (atual && atual.sessaoId === sessaoId ? atual : null))
+  }, [sessaoId])
 
-  if (!foto) return null
+  // Devolve o foco ao botão Editar imagem quando o editor fecha retornando ao Lightbox.
+  useEffect(() => {
+    if (!editorAlvo && devolverFocoEditarRef.current) {
+      devolverFocoEditarRef.current = false
+      botaoEditarImagemRef.current?.focus({ preventScroll: true })
+    }
+  }, [editorAlvo])
+
+  if (total <= 0) return null
+
+  const editandoImagem = Boolean(editorAlvo && editorAlvo.sessaoId === sessaoId)
+  const salvandoAtual = fotoId !== null && salvandoIds.has(fotoId)
+  const excluindoAtual = fotoId !== null && excluindoIds.has(fotoId)
+  const podeVoltar = indiceGlobal > 0
+  const podeAvancar = indiceGlobal < total - 1
+
+  function onCancelDialog(event: SyntheticEvent<HTMLDialogElement>) {
+    event.preventDefault()
+    event.stopPropagation()
+    if (editandoImagem) {
+      solicitarCancelarEditorRef.current?.()
+      return
+    }
+    onClose()
+  }
+
+  function onKeyDownDialog(event: KeyboardEvent<HTMLDialogElement>) {
+    if (editandoImagem) return
+    if (ehElementoEditavel(event.target)) return
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault()
+      onNavegarDelta(-1)
+    } else if (event.key === 'ArrowRight') {
+      event.preventDefault()
+      onNavegarDelta(1)
+    }
+  }
+
+  function onPointerDownDialog(event: PointerEvent<HTMLDialogElement>) {
+    if (editandoImagem) {
+      pointerDownBackdropRef.current = false
+      return
+    }
+    const dialog = dialogRef.current
+    pointerDownBackdropRef.current = Boolean(
+      dialog && event.button === 0 && ehCliqueNoBackdrop(dialog, event),
+    )
+  }
+
+  function onPointerCancelDialog() {
+    pointerDownBackdropRef.current = false
+  }
+
+  function onClickDialog(event: MouseEvent<HTMLDialogElement>) {
+    if (editandoImagem) {
+      pointerDownBackdropRef.current = false
+      return
+    }
+    const dialog = dialogRef.current
+    const clicouBackdrop = Boolean(
+      dialog && event.button === 0 && pointerDownBackdropRef.current && ehCliqueNoBackdrop(dialog, event),
+    )
+    pointerDownBackdropRef.current = false
+    if (!clicouBackdrop) return
+    event.stopPropagation()
+    onClose()
+  }
+
+  function abrirEditorImagem() {
+    if (!foto || foto.tipo_midia !== 'imagem' || !podeEditarImagem) return
+    if (carregando || salvandoAtual || excluindoAtual) return
+    setEditorAlvo({
+      foto,
+      sessaoId,
+      indiceOriginal: indiceGlobal,
+    })
+  }
+
+  function fecharEditorImagem() {
+    devolverFocoEditarRef.current = true
+    setEditorAlvo(null)
+  }
+
+  function tratarEdicaoImagemSalva(
+    resposta: RespostaEdicaoImagem,
+    meta: { fotoAnterior: FotoOS; indiceOriginal: number; sessaoId: number },
+  ) {
+    if (resposta.destino === 'arquivo') {
+      devolverFocoEditarRef.current = true
+      setEditorAlvo(null)
+      onUpdated(resposta.foto, {
+        fotoAnterior: meta.fotoAnterior,
+        indiceOriginal: meta.indiceOriginal,
+        fotografoKeyEnviado: false,
+        sessaoId: meta.sessaoId,
+      })
+      return
+    }
+    setEditorAlvo(null)
+    onNovaFotoCriada(resposta.foto, { sessaoId: meta.sessaoId })
+  }
 
   async function salvar() {
-    setSalvando(true)
+    if (!podeEditar || !foto) return
+    const fotoAlvo = foto
+    const alvoId = fotoAlvo.id
+    if (salvandoRef.current.has(alvoId) || excluindoRef.current.has(alvoId)) return
+
+    const indiceAlvo = indiceGlobal
+    const sessaoAlvo = sessaoId
+    const fotografoKeyEnviado = fotografoKey !== '__manter'
+    const payload = {
+      legenda,
+      etapa,
+      destaque_relatorio: destaque,
+      ...(fotografoKeyEnviado ? { fotografo_key: fotografoKey === '__limpar' ? '' : fotografoKey } : {}),
+    }
+
+    salvandoRef.current.add(alvoId)
+    setSalvandoIds(new Set(salvandoRef.current))
     setErro('')
+    setSalvoOk(false)
+
     try {
-      const result = await fotosApi.editarFoto('/fotos/api/fotos/' + foto.id + '/', {
-        legenda,
-        etapa,
-        destaque_relatorio: destaque,
-        ...(fotografoKey !== '__manter' ? { fotografo_key: fotografoKey === '__limpar' ? '' : fotografoKey } : {}),
+      const result = await fotosApi.editarFoto('/fotos/api/fotos/' + alvoId + '/', payload)
+      onUpdated(result.foto, {
+        fotoAnterior: fotoAlvo,
+        indiceOriginal: indiceAlvo,
+        fotografoKeyEnviado,
+        sessaoId: sessaoAlvo,
       })
-      onUpdated(result.foto)
+      if (montadoRef.current && fotoIdAtualRef.current === alvoId) {
+        setLegenda(result.foto.legenda)
+        setEtapa(result.foto.etapa)
+        setDestaque(result.foto.destaque_relatorio)
+        setFotografoKey('__manter')
+        setSalvoOk(true)
+      }
     } catch (e) {
-      setErro(e instanceof Error ? e.message : 'Falha ao atualizar os metadados.')
+      const msg = e instanceof Error ? e.message : 'Falha ao atualizar os metadados.'
+      if (montadoRef.current && fotoIdAtualRef.current === alvoId) {
+        setErro(msg)
+      } else {
+        onErroExterno?.(msg)
+      }
     } finally {
-      setSalvando(false)
+      salvandoRef.current.delete(alvoId)
+      if (montadoRef.current) {
+        setSalvandoIds(new Set(salvandoRef.current))
+      }
     }
   }
 
-  function dataCompleta(value: string) {
-    return new Intl.DateTimeFormat('pt-BR', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
+  async function excluir() {
+    if (!podeExcluir || !foto) return
+    const fotoAlvo = foto
+    const alvoId = fotoAlvo.id
+    if (excluindoRef.current.has(alvoId) || salvandoRef.current.has(alvoId)) return
+    if (!window.confirm('Mover esta mídia para o backup?')) return
+
+    const indiceAlvo = indiceGlobal
+    const sessaoAlvo = sessaoId
+
+    excluindoRef.current.add(alvoId)
+    setExcluindoIds(new Set(excluindoRef.current))
+    setErro('')
+    setSalvoOk(false)
+
+    try {
+      await onDelete(fotoAlvo, {
+        indiceOriginal: indiceAlvo,
+        sessaoId: sessaoAlvo,
+      })
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : 'Falha ao excluir a mídia.'
+      if (montadoRef.current && fotoIdAtualRef.current === alvoId) {
+        setErro(msg)
+      } else {
+        onErroExterno?.(msg)
+      }
+    } finally {
+      excluindoRef.current.delete(alvoId)
+      if (montadoRef.current) {
+        setExcluindoIds(new Set(excluindoRef.current))
+      }
+    }
   }
 
-  return <div className="fixed inset-0 z-50 flex bg-slate-950/95 text-white" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
-    <div className="relative flex min-w-0 flex-1 items-center justify-center overflow-hidden p-8">
-      <button aria-label="Fechar" className="absolute right-4 top-4 rounded-full bg-white/10 p-2" onClick={onClose}><X /></button>
-      <button aria-label="M?dia anterior" disabled={indice <= 0} className="absolute left-3 rounded-full bg-white/10 p-2 disabled:opacity-30" onClick={() => onChangeIndice(indice - 1)}><ChevronLeft /></button>
-      {ehVideo
-        ? <video className="max-h-full max-w-full" src={foto.original_url} controls playsInline preload="metadata" aria-label={foto.legenda || foto.nome_arquivo} />
-        : <img className="max-h-full max-w-full object-contain transition-transform" style={{ transform: 'scale(' + zoom + ')' }} src={foto.original_url} alt={foto.legenda || foto.nome_arquivo} />}
-      <button aria-label="Pr?xima m?dia" disabled={indice >= fotos.length - 1} className="absolute right-3 rounded-full bg-white/10 p-2 disabled:opacity-30" onClick={() => onChangeIndice(indice + 1)}><ChevronRight /></button>
-      {!ehVideo && <div className="absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full bg-black/60 px-3 py-2"><button onClick={() => setZoom(Math.max(0.5, zoom - 0.25))}>?</button><span className="min-w-12 text-center text-xs">{Math.round(zoom * 100)}%</span><button onClick={() => setZoom(Math.min(3, zoom + 0.25))}>+</button></div>}
-    </div>
-    <aside className="w-full max-w-sm space-y-4 overflow-y-auto bg-white p-5 text-slate-900">
-      <div><p className="text-xs uppercase tracking-wide text-slate-500">{indice + 1} de {fotos.length}</p><h2 className="break-all font-semibold">{foto.nome_arquivo}</h2><p className="break-all text-xs text-slate-500">Original: {foto.nome_original || '?'}</p></div>
-      <dl className="grid grid-cols-2 gap-2 text-xs">
-        <dt className="text-slate-500">Tipo</dt><dd>{ehVideo ? 'V?deo MP4' : 'Imagem'}</dd>
-        <dt className="text-slate-500">Data de refer?ncia</dt><dd>{new Intl.DateTimeFormat('pt-BR').format(new Date(foto.data_referencia + 'T12:00:00'))} ({foto.origem_data})</dd>
-        <dt className="text-slate-500">Enviado em</dt><dd>{dataCompleta(foto.criado_em)}</dd>
-        {!ehVideo && <><dt className="text-slate-500">Dimens?es</dt><dd>{foto.largura_px ?? '?'} ? {foto.altura_px ?? '?'} px</dd></>}
-        <dt className="text-slate-500">Tamanho</dt><dd>{bytes(foto.tamanho_bytes)}</dd>
-        <dt className="text-slate-500">Enviado por</dt><dd>{foto.enviado_por_nome || '?'}</dd>
-      </dl>
-      <label className="block text-sm font-medium">Quem registrou a m?dia
-        <select className="mt-1 w-full rounded border px-2 py-2" value={fotografoKey} onChange={(event) => setFotografoKey(event.target.value)}>
-          <option value="__manter">Manter atual ({foto.fotografo_nome || 'n?o informado'})</option>
-          <option value="__limpar">Limpar atribui??o</option>
-          {fotografos.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
-        </select>
-      </label>
-      <label className="block text-sm font-medium">Etapa
-        <select className="mt-1 w-full rounded border px-2 py-2" value={etapa} onChange={(event) => setEtapa(event.target.value as EtapaFoto)}>
-          {etapas.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-        </select>
-      </label>
-      <label className="block text-sm font-medium">Legenda<input maxLength={300} className="mt-1 w-full rounded border px-2 py-2" value={legenda} onChange={(event) => setLegenda(event.target.value)} /></label>
-      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={destaque} onChange={(event) => setDestaque(event.target.checked)} /><Star size={16} /> Destaque para relat?rio</label>
-      {erro && <p role="alert" className="text-sm text-red-700">{erro}</p>}
-      <button disabled={salvando} className="w-full rounded bg-blue-700 px-3 py-2 font-semibold text-white disabled:opacity-50" onClick={salvar}>{salvando ? 'Salvando?' : 'Salvar altera??es'}</button>
-      <a className="flex items-center justify-center gap-2 rounded border px-3 py-2 text-sm" href={foto.original_url + '?download=1'}><Download size={16} /> Baixar original</a>
-      <button className="w-full text-sm text-red-700" onClick={() => onDelete(foto)}>Excluir m?dia</button>
-      <p className="text-xs text-slate-500">Use as setas do teclado para navegar e Esc para fechar.</p>
-    </aside>
-  </div>
+  const botaoFechar = (
+    <button
+      ref={botaoFecharRef}
+      type="button"
+      aria-label="Fechar"
+      onClick={(event) => {
+        event.stopPropagation()
+        onClose()
+      }}
+      className="pointer-events-auto flex h-10 w-10 items-center justify-center rounded-full bg-slate-950/75 text-white shadow-lg ring-1 ring-white/25 transition hover:bg-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
+    >
+      <X size={20} />
+    </button>
+  )
+
+  const controlesNavegacao = (
+    <>
+      <button
+        type="button"
+        aria-label="Mídia anterior"
+        disabled={!podeVoltar}
+        onClick={(event) => {
+          event.stopPropagation()
+          onNavegarDelta(-1)
+        }}
+        className="pointer-events-auto flex h-11 w-11 items-center justify-center rounded-full bg-slate-950/75 text-white shadow-lg ring-1 ring-white/25 transition hover:bg-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400 disabled:opacity-35"
+      >
+        <ChevronLeft size={22} />
+      </button>
+      <button
+        type="button"
+        aria-label="Próxima mídia"
+        disabled={!podeAvancar}
+        onClick={(event) => {
+          event.stopPropagation()
+          onNavegarDelta(1)
+        }}
+        className="pointer-events-auto flex h-11 w-11 items-center justify-center rounded-full bg-slate-950/75 text-white shadow-lg ring-1 ring-white/25 transition hover:bg-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400 disabled:opacity-35"
+      >
+        <ChevronRight size={22} />
+      </button>
+    </>
+  )
+
+  return (
+    <dialog
+      ref={dialogRef}
+      aria-labelledby={tituloId}
+      onCancel={onCancelDialog}
+      onKeyDown={onKeyDownDialog}
+      onPointerDown={onPointerDownDialog}
+      onPointerCancel={onPointerCancelDialog}
+      onClick={onClickDialog}
+      className="m-auto h-[90vh] max-h-[90vh] w-[90vw] max-w-[90vw] overflow-hidden rounded-2xl border border-slate-700/60 bg-slate-950 p-0 text-white shadow-2xl supports-[height:90dvh]:h-[90dvh] supports-[height:90dvh]:max-h-[90dvh] backdrop:bg-slate-950/80 backdrop:backdrop-blur-[2px]"
+    >
+      {editandoImagem && editorAlvo ? (
+        <FotoEditorImagem
+          foto={editorAlvo.foto}
+          sessaoId={editorAlvo.sessaoId}
+          indiceOriginal={editorAlvo.indiceOriginal}
+          podeSubstituir={podeEditar}
+          podeCriarCopia={podeEnviar}
+          tituloId={tituloId}
+          solicitarCancelarRef={solicitarCancelarEditorRef}
+          onCancelar={fecharEditorImagem}
+          onSalvo={tratarEdicaoImagemSalva}
+          onRevalidarOrigem={onRevalidarOrigem}
+        />
+      ) : (
+        <div className="grid h-full w-full grid-cols-1 grid-rows-[minmax(0,1fr)_minmax(0,1fr)] overflow-hidden md:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)] md:grid-rows-1">
+          <FotoLightboxPalco
+            foto={foto}
+            sessaoId={sessaoId}
+            carregando={carregando}
+            erroCarregamento={erroCarregamento}
+            onTentarNovamente={onTentarNovamente}
+            onSolicitarFechar={onClose}
+            botaoFechar={botaoFechar}
+            controlesNavegacao={controlesNavegacao}
+          />
+
+          <FotoLightboxPainel
+            tituloId={tituloId}
+            foto={foto}
+            indiceGlobal={indiceGlobal}
+            total={total}
+            erroCarregamento={erroCarregamento}
+            podeEditar={podeEditar}
+            podeExcluir={podeExcluir}
+            podeEditarImagem={podeEditarImagem}
+            bloqueadoEditarImagem={carregando || salvandoAtual || excluindoAtual}
+            botaoEditarImagemRef={botaoEditarImagemRef}
+            fotografos={fotografos}
+            etapas={etapas}
+            fotografoKey={fotografoKey}
+            etapa={etapa}
+            legenda={legenda}
+            destaque={destaque}
+            erro={erro}
+            salvoOk={salvoOk}
+            salvando={salvandoAtual}
+            excluindo={excluindoAtual}
+            onChangeFotografoKey={(valor) => {
+              setFotografoKey(valor)
+              setSalvoOk(false)
+            }}
+            onChangeEtapa={(valor) => {
+              setEtapa(valor)
+              setSalvoOk(false)
+            }}
+            onChangeLegenda={(valor) => {
+              setLegenda(valor)
+              setSalvoOk(false)
+            }}
+            onChangeDestaque={(valor) => {
+              setDestaque(valor)
+              setSalvoOk(false)
+            }}
+            onSalvar={salvar}
+            onExcluir={excluir}
+            onAbrirEditorImagem={abrirEditorImagem}
+          />
+        </div>
+      )}
+    </dialog>
+  )
 }

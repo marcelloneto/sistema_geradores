@@ -1,6 +1,7 @@
 import type {
   OpcaoMaterial,
   OrcamentoEditorPayload,
+  OrcamentoFormState,
   SalvarOrcamentoResponse,
   SimulacaoOrcamentoResult,
 } from "../../editorTypes";
@@ -99,5 +100,33 @@ export async function buscarMateriaisEditorApi(
       return { ok: false, erro: "", abortado: true };
     }
     return { ok: false, erro: "Falha de conexão ao carregar listas de materiais." };
+  }
+}
+
+
+export interface ImportacaoMaquinaResult {
+  materiais: Record<string, string>;
+  parametros: Partial<OrcamentoFormState["parametros"]>;
+  dados_gerais: Partial<OrcamentoFormState["dados_gerais"]>;
+  ferramentas_fabricacao: OrcamentoFormState["ferramentas_fabricacao"];
+  avisos: string[];
+}
+
+export async function importarMateriaisMaquinaApi(
+  url: string,
+  maquinaId: string,
+  clienteId: string
+): Promise<{ ok: true; data: ImportacaoMaquinaResult } | { ok: false; erro: string }> {
+  try {
+    const resp = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRFToken": getCsrfToken() },
+      body: JSON.stringify({ maquina_id: maquinaId, cliente_id: clienteId }),
+    });
+    const data = await resp.json();
+    if (!resp.ok) return { ok: false, erro: data.erro || "N\u00e3o foi poss\u00edvel importar os dados da m\u00e1quina." };
+    return { ok: true, data: data as ImportacaoMaquinaResult };
+  } catch {
+    return { ok: false, erro: "Falha de conex\u00e3o ao importar os dados da m\u00e1quina." };
   }
 }

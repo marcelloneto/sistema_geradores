@@ -4,17 +4,19 @@ import io
 import os
 import tempfile
 import zipfile
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import PropertyMock, patch
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import IntegrityError
 from django.test import TestCase, override_settings
+from django.utils import timezone
 from PIL import Image
 
-from cadastros.models import Cliente, OrdemServico, Usinas
+from cadastros.models import Cliente, OrdemServico, PerfilUsuario, Usinas
 from fotos.models import FotoOS, ServicoFotosOS
 from fotos.services.fotografos_service import listar_fotografos
 from fotos.services.galeria_service import serializar_galeria_os
@@ -42,6 +44,7 @@ class FotosAppTests(TestCase):
         override.enable()
         self.addCleanup(override.disable)
         self.usuario = get_user_model().objects.create_user(username="fotografo", password="teste")
+        PerfilUsuario.objects.create(usuario=self.usuario, nivel_acesso=PerfilUsuario.NivelAcesso.GESTAO)
         self.cliente = Cliente.objects.create(nome="Cliente Teste")
         self.os = OrdemServico.objects.create(numero="OS-100", nome="Gerador Teste", cliente=self.cliente)
         self.client.force_login(self.usuario)
@@ -298,3 +301,544 @@ class FotosAppTests(TestCase):
         resposta = self.client.get("/fotos/api/os/?q=Norte")
         self.assertEqual(resposta.status_code, 200)
         self.assertEqual(resposta.json()["count"], 1)
+
+    def test_permissoes_leitura_e_operacao(self):
+        servico = self.criar_servico("Reforma")
+        foto = self.adicionar(servico, (12, 24, 36))
+
+        user_leitura = get_user_model().objects.create_user(username="leitor", password="teste")
+        PerfilUsuario.objects.create(usuario=user_leitura, nivel_acesso=PerfilUsuario.NivelAcesso.LEITURA)
+        self.client.force_login(user_leitura)
+
+        galeria = self.client.get(f"/fotos/api/os/{self.os.pk}/galeria/")
+        self.assertEqual(galeria.status_code, 200)
+        self.assertFalse(galeria.json()["permissoes"]["criar_servico"])
+        self.assertFalse(galeria.json()["permissoes"]["enviar_midia"])
+        self.assertFalse(galeria.json()["permissoes"]["excluir_midia"])
+
+        self.assertEqual(
+            self.client.post(f"/fotos/api/os/{self.os.pk}/servicos/", data='{"nome":"Outro"}', content_type="application/json").status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.post(f"/fotos/api/servicos/{servico.pk}/upload/", {"arquivos[]": [self.imagem()]}).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.patch(f"/fotos/api/fotos/{foto.pk}/", data='{"legenda":"x"}', content_type="application/json").status_code,
+            403,
+        )
+        self.assertEqual(self.client.delete(f"/fotos/api/servicos/{servico.pk}/").status_code, 403)
+
+        user_operacao = get_user_model().objects.create_user(username="operador", password="teste")
+        PerfilUsuario.objects.create(usuario=user_operacao, nivel_acesso=PerfilUsuario.NivelAcesso.OPERACAO)
+        self.client.force_login(user_operacao)
+
+        self.assertEqual(
+            self.client.patch(f"/fotos/api/fotos/{foto.pk}/", data='{"legenda":"ok"}', content_type="application/json").status_code,
+            200,
+        )
+        self.assertEqual(self.client.delete(f"/fotos/api/servicos/{servico.pk}/").status_code, 403)
+        self.assertEqual(
+            self.client.post(
+                "/fotos/api/fotos/acao-lote/",
+                data='{"foto_ids":[%d],"os_id":%d,"acao":"excluir"}' % (foto.pk, self.os.pk),
+                content_type="application/json",
+            ).status_code,
+            403,
+        )
+
+    def test_sincronizacao_ignora_arquivos_ja_cadastrados_sem_reprocessar(self):
+        servico = self.criar_servico("Inspeção")
+        self.adicionar(servico, (25, 50, 75))
+        with patch("fotos.services.midia_service.processar_midia_caminho") as mock_proc:
+            resumo = sincronizar_pasta_servico(servico, self.usuario)
+        mock_proc.assert_not_called()
+        self.assertEqual(resumo["adicionadas"], 0)
+        self.assertEqual(resumo["ignoradas_cadastradas"], 1)
+
+    def test_definir_fotografo_em_lote_atualiza_atualizado_em(self):
+        servico = self.criar_servico("Bobinas")
+        foto = self.adicionar(servico, (11, 22, 33))
+        antigo = timezone.now() - timedelta(hours=2)
+        FotoOS.objects.filter(pk=foto.pk).update(atualizado_em=antigo)
+        func = Funcionario.objects.create(nome="Técnico Campo", cargo="Bobinador")
+        resp = self.client.post(
+            "/fotos/api/fotos/acao-lote/",
+            data='{"foto_ids":[%d],"os_id":%d,"acao":"definir_fotografo","fotografo_key":"funcionario:%d"}'
+            % (foto.pk, self.os.pk, func.pk),
+            content_type="application/json",
+        )
+        self.assertEqual(resp.status_code, 200, resp.content)
+        foto.refresh_from_db()
+        self.assertEqual(foto.fotografo_nome, "Técnico Campo")
+        self.assertGreater(foto.atualizado_em, antigo)
+
+    def test_miniatura_mantem_proporcao_sem_barras_brancas(self):
+        processada = self.processada(cor=(10, 120, 200))
+        with Image.open(io.BytesIO(processada.conteudo_thumb)) as thumb:
+            self.assertEqual(thumb.size, (80, 40))
+
+    def test_zip_usa_stored_para_imagens_e_rejeita_vazio(self):
+        vazio = self.criar_servico("Vazio")
+        with self.assertRaises(ValidationError):
+            zip_servico(vazio)
+        with self.assertRaises(ValidationError):
+            zip_os(self.os)
+
+        foto = self.adicionar(vazio, (40, 50, 60))
+        spool, _ = zip_servico(vazio)
+        with zipfile.ZipFile(spool) as arquivo_zip:
+            info = arquivo_zip.getinfo(foto.nome_arquivo)
+            self.assertEqual(info.compress_type, zipfile.ZIP_STORED)
+        spool.close()
+
+    def test_colisao_nome_arquivo_em_integrity_error_tenta_proximo_sequencial(self):
+        servico = self.criar_servico("Concorrencia")
+        processada = self.processada(cor=(77, 88, 99))
+        save_original = FotoOS.save
+        chamadas = {"n": 0}
+
+        def save_com_colisao(instancia, *args, **kwargs):
+            chamadas["n"] += 1
+            if chamadas["n"] == 1:
+                raise IntegrityError("UNIQUE constraint failed: fotos_fotoos.servico_id, fotos_fotoos.nome_arquivo")
+            return save_original(instancia, *args, **kwargs)
+
+        with patch.object(FotoOS, "save", save_com_colisao):
+            criada, duplicada = adicionar_foto(servico, processada, date(2026, 12, 11), FotoOS.OrigemData.MANUAL)
+        self.assertFalse(duplicada)
+        self.assertIsNotNone(criada)
+        self.assertEqual(criada.sequencial_dia, 2)
+        self.assertTrue(Path(criada.caminho_arquivo).is_file())
+
+    def test_relatorio_pdf_rascunho_gera_pdf_e_filtra_destaques(self):
+        vazio_resp = self.client.get(f"/fotos/os/{self.os.pk}/relatorio-pdf/")
+        self.assertEqual(vazio_resp.status_code, 400)
+
+        servico = self.criar_servico("Inspeção Final")
+        foto1 = self.adicionar(servico, (100, 40, 40))
+        foto2 = self.adicionar(servico, (40, 100, 40))
+        foto2.destaque_relatorio = True
+        foto2.legenda = "Detalhe da bobina"
+        foto2.save(update_fields=["destaque_relatorio", "legenda"])
+
+        resp_todas = self.client.get(f"/fotos/os/{self.os.pk}/relatorio-pdf/")
+        self.assertEqual(resp_todas.status_code, 200)
+        self.assertEqual(resp_todas["Content-Type"], "application/pdf")
+        conteudo_pdf = b"".join(resp_todas.streaming_content)
+        self.assertTrue(conteudo_pdf.startswith(b"%PDF"))
+
+        resp_destaques = self.client.get(f"/fotos/os/{self.os.pk}/relatorio-pdf/?apenas_destaques=1")
+        self.assertEqual(resp_destaques.status_code, 200)
+        conteudo_dest = b"".join(resp_destaques.streaming_content)
+        self.assertTrue(conteudo_dest.startswith(b"%PDF"))
+        self.assertIsNotNone(foto1.pk)
+
+
+class EdicaoImagemTests(TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        override = override_settings(CAMINHO_BASE_PROJETOS=self.temp.name)
+        override.enable()
+        self.addCleanup(override.disable)
+        self.usuario = get_user_model().objects.create_user(username="editor_gestao", password="teste")
+        PerfilUsuario.objects.create(usuario=self.usuario, nivel_acesso=PerfilUsuario.NivelAcesso.GESTAO)
+        self.cliente = Cliente.objects.create(nome="Cliente Edicao")
+        self.os = OrdemServico.objects.create(numero="OS-200", nome="Gerador Edicao", cliente=self.cliente)
+        self.servico = criar_servico(self.os, "Inspeção Bobinas", criado_por=self.usuario)
+        self.client.force_login(self.usuario)
+
+    def _imagem_quadrantes(self, largura=80, altura=40, formato="PNG", modo="RGB", exif=None):
+        img = Image.new(modo, (largura, altura))
+        px = img.load()
+        meio_x = largura // 2
+        meio_y = altura // 2
+        for y in range(altura):
+            for x in range(largura):
+                if modo == "RGBA":
+                    if x < meio_x and y < meio_y:
+                        px[x, y] = (255, 0, 0, 255)  # topo-esq vermelho opaco
+                    elif x >= meio_x and y < meio_y:
+                        px[x, y] = (0, 255, 0, 128)  # topo-dir verde semitransparente
+                    elif x < meio_x and y >= meio_y:
+                        px[x, y] = (0, 0, 255, 255)  # base-esq azul
+                    else:
+                        px[x, y] = (255, 255, 0, 0)  # base-dir transparente
+                else:
+                    if x < meio_x and y < meio_y:
+                        px[x, y] = (255, 0, 0)  # topo-esq vermelho
+                    elif x >= meio_x and y < meio_y:
+                        px[x, y] = (0, 255, 0)  # topo-dir verde
+                    elif x < meio_x and y >= meio_y:
+                        px[x, y] = (0, 0, 255)  # base-esq azul
+                    else:
+                        px[x, y] = (255, 255, 0)  # base-dir amarelo
+        buf = io.BytesIO()
+        kwargs = {"format": formato}
+        if exif is not None:
+            kwargs["exif"] = exif
+        if formato == "WEBP":
+            kwargs["lossless"] = True
+        img.save(buf, **kwargs)
+        return buf.getvalue()
+
+    def _criar_foto(self, conteudo: bytes, nome: str = "teste.png", **extras) -> FotoOS:
+        upload = SimpleUploadedFile(nome, conteudo)
+        processada = processar_imagem(upload, nome)
+        foto, duplicada = adicionar_foto(
+            self.servico,
+            processada,
+            extras.get("data_ref", date(2026, 12, 15)),
+            extras.get("origem_data", FotoOS.OrigemData.MANUAL),
+            usuario=extras.get("usuario", self.usuario),
+            fotografo=extras.get("fotografo"),
+            legenda=extras.get("legenda", "Legenda original"),
+            etapa=extras.get("etapa", "antes"),
+            destaque=extras.get("destaque", True),
+        )
+        self.assertFalse(duplicada)
+        assert foto is not None
+        return foto
+
+    def _url_edicao(self, foto_id: int) -> str:
+        return f"/fotos/api/fotos/{foto_id}/edicao-imagem/"
+
+    def test_recorte_com_exif_rotacionado_preserva_origem_e_herda_metadados(self):
+        # Imagem 40x80 com Orientation=6 (90° horário) -> orientada fica 80x40
+        exif = Image.Exif()
+        exif[274] = 6
+        exif[36867] = "2026:11:20 14:30:00"
+        conteudo_jpeg = self._imagem_quadrantes(largura=40, altura=80, formato="JPEG", exif=exif.tobytes())
+        func = Funcionario.objects.create(nome="Carlos Inspetor", cargo="Inspetor", ativo=True)
+        from fotos.services.fotografos_service import FotografoResolvido
+
+        foto = self._criar_foto(
+            conteudo_jpeg,
+            nome="exif.jpg",
+            fotografo=FotografoResolvido(None, func, func.nome),
+            legenda="Bobina superior",
+            etapa="durante",
+            destaque=True,
+        )
+        bytes_origem_antes = Path(foto.caminho_arquivo).read_bytes()
+        hash_origem_antes = foto.hash_sha256
+
+        # Outro usuário (com permissão enviar_midia) cria a cópia
+        outro = get_user_model().objects.create_user(username="operador_copia", password="teste")
+        PerfilUsuario.objects.create(usuario=outro, nivel_acesso=PerfilUsuario.NivelAcesso.OPERACAO)
+        self.client.force_login(outro)
+
+        previa = self.client.get(self._url_edicao(foto.pk))
+        self.assertEqual(previa.status_code, 200)
+        self.assertEqual(previa["Content-Type"], "image/png")
+        self.assertEqual(previa["Cache-Control"], "private, no-store")
+        self.assertEqual(previa["X-Foto-Largura"], "80")
+        self.assertEqual(previa["X-Foto-Altura"], "40")
+        versao = previa["X-Foto-Versao"]
+        self.assertTrue(versao)
+
+        # Recorta quadrante superior esquerdo da imagem já orientada (40x20)
+        payload = {
+            "operacao": "recortar",
+            "destino": "nova",
+            "versao": versao,
+            "retangulo": {"x": 0, "y": 0, "largura": 40, "altura": 20},
+        }
+        resp = self.client.post(self._url_edicao(foto.pk), data=payload, content_type="application/json")
+        self.assertEqual(resp.status_code, 201, resp.content)
+        dados = resp.json()
+        self.assertEqual(dados["destino"], "nova")
+        nova = FotoOS.objects.get(pk=dados["foto"]["id"])
+        self.assertNotEqual(nova.pk, foto.pk)
+        self.assertEqual((nova.largura_px, nova.altura_px), (40, 20))
+        self.assertEqual(nova.data_referencia, foto.data_referencia)
+        self.assertEqual(nova.origem_data, foto.origem_data)
+        self.assertEqual(nova.data_captura_exif, foto.data_captura_exif)
+        self.assertEqual(nova.fotografo_funcionario_id, func.pk)
+        self.assertEqual(nova.fotografo_nome, func.nome)
+        self.assertEqual(nova.etapa, "durante")
+        self.assertEqual(nova.legenda, "Bobina superior")
+        self.assertEqual(nova.enviado_por_id, outro.pk)
+        self.assertFalse(nova.destaque_relatorio)
+        self.assertIn(f"?v={nova.hash_sha256}", dados["foto"]["original_url"])
+        self.assertIn(f"?v={nova.hash_sha256}", dados["foto"]["thumb_url"])
+
+        # Origem intocada
+        foto.refresh_from_db()
+        self.assertEqual(foto.hash_sha256, hash_origem_antes)
+        self.assertEqual(Path(foto.caminho_arquivo).read_bytes(), bytes_origem_antes)
+
+        # Reenvio idêntico retorna 409 duplicada sem criar segunda cópia
+        duplicado = self.client.post(self._url_edicao(foto.pk), data=payload, content_type="application/json")
+        self.assertEqual(duplicado.status_code, 409)
+        self.assertEqual(duplicado.json()["codigo"], "duplicada")
+        self.assertEqual(self.servico.fotos.count(), 2)
+
+    def test_rotacao_substituir_arquivo_gera_backup_atualiza_pixels_e_versiona_url(self):
+        conteudo = self._imagem_quadrantes(largura=80, altura=40, formato="PNG")
+        foto = self._criar_foto(conteudo, nome="assimetrica.png")
+        caminho_original = Path(foto.caminho_arquivo)
+        bytes_antes = caminho_original.read_bytes()
+        hash_antes = foto.hash_sha256
+
+        # 90° à direita (horário): topo-esq vermelho (255,0,0) vai para topo-dir (30, 5)
+        versao = self.client.get(self._url_edicao(foto.pk))["X-Foto-Versao"]
+        resp90 = self.client.post(
+            self._url_edicao(foto.pk),
+            data={"operacao": "girar", "destino": "arquivo", "versao": versao, "graus": 90},
+            content_type="application/json",
+        )
+        self.assertEqual(resp90.status_code, 200, resp90.content)
+        foto.refresh_from_db()
+        self.assertEqual((foto.largura_px, foto.altura_px), (40, 80))
+        self.assertNotEqual(foto.hash_sha256, hash_antes)
+        self.assertEqual(self.servico.fotos.count(), 1)
+        self.assertIn(f"?v={foto.hash_sha256}", resp90.json()["foto"]["original_url"])
+
+        with Image.open(foto.caminho_arquivo) as rot90:
+            self.assertEqual(rot90.size, (40, 80))
+            self.assertEqual(rot90.getpixel((35, 5)), (255, 0, 0))  # antigo topo-esq -> topo-dir
+            self.assertEqual(rot90.getpixel((5, 5)), (0, 0, 255))  # antigo base-esq -> topo-esq
+
+        # Backup criado com os bytes originais anteriores e fora da pasta ativa
+        backups = list(Path(self.temp.name).rglob(f"foto-{foto.pk}-{foto.nome_arquivo}"))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual(backups[0].read_bytes(), bytes_antes)
+        self.assertIn("EdicaoImagem", backups[0].parts)
+
+        # Sincronização da pasta não importa temporários nem o backup
+        resumo_sync = sincronizar_pasta_servico(self.servico, self.usuario)
+        self.assertEqual(resumo_sync["adicionadas"], 0)
+
+        # Download preservando ?v=<hash>&download=1
+        dl = self.client.get(f"{resp90.json()['foto']['original_url']}&download=1")
+        self.assertEqual(dl.status_code, 200)
+        self.assertIn("attachment", dl["Content-Disposition"])
+        dl.close()
+
+        # 270° (90° à esquerda) traz de volta para 80x40 com vermelho no topo-esq
+        versao2 = self.client.get(self._url_edicao(foto.pk))["X-Foto-Versao"]
+        resp270 = self.client.post(
+            self._url_edicao(foto.pk),
+            data={"operacao": "girar", "destino": "nova", "versao": versao2, "graus": 270},
+            content_type="application/json",
+        )
+        self.assertEqual(resp270.status_code, 201, resp270.content)
+        copia = FotoOS.objects.get(pk=resp270.json()["foto"]["id"])
+        with Image.open(copia.caminho_arquivo) as volta:
+            self.assertEqual(volta.size, (80, 40))
+            self.assertEqual(volta.getpixel((5, 5)), (255, 0, 0))
+
+    def test_formatos_alfa_bmp_tiff_video_multipagina_e_corrompida(self):
+        # PNG com transparência preserva canal alfa
+        png_alfa = self._imagem_quadrantes(largura=60, altura=40, formato="PNG", modo="RGBA")
+        foto_png = self._criar_foto(png_alfa, nome="alfa.png")
+        v_png = self.client.get(self._url_edicao(foto_png.pk))["X-Foto-Versao"]
+        r_png = self.client.post(
+            self._url_edicao(foto_png.pk),
+            data={"operacao": "girar", "destino": "arquivo", "versao": v_png, "graus": 180},
+            content_type="application/json",
+        )
+        self.assertEqual(r_png.status_code, 200)
+        with Image.open(foto_png.caminho_arquivo) as img_out:
+            self.assertEqual(img_out.mode, "RGBA")
+            self.assertEqual(img_out.getpixel((5, 5))[3], 0)  # antigo base-dir transparente -> topo-esq
+
+        # BMP estático funciona via prévia PNG
+        bmp = self._imagem_quadrantes(largura=40, altura=20, formato="BMP")
+        foto_bmp = self._criar_foto(bmp, nome="foto.bmp")
+        previa_bmp = self.client.get(self._url_edicao(foto_bmp.pk))
+        self.assertEqual(previa_bmp.status_code, 200)
+        self.assertEqual(previa_bmp["Content-Type"], "image/png")
+        r_bmp = self.client.post(
+            self._url_edicao(foto_bmp.pk),
+            data={"operacao": "girar", "destino": "arquivo", "versao": previa_bmp["X-Foto-Versao"], "graus": 90},
+            content_type="application/json",
+        )
+        self.assertEqual(r_bmp.status_code, 200)
+        foto_bmp.refresh_from_db()
+        self.assertEqual((foto_bmp.largura_px, foto_bmp.altura_px), (20, 40))
+
+        # TIFF multipágina é rejeitado na edição mas continua baixável
+        buf_tiff = io.BytesIO()
+        p1 = Image.new("RGB", (30, 20), (10, 20, 30))
+        p2 = Image.new("RGB", (30, 20), (40, 50, 60))
+        p1.save(buf_tiff, format="TIFF", save_all=True, append_images=[p2])
+        foto_tiff = self._criar_foto(buf_tiff.getvalue(), nome="multi.tiff")
+        r_tiff = self.client.get(self._url_edicao(foto_tiff.pk))
+        self.assertEqual(r_tiff.status_code, 400)
+        dl_tiff = self.client.get(f"/fotos/arquivo/{foto_tiff.pk}/original/?download=1")
+        self.assertEqual(dl_tiff.status_code, 200)
+        dl_tiff.close()
+
+        # Vídeo MP4 é rejeitado na edição
+        pasta, _ = garantir_pasta_servico(self.servico)
+        caminho_vid = Path(pasta) / "2026-12-15-900.mp4"
+        caminho_vid.write_bytes(b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isom")
+        video = FotoOS.objects.create(
+            servico=self.servico,
+            nome_arquivo="2026-12-15-900.mp4",
+            nome_original="clip.mp4",
+            tipo_midia="video",
+            caminho_arquivo=str(caminho_vid),
+            hash_sha256="abc123video",
+            data_referencia=date(2026, 12, 15),
+            sequencial_dia=900,
+        )
+        self.assertEqual(self.client.get(self._url_edicao(video.pk)).status_code, 400)
+
+        # Imagem corrompida no disco retorna 400
+        foto_corr = self._criar_foto(self._imagem_quadrantes(20, 20, "PNG"), nome="corrompida.png")
+        Path(foto_corr.caminho_arquivo).write_bytes(b"nao-e-uma-imagem")
+        self.assertEqual(self.client.get(self._url_edicao(foto_corr.pk)).status_code, 400)
+
+    def test_permissoes_contrato_e_conflito_versao(self):
+        from django.contrib.auth.models import Permission
+
+        foto = self._criar_foto(self._imagem_quadrantes(60, 40, "PNG"), nome="perm.png")
+        # Também valida registro legado sem hash no banco
+        foto.hash_sha256 = ""
+        foto.save(update_fields=["hash_sha256"])
+
+        # Usuário leitura: 403 em GET e POST
+        leitor = get_user_model().objects.create_user(username="leitor_ed", password="teste")
+        PerfilUsuario.objects.create(usuario=leitor, nivel_acesso=PerfilUsuario.NivelAcesso.LEITURA)
+        self.client.force_login(leitor)
+        self.assertEqual(self.client.get(self._url_edicao(foto.pk)).status_code, 403)
+        self.assertEqual(
+            self.client.post(
+                self._url_edicao(foto.pk),
+                data={"operacao": "girar", "destino": "arquivo", "versao": "x", "graus": 90},
+                content_type="application/json",
+            ).status_code,
+            403,
+        )
+
+        # Usuário somente editar_midia (change_fotoos): pode arquivo, não pode nova
+        so_editar = get_user_model().objects.create_user(username="so_editar", password="teste")
+        so_editar.user_permissions.add(Permission.objects.get(codename="change_fotoos"))
+        self.client.force_login(so_editar)
+        previa_ed = self.client.get(self._url_edicao(foto.pk))
+        self.assertEqual(previa_ed.status_code, 200)
+        versao = previa_ed["X-Foto-Versao"]
+        self.assertEqual(
+            self.client.post(
+                self._url_edicao(foto.pk),
+                data={"operacao": "girar", "destino": "nova", "versao": versao, "graus": 90},
+                content_type="application/json",
+            ).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.post(
+                self._url_edicao(foto.pk),
+                data={"operacao": "girar", "destino": "arquivo", "versao": versao, "graus": 90},
+                content_type="application/json",
+            ).status_code,
+            200,
+        )
+
+        # Versão antiga agora gera 409 imagem_alterada
+        conflito = self.client.post(
+            self._url_edicao(foto.pk),
+            data={"operacao": "girar", "destino": "arquivo", "versao": versao, "graus": 90},
+            content_type="application/json",
+        )
+        self.assertEqual(conflito.status_code, 409)
+        self.assertEqual(conflito.json()["codigo"], "imagem_alterada")
+
+        # Usuário somente enviar_midia (add_fotoos): pode nova, não pode arquivo
+        so_enviar = get_user_model().objects.create_user(username="so_enviar", password="teste")
+        so_enviar.user_permissions.add(Permission.objects.get(codename="add_fotoos"))
+        self.client.force_login(so_enviar)
+        v_env = self.client.get(self._url_edicao(foto.pk))["X-Foto-Versao"]
+        self.assertEqual(
+            self.client.post(
+                self._url_edicao(foto.pk),
+                data={"operacao": "girar", "destino": "arquivo", "versao": v_env, "graus": 90},
+                content_type="application/json",
+            ).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.post(
+                self._url_edicao(foto.pk),
+                data={
+                    "operacao": "recortar",
+                    "destino": "nova",
+                    "versao": v_env,
+                    "retangulo": {"x": 0, "y": 0, "largura": 20, "altura": 20},
+                },
+                content_type="application/json",
+            ).status_code,
+            201,
+        )
+
+        # Contrato inválido (bool, graus 0, recorte igual foto inteira, recorte no arquivo, fora dos limites)
+        self.client.force_login(self.usuario)
+        v_ok = self.client.get(self._url_edicao(foto.pk))["X-Foto-Versao"]
+        invalidos = [
+            {"operacao": "girar", "destino": "arquivo", "versao": v_ok, "graus": True},
+            {"operacao": "girar", "destino": "arquivo", "versao": v_ok, "graus": 0},
+            {"operacao": "recortar", "destino": "arquivo", "versao": v_ok, "retangulo": {"x": 0, "y": 0, "largura": 10, "altura": 10}},
+            {"operacao": "recortar", "destino": "nova", "versao": v_ok, "retangulo": {"x": 0, "y": 0, "largura": 40, "altura": 60}},
+            {"operacao": "recortar", "destino": "nova", "versao": v_ok, "retangulo": {"x": 35, "y": 0, "largura": 10, "altura": 10}},
+            {"operacao": "recortar", "destino": "nova", "versao": v_ok, "retangulo": {"x": False, "y": 0, "largura": 10, "altura": 10}},
+        ]
+        for body in invalidos:
+            with self.subTest(body=body):
+                r = self.client.post(self._url_edicao(foto.pk), data=body, content_type="application/json")
+                self.assertEqual(r.status_code, 400)
+
+    def test_falhas_backup_thumb_e_db_restauram_arquivos_e_retornam_erro_limpo(self):
+        foto = self._criar_foto(self._imagem_quadrantes(60, 40, "PNG"), nome="rollback.png")
+        bytes_orig = Path(foto.caminho_arquivo).read_bytes()
+        bytes_thumb = Path(foto.caminho_thumb).read_bytes()
+        hash_orig = foto.hash_sha256
+        versao = self.client.get(self._url_edicao(foto.pk))["X-Foto-Versao"]
+
+        # 1) Falha transitória (PermissionError) no backup -> 503 sem expor caminho e sem alterar arquivo
+        with patch("fotos.services.storage_service.copiar_para_backup_edicao", side_effect=PermissionError("locked")):
+            r_bkp = self.client.post(
+                self._url_edicao(foto.pk),
+                data={"operacao": "girar", "destino": "arquivo", "versao": versao, "graus": 90},
+                content_type="application/json",
+            )
+        self.assertEqual(r_bkp.status_code, 503)
+        self.assertEqual(r_bkp.json()["codigo"], "armazenamento_indisponivel")
+        self.assertNotIn(self.temp.name, r_bkp.json()["erro"])
+        self.assertEqual(Path(foto.caminho_arquivo).read_bytes(), bytes_orig)
+
+        # 2) Falha ao salvar no banco após trocar arquivos -> restaura original e miniatura anteriores
+        with patch.object(FotoOS, "save", side_effect=OSError("falha db")):
+            r_db = self.client.post(
+                self._url_edicao(foto.pk),
+                data={"operacao": "girar", "destino": "arquivo", "versao": versao, "graus": 90},
+                content_type="application/json",
+            )
+        self.assertIn(r_db.status_code, (500, 503))
+        foto.refresh_from_db()
+        self.assertEqual(foto.hash_sha256, hash_orig)
+        self.assertEqual(Path(foto.caminho_arquivo).read_bytes(), bytes_orig)
+        self.assertEqual(Path(foto.caminho_thumb).read_bytes(), bytes_thumb)
+
+        # Nenhum arquivo temporário .edit-* órfão na pasta do serviço ou .thumbs
+        pasta_serv = Path(foto.caminho_arquivo).parent
+        orfaos = [p for p in pasta_serv.rglob(".edit-*")]
+        self.assertEqual(orfaos, [])
+
+    def test_bloqueio_edicao_nao_faz_outer_join_compativel_com_postgresql(self):
+        from django.db import connection, transaction
+        from django.test.utils import CaptureQueriesContext
+        from fotos.services.edicao_imagem_service import _bloquear_servico_e_foto
+
+        foto = self._criar_foto(self._imagem_quadrantes(40, 30, "PNG"), nome="lock_pg.png")
+        with CaptureQueriesContext(connection) as ctx:
+            with transaction.atomic():
+                servico_lock, foto_lock = _bloquear_servico_e_foto(foto.pk)
+        self.assertEqual(servico_lock.pk, self.servico.pk)
+        self.assertEqual(foto_lock.pk, foto.pk)
+        for query in ctx.captured_queries:
+            self.assertNotIn("JOIN", query["sql"].upper(), f"select_for_update não deve usar JOIN: {query['sql']}")

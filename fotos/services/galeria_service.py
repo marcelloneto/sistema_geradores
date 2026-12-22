@@ -14,16 +14,19 @@ from cadastros.models import OrdemServico
 from fotos.constants import SUGESTOES_SERVICOS, normalizar_nome_servico
 from fotos.models import FotoOS, ServicoFotosOS
 from fotos.services.fotografos_service import listar_fotografos, resolver_fotografo_key
+from fotos.services.permissoes_service import serializar_permissoes
 
 
 def serializar_foto(foto: FotoOS) -> dict:
+    eh_video = foto.tipo_midia == "video"
+    sufixo_versao = f"?v={foto.hash_sha256}" if (not eh_video and foto.hash_sha256) else ""
     return {
         "id": foto.pk,
         "nome_arquivo": foto.nome_arquivo,
         "nome_original": foto.nome_original,
         "tipo_midia": foto.tipo_midia,
-        "thumb_url": reverse("fotos:foto_thumb", args=[foto.pk]) if foto.tipo_midia != "video" else "",
-        "original_url": reverse("fotos:foto_original", args=[foto.pk]),
+        "thumb_url": (reverse("fotos:foto_thumb", args=[foto.pk]) + sufixo_versao) if not eh_video else "",
+        "original_url": reverse("fotos:foto_original", args=[foto.pk]) + sufixo_versao,
         "data_referencia": foto.data_referencia.isoformat(),
         "sequencial_dia": foto.sequencial_dia,
         "origem_data": foto.origem_data,
@@ -106,7 +109,7 @@ def sugestoes_servicos(ordem: OrdemServico) -> list[str]:
     return resultado
 
 
-def serializar_galeria_os(ordem: OrdemServico) -> dict:
+def serializar_galeria_os(ordem: OrdemServico, usuario=None) -> dict:
     servicos = (
         ServicoFotosOS.objects.filter(ordem_servico=ordem)
         .annotate(
@@ -147,6 +150,8 @@ def serializar_galeria_os(ordem: OrdemServico) -> dict:
         "sugestoes_servicos": sugestoes_servicos(ordem),
         "etapas": [{"value": valor, "label": nome} for valor, nome in FotoOS._meta.get_field("etapa").choices],
         "url_zip": reverse("fotos:zip_os", args=[ordem.pk]),
+        "url_relatorio_pdf": reverse("fotos:relatorio_pdf_os", args=[ordem.pk]),
+        "permissoes": serializar_permissoes(usuario) if usuario is not None else {},
         "hoje": timezone.localdate().isoformat(),
         "limite_video_bytes": int(getattr(settings, "FOTOS_LIMITE_VIDEO_BYTES", 500 * 1024 * 1024)),
     }

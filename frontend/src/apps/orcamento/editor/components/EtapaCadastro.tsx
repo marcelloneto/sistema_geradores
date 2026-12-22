@@ -4,6 +4,7 @@ interface EtapaCadastroProps {
   dadosGerais: OrcamentoFormState["dados_gerais"];
   isMultiespira: boolean;
   clientes: OrcamentoEditorInitialData["clientes"];
+  maquinas: OrcamentoEditorInitialData["maquinas"];
   usinas: OrcamentoEditorInitialData["usinas"];
   tiposPlanta: OrcamentoEditorInitialData["tipos_planta"];
   tiposAcionamento: OrcamentoEditorInitialData["tipos_acionamento"];
@@ -11,12 +12,16 @@ interface EtapaCadastroProps {
   tiposBobinado: OrcamentoEditorInitialData["tipos_bobinado"];
   statusChoices: OrcamentoEditorInitialData["status_choices"];
   onChange: (campo: keyof OrcamentoFormState["dados_gerais"], valor: string) => void;
+  onImportarMateriais: () => void;
+  importandoMaquina: boolean;
+  mensagemImportacaoMaquina: string;
 }
 
 export function EtapaCadastro({
   dadosGerais,
   isMultiespira,
   clientes,
+  maquinas,
   usinas,
   tiposPlanta,
   tiposAcionamento,
@@ -24,6 +29,9 @@ export function EtapaCadastro({
   tiposBobinado,
   statusChoices,
   onChange,
+  onImportarMateriais,
+  importandoMaquina,
+  mensagemImportacaoMaquina,
 }: EtapaCadastroProps) {
   return (
     <div className="space-y-6">
@@ -39,7 +47,10 @@ export function EtapaCadastro({
           <label className="mb-1 block text-xs font-semibold text-slate-700">Cliente *</label>
           <select
             value={dadosGerais.cliente}
-            onChange={(e) => onChange("cliente", e.target.value)}
+            onChange={(e) => {
+              onChange("cliente", e.target.value)
+              onChange("maquina", "")
+            }}
             className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
           >
             <option value="">Selecionar cliente...</option>
@@ -104,6 +115,38 @@ export function EtapaCadastro({
             placeholder="Ex.: UG-01 / Motor M-102"
             className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
           />
+        </div>
+
+        <div>
+          <label className="mb-1 block text-xs font-semibold text-slate-700">Máquina cadastrada</label>
+          <select
+            value={dadosGerais.maquina}
+            onChange={(e) => onChange("maquina", e.target.value)}
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
+          >
+            <option value="">Sem vínculo com máquina</option>
+            {maquinas
+              .filter((m) => !dadosGerais.cliente || !m.cliente_id || String(m.cliente_id) === dadosGerais.cliente)
+              .map((m) => (
+                <option key={m.id} value={String(m.id)}>
+                  {m.numero_serie + (m.cliente__nome ? " \u2014 " + m.cliente__nome : "")}
+                </option>
+              ))}
+          </select>
+          <p className="mt-1 text-[10px] text-slate-500">
+            A associação carrega a ranhura, cunha, canal e calços do prontuário para o desenho.
+          </p>
+          <button
+            type="button"
+            onClick={onImportarMateriais}
+            disabled={!dadosGerais.maquina || importandoMaquina}
+            className="mt-2 rounded-md border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {importandoMaquina ? "Importando dados..." : "Importar materiais e ferramentas da m\u00e1quina"}
+          </button>
+          {mensagemImportacaoMaquina && (
+            <p className="mt-1 text-[10px] text-slate-600">{mensagemImportacaoMaquina}</p>
+          )}
         </div>
 
         <div>

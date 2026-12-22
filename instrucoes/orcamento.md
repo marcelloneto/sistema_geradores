@@ -81,8 +81,9 @@ Prefixo global: `/orcamento/`.
 
 - `orcamento/models.py` e a migração `orcamento/migrations/0012_dadosgeometricosroebel_fundo_comprimento_transposicao_mm_and_more.py` armazenam, por lado, a variante Roebel (`simples`/`dupla`), o comprimento de transposição e sua quantidade, além do material opcional de isolação entre colunas. Os valores iniciais são 40 mm e `2 × número de condutores`; valores editados são preservados.
 - A geometria e as regras físicas ficam nos módulos de `calculos/calculos/`, consumidos por `orcamento/editor_service.py` e `orcamento/custos.py`. Em Multiespiras, `isolacao_panqueca` é a aplicação preliminar (uma camada, sobreposição inicial de 50%), `isolacao_condutores` atua nas interfaces entre espiras e `isolacao_principal` forma o envelope externo. `isolacao_antiaderente` permanece independente. A panqueca não substitui a isolação entre espiras nem aparece no desenho final.
+- `isolacao_panqueca` e `isolacao_entre_colunas` usam o mesmo filtro de materiais: finalidade `panqueca` ou `entre_colunas`. A apresentação e a validação de salvamento compartilham esse conjunto.
 - No seletor de materiais, nomear `isolacao_condutores` como “Isolação da transposição” em Roebel e “Isolação entre espiras” em Multiespiras; os rótulos devem preservar caracteres Unicode.
-- Em Roebel, `isolacao_condutores` é a fita de transposição. O consumo antes da margem é `comprimento_transposicao_mm × n_transposicao / 1000` por barra, consolidado pelas barras calculadas. `isolacao_entre_colunas` pode compor a geometria quando selecionada, mas não recebe consumo ou custo automático sem regra de quantidade definida.
+- Em Roebel, `isolacao_condutores` é o isolante da transposição, calculado pelo módulo compartilhado `calculos/calculos/isolacao_transposicao.py` (corte transversal em tiras de 16 mm, com consolidação de cortes compatíveis entre fundo e topo antes do teto das tiras e rolos equivalentes fracionários). `isolacao_entre_colunas` recebe quantitativo técnico automático em metros lineares via `calculos/calculos/isolacao_entre_colunas.py` (exibido na etapa de resultados técnicos), enquanto a quantidade comercial para custo permanece manual em `itens_manuais` (`modo_calculo = "manual_extensivel"`).
 - Roebel simples mantém a altura reta anterior. Roebel dupla redistribui um par de condutores para as extremidades sem alterar o total e acrescenta à altura reta uma altura isolada do condutor e duas espessuras da isolação de transposição. O backend serializa a distribuição; o React não recalcula dimensões físicas.
 - `frontend/src/components/BobinagemSecaoSvg.tsx` é a visualização vetorial compartilhada, com cantos de raio físico 0,25 mm, resumo, abertura ampliada por seção e download DXF. No editor, `EtapaDados.tsx` exibe controles e prévia; `EtapaResultados.tsx` exibe o resultado serializado. Geometria inválida ou informação insuficiente não deve produzir um desenho enganoso.
 - `frontend/src/components/bobinagemDxf.ts` gera o DXF R12 da seção usando somente o DTO calculado: contornos LINE/ARC em milímetros, camada 0 e cores distintas. Não exporta textos, cotas, layers adicionais nem legenda; Roebel de topo e fundo diferentes geram downloads individuais.
@@ -91,3 +92,58 @@ Prefixo global: `/orcamento/`.
 ## Atualização destas instruções
 
 Quando uma alteração envolver vários arquivos deste app, atualize esta documentação uma única vez ao concluir o conjunto, reunindo as responsabilidades alteradas. Não gere uma atualização documental para cada arquivo.
+
+## Vínculo de máquina e visualização do enchimento
+- `Orcamento.maquina` é uma associação opcional a `cadastros.Maquina`, usada para obter a ranhura, a cunha e os calços do prontuário sem duplicar esses dados.
+- A etapa cadastral carrega a lista de máquinas e filtra as opções pelo cliente; a escolha é mantida ao editar o orçamento e validada no salvamento/simulação.
+- `simular_orcamento_payload` combina a visualização calculada com a geometria da máquina vinculada. Sem vínculo ou sem dados geométricos suficientes, o cálculo do orçamento continua independente do desenho da ranhura.
+- A migração `0013_orcamento_maquina` adiciona o vínculo opcional sem modificar orçamentos existentes. O componente SVG/DXF da ranhura é compartilhado com o prontuário de máquinas.
+- Regra para futuras alterações: atualize este documento uma vez ao concluir o conjunto de mudanças deste app; alterar vários arquivos do mesmo app não exige revisões repetidas, uma por arquivo.
+
+## Quantitativo e custo de manta antiaderente / Armalon
+- `orcamento/custos.py` aceita substituições opcionais de quantidade de rolos calculadas pelo backend. Para unidade de preço `rl`/`un`, usa as contagens discretas de rolos do Armalon; para unidade `m`, mantém o preço sobre os metros equivalentes calculados e recomendados.
+- O card técnico do editor mostra metros líquidos, rolos estimados, rendimento por rolo quando homogêneo e dimensões da tira. Se fundo e topo tiverem dimensões diferentes, identifica a tira de cada lado.
+- As fórmulas são compartilhadas com Cálculos e Máquinas por `calculos/calculos/armalon.py`; custos existentes de outros materiais e o FK de antiaderente não são alterados.
+- Assim, alterar dez arquivos do mesmo app não gera dez atualizações: gera uma revisão da documentação ao concluir o conjunto.
+
+## Etapas de fabricação e importação do prontuário
+- `orcamento/escopo.py` classifica itens em `fabricacao`, `ferramentas` ou `bobinagem`, com etapa produtiva. O ID antigo `fita_acabamento` continua sendo normalizado para `cadarco_fibra_vidro` para orçamentos legados.
+- `MateriaisOrcamentoRoebel` inclui `protecao_forma_sem_adesivo`, `tinta_acabamento` e `lamina_solda`; ferramentas e fixações ficam no JSON validado `ferramentas_fabricacao`.
+- `orcamento/custos.py` inclui Armalon sem adesivo, Tinta, componentes químicos e ferramentas complementares (incluindo, em Roebel na Etapa 4 `ferr_cura_condutores`, o cálculo automático por lote de 50 barras para **Barra roscada 1"** e **Porca 1"** sem margem de segurança e com substituição opcional via `cura_cond_barra_roscada_qtd`/`cura_cond_porca_qtd`). Ferramentas são informativas e não entram no subtotal de materiais sem preço configurado.
+- `POST /orcamento/api/importar-maquina/` fornece materiais, parâmetros, ferramentas e fixações. A ação ocorre por botão explícito. Valores topo/fundo conflitantes são omitidos e retornam aviso, sem escolha silenciosa.
+- `editor_service.py` valida finalidades e conserva os dados importados no estado do editor; o botão informa que os valores correspondentes serão substituídos antes de importar.
+- Migrações aditivas: `orcamento` 0014 e 0015. Não aplicar migrações ao banco de desenvolvimento durante verificações.
+- Após concluir um conjunto de alterações deste app, atualize este documento uma vez para o conjunto, não uma vez por arquivo.
+
+
+## Variacoes de bobina por passo no editor
+- `DadosGeometricosRoebel` guarda `possui_varios_tamanhos_bobina`, passo legado e `tipo_canal`; `BobinaVariacaoOrcamento` guarda passo, quantidade e medidas de cada tamanho. A migracao e `orcamento/migrations/0016_dadosgeometricosroebel_passo_and_more.py`. `tipo_canal` e `cheia` (uma perna) ou `duplo` (duas), padrao `duplo`, sem ajuste automatico por Cavalete.
+- `orcamento/editor_service.py` serializa, valida soma das quantidades com `quantidade_barras`, salva transacionalmente e simula usando variacoes em memoria. IDs existentes sao validados para nao aceitar registros de outro orcamento.
+- `VariacoesBobinaFields.tsx`, `GeometriaFields.tsx`, `editorTypes.ts` e `useOrcamentoEditor.ts` formam a edicao; `EtapaResultados.tsx` mostra comprimento e quantidade por variacao.
+- Armalon por tira: Cavalete = parte reta + 250 mm; Roebel = parte reta + cabeceira A + cabeceira B; Multiespira convencional = parte reta + metade de cada cabeceira. O compilador consolida todas as variacoes antes de arredondar rolos.
+- `orcamento/tests.py` cobre validacao da quantidade, reordenacao e persistencia das variacoes Cavalete.
+- Atualize este documento uma unica vez ao concluir alteracoes em varios arquivos do app.
+
+## Isolação da transposição no orçamento (Roebel exclusivo)
+- `orcamento/custos.py` trata a isolação da transposição exclusivamente no ramo Roebel (`_montar_linha_transposicao`), consumindo `consolidado.iso_transposicao` por material. Em cotação por metro usa a metragem consolidada (até 3 casas); em cotação por rolo (`rl` ou `un`), multiplica o preço unitário pelo equivalente fracionário exato sem arredondamento de exibição (`metros × preço ÷ comprimento_rolo_m`) e exibe o equivalente arredondado para até 1 casa decimal (`ROUND_HALF_UP`). Sem `comprimento_rolo_m`, preserva a metragem, não contabiliza custo em rolos e informa a pendência de conversão.
+- `orcamento/editor_service.py` apresenta o card técnico da transposição apenas para Roebel com metros (até 3 casas) e rolos equivalentes (até 1 casa ou aviso de cadastro).
+- Em Multiespiras (incluindo Cavalete), `EtapaSetores.tsx`, `EtapaItens.tsx`, `MateriaisSetor.tsx`, `editor_service.py` e `custos.py` omitem por completo a designação e os fluxos de transposição, exibindo `isolacao_condutores` exclusivamente como **Isolação entre espiras**. Coberto por `OrcamentoIsolacaoTransposicaoTests` em `orcamento/tests.py`.
+
+## Resina de consolidação
+
+O detalhe, os custos e a prévia usam `resultado_resina_consolidacao` e os totais `resina_consolidacao_*` do compilador para o material `consolidacao_condutores`. A dosagem no detalhe vem do cálculo e apresenta a unidade por barra ou por bobina conforme o tipo.
+
+## Fita crepe e escova rotativa (Ferramentas — Etapa 1)
+- `orcamento/escopo.py` classifica `fita_crepe` (Roebel e Multiespiras/Cavalete) e `escova_rotativa` (exclusivo Roebel) no setor `ferramentas_fabricacao` (`grupo_processo = "ferramentas"`) e na Etapa 1 (**Corte de condutores + Limpeza de pontas**), incluídos nos presets completos (`roebel_completa`, `multiespira_completa`, `fabricacao_completa` e `fabricacao_bobinagem_completa`).
+- `orcamento/custos.py`, `orcamento/editor_service.py` e `MateriaisSetor.tsx` consomem `calculos["insumos_corte_condutores"]` para exibir a prévia automática, os cartões técnicos e as linhas complementares em rolos (**Fita crepe**) e unidades (**Escova rotativa**, `pares × 2 un./par`) sem margem de segurança adicional, sinalizando indisponibilidade quando faltar contagem de condutores em Roebel.
+
+## Massa (kg) e custeio de Papel / Filme Isolante (`metros_por_kg`)
+- `orcamento/custos.py` (`_montar_linha_fita_ou_manta` e `_montar_linha_transposicao`) consulta `obter_metros_por_kg_isolacao(inst)` para materiais `Isolacao` da categoria `papel_filme`: quando preenchido, substitui a unidade exibida na linha financeira por **`kg`** (com a base linear `m ÷ m/kg` no detalhe) e calcula automaticamente o subtotal por massa quando a cotação está em `kg` ou `g` (preservando a conversão por `m` ou `rl` caso o fornecedor cote nessas unidades).
+- `orcamento/editor_service.py` (`_serializar_resumo_tecnico`) exibe **`kg`** como `valor_principal` nos cards técnicos das isolações quando `unidade_principal == "kg"`, mantendo o líquido em kg e a base linear em `detalhes`. Coberto por `OrcamentoPapelFilmeMassaKgTests` em `orcamento/tests.py`.
+
+## Ranhura vinculada à máquina
+- `orcamento/editor_service.py` (`simular_orcamento_payload`) reutiliza `anexar_enchimento_ranhura()` com a geometria e os calços da máquina vinculada, expondo os mesmos perfis parametrizados Tipo 1 e Tipo 2 (`calculos/calculos/perfis_ranhura.py`) para `EnchimentoRanhuraSvg.tsx` e `bobinagemDxf.ts` (SVG e DXF R12 sem textos/cotas). O orçamento apresenta o perfil completo do Tipo 1 após preencher F na máquina. Se o cadastro geométrico estiver inválido, `enchimento_ranhura` informa a pendência e a prévia avulsa continua disponível. O orçamento também pode ser simulado sem vínculo com máquina. Coberto por `OrcamentoRanhuraTipo2Tests` em `orcamento/tests.py`.
+
+## Isolação entre colunas no orçamento (Roebel exclusivo)
+- `orcamento/escopo.py` mantém `isolacao_entre_colunas` exclusivo para `barra_roebel` com `modo_calculo = "manual_extensivel"` e requisitos `["croqui_base", "feixe_ou_condutor", "ranhura"]`, permitindo informar `feixe_altura_mm` manual e as pontas `C`/`D` (`GeometriaFields.tsx`) mesmo em orçamentos sem condutor.
+- `orcamento/editor_service.py` (`_serializar_resumo_tecnico`) exibe o card técnico da Etapa 2 (`isolacao_entre_colunas`) em metros lineares (`m`) a partir de `consolidado.iso_entre_colunas`, distinguindo explicitamente a estimativa técnica automática em metros da quantidade manual comercial usada em `orcamento/custos.py` (que permanece intocada em `itens_manuais`). `MateriaisSetor.tsx` destaca essa separação no editor. Omitido em Multiespiras/Cavalete; coberto por `OrcamentoIsolacaoEntreColunasTests` em `orcamento/tests.py`.

@@ -1,4 +1,5 @@
-import type { OpcaoMaterial, OrcamentoFormState } from "../../editorTypes";
+import type { BobinaVariacaoOrcamento, OpcaoMaterial, OrcamentoFormState } from "../../editorTypes";
+import { VariacoesBobinaFields } from "./VariacoesBobinaFields";
 
 interface GeometriaFieldsProps {
   geometria: OrcamentoFormState["geometria"];
@@ -9,6 +10,10 @@ interface GeometriaFieldsProps {
   temCondutorNoEscopo: boolean;
   opcoesCondutores: OpcaoMaterial[];
   onChangeGeometria: (campo: keyof OrcamentoFormState["geometria"], valor: string) => void;
+  onChangeVariacoes: (value: BobinaVariacaoOrcamento[]) => void;
+  onToggleVariacoes: (ativo: boolean) => void;
+  quantidadeBobinas: string;
+  tipoBobinado: string;
   onCopiarFundoParaTopo: () => void;
 }
 
@@ -46,6 +51,10 @@ export function GeometriaFields({
   temCondutorNoEscopo,
   opcoesCondutores,
   onChangeGeometria,
+  onChangeVariacoes,
+  onToggleVariacoes,
+  quantidadeBobinas,
+  tipoBobinado,
   onCopiarFundoParaTopo,
 }: GeometriaFieldsProps) {
   return (
@@ -134,7 +143,7 @@ export function GeometriaFields({
                   className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
                 />
               </div>
-              {itensAtivosSet.has("condutor_fundo") && (
+              {(itensAtivosSet.has("condutor_fundo") || itensAtivosSet.has("isolacao_entre_colunas")) && (
                 <>
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-slate-700">Ponta Inf. C (mm)</label>
@@ -278,101 +287,83 @@ export function GeometriaFields({
         </div>
       )}
 
-      {/* MULTIESPIRA: Condutor e Croqui J, K, L, Ponta */}
+      {/* MULTIESPIRA: Condutor, passo e geometrias */}
       {isMultiespira &&
         (requisitosAtivos.has("croqui_multiespira") || requisitosAtivos.has("croqui_base")) && (
           <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
             <h3 className="mb-3 text-xs font-bold uppercase tracking-wider text-blue-700">
-              Bobina Multiespira — Condutor e Croqui (mm)
+              Bobina Multiespira &mdash; Condutor e Croqui (mm)
             </h3>
+
+            <div className="mb-4 grid grid-cols-1 gap-3 md:grid-cols-3">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Lados por ranhura</label>
+                <select value={geometria.tipo_canal} onChange={(e) => onChangeGeometria("tipo_canal", e.target.value)} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">
+                  <option value="duplo">Canal duplo &mdash; duas pernas</option>
+                  <option value="cheia">Ranhura cheia &mdash; uma perna</option>
+                </select>
+              </div>
+              <label className="flex items-center gap-2 self-end rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700">
+                <input type="checkbox" checked={geometria.possui_varios_tamanhos_bobina} onChange={(e) => {
+                  const ativo = e.target.checked;
+                  if (ativo && geometria.variacoes_bobinas.length === 0) {
+                    onChangeVariacoes([{
+                      id: null,
+                      ordem: 1,
+                      passo: geometria.passo || "",
+                      quantidade: quantidadeBobinas,
+                      parte_reta_mm: geometria.croqui_k,
+                      cabeceira_a_mm: geometria.croqui_j,
+                      cabeceira_b_mm: tipoBobinado === "cavalete" ? "0" : geometria.croqui_l,
+                      raio_cabeceira_mm: "",
+                      ponta_mm: geometria.croqui_ponta,
+                    }]);
+                  }
+                  onToggleVariacoes(ativo);
+                }} />
+                Possui v&aacute;rios tamanhos de bobina?
+              </label>
+              {!geometria.possui_varios_tamanhos_bobina && (
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">Passo</label>
+                  <input value={geometria.passo} onChange={(e) => onChangeGeometria("passo", e.target.value)} maxLength={30} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm" />
+                </div>
+              )}
+            </div>
 
             {itensAtivosSet.has("condutor_multiespira") && (
               <div className="mb-4 grid grid-cols-1 gap-3 md:grid-cols-4">
                 <div className="md:col-span-2">
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Condutor da Bobina *
-                  </label>
-                  <SelectCondutor
-                    opcoes={opcoesCondutores}
-                    valor={geometria.fundo_condutor}
-                    onChange={(v) => onChangeGeometria("fundo_condutor", v)}
-                  />
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">Condutor da Bobina *</label>
+                  <SelectCondutor opcoes={opcoesCondutores} valor={geometria.fundo_condutor} onChange={(v) => onChangeGeometria("fundo_condutor", v)} />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Espiras / Bobina *
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    value={geometria.numero_espiras}
-                    onChange={(e) => onChangeGeometria("numero_espiras", e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
-                  />
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">Espiras / Bobina *</label>
+                  <input type="number" min={1} value={geometria.numero_espiras} onChange={(e) => onChangeGeometria("numero_espiras", e.target.value)} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm" />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Condutores / Espira *
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    value={geometria.condutores_por_espira}
-                    onChange={(e) => onChangeGeometria("condutores_por_espira", e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
-                  />
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">Condutores / Espira *</label>
+                  <input type="number" min={1} value={geometria.condutores_por_espira} onChange={(e) => onChangeGeometria("condutores_por_espira", e.target.value)} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm" />
                 </div>
               </div>
             )}
 
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Cabeceira Ligação J (mm)
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  value={geometria.croqui_j}
-                  onChange={(e) => onChangeGeometria("croqui_j", e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
-                />
+            {!geometria.possui_varios_tamanhos_bobina ? (
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <CampoMedida label={tipoBobinado === "cavalete" ? "Comprimento da cabeceira (mm)" : "Cabeceira J (mm)"} value={geometria.croqui_j} onChange={(v) => onChangeGeometria("croqui_j", v)} />
+                <CampoMedida label="Parte Reta K (mm)" value={geometria.croqui_k} onChange={(v) => onChangeGeometria("croqui_k", v)} />
+                {tipoBobinado !== "cavalete" && <CampoMedida label="Cabeceira Oposta L (mm)" value={geometria.croqui_l} onChange={(v) => onChangeGeometria("croqui_l", v)} />}
+                <CampoMedida label="Pontas (mm)" value={geometria.croqui_ponta} onChange={(v) => onChangeGeometria("croqui_ponta", v)} />
               </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Parte Reta K (mm)
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  value={geometria.croqui_k}
-                  onChange={(e) => onChangeGeometria("croqui_k", e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Cabeceira Oposta L (mm)
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  value={geometria.croqui_l}
-                  onChange={(e) => onChangeGeometria("croqui_l", e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">Pontas (mm)</label>
-                <input
-                  type="number"
-                  step="0.01"
-                  value={geometria.croqui_ponta}
-                  onChange={(e) => onChangeGeometria("croqui_ponta", e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
-                />
-              </div>
-            </div>
+            ) : (
+              <VariacoesBobinaFields
+                value={geometria.variacoes_bobinas}
+                total={quantidadeBobinas}
+                passo={geometria.passo}
+                cavalete={tipoBobinado === "cavalete"}
+                onChange={onChangeVariacoes}
+              />
+            )}
           </div>
         )}
 
@@ -517,6 +508,15 @@ export function GeometriaFields({
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+function CampoMedida({ label, value, onChange }: { label: string; value: string; onChange: (valor: string) => void }) {
+  return (
+    <div>
+      <label className="mb-1 block text-xs font-semibold text-slate-700">{label}</label>
+      <input type="number" step="0.01" value={value} onChange={(e) => onChange(e.target.value)} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm" />
     </div>
   );
 }

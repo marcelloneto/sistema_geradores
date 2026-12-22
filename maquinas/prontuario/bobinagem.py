@@ -8,11 +8,18 @@ from django.db import models
 from cadastros.models import (
     DadosConstrutivosBobina,
     DadosEstator,
+    DadosPerifericos,
     DadosGeometricosMaquina,
     Maquina,
     MateriaisBobinagemRoebel,
 )
 from calculos.calculos.compilador import CompiladorCalculos
+from calculos.calculos.isolacao_transposicao import (
+    formatar_metros_transposicao,
+    formatar_rolos_transposicao,
+    rotulo_rolo_exibicao,
+)
+from calculos.calculos.visualizacao_bobinagem import anexar_enchimento_ranhura
 
 from .comuns import _fmt_num, _is_positive, _obter_ou_criar_bobinagem
 
@@ -123,28 +130,142 @@ def _extrair_metricas_lado(
     if is_multiespira:
         _add_linear("isolacao_panqueca", "resultado_iso_panqueca", "iso_panqueca_metros_total", "iso_panqueca_metros_margem", "iso_panqueca_rolos_total")
         _add_linear("isolacao_condutores", "resultado_iso_espiras", "iso_espiras_metros_total", "iso_espiras_metros_margem", "iso_espiras_rolos_total")
-    else:
-        _add_linear("isolacao_condutores", "resultado_iso_transposicao", "iso_transposicao_metros_total", "iso_transposicao_metros_margem", "iso_transposicao_rolos_total")
+    elif mat_bob.isolacao_condutores_id:
+        if usar_lado_especifico:
+            r_transp = _res("resultado_iso_transposicao")
+            calculavel_t = bool(r_transp.get("calculavel"))
+            m_tot_t = r_transp.get("metros_total")
+            m_mar_t = r_transp.get("metros_total_margem")
+            rolos_eq_t = r_transp.get("rolos_equivalentes")
+            rolos_eq_m_t = r_transp.get("rolos_equivalentes_margem")
+            rolos_disp_t = bool(r_transp.get("rolos_disponiveis"))
+            aviso_t = r_transp.get("aviso") or (r_transp.get("motivo_indisponivel") if not calculavel_t else None)
+            materiais_t = []
+        else:
+            cons_iso = cons.get("iso_transposicao") or {}
+            calculavel_t = bool(cons_iso.get("calculavel"))
+            m_tot_t = cons_iso.get("metros_total")
+            m_mar_t = cons_iso.get("metros_total_margem")
+            rolos_eq_t = cons_iso.get("rolos_equivalentes")
+            rolos_eq_m_t = cons_iso.get("rolos_equivalentes_margem")
+            rolos_disp_t = bool(cons_iso.get("rolos_disponiveis"))
+            aviso_t = cons_iso.get("aviso") or (cons_iso.get("motivo_indisponivel") if not calculavel_t else None)
+            materiais_t = cons_iso.get("materiais") or []
+
+        metricas_t = []
+        if calculavel_t:
+            metricas_t.append({"label": "Metros necessários", "valor": f"{formatar_metros_transposicao(m_tot_t)} m"})
+            if m_mar_t is not None and m_mar_t != m_tot_t:
+                metricas_t.append({"label": "Com margem", "valor": f"{formatar_metros_transposicao(m_mar_t)} m"})
+            if len(materiais_t) > 1:
+                for mat_item in materiais_t:
+                    nome_m = mat_item.get("material_nome") or "Material"
+                    if mat_item.get("rolos_disponiveis") and mat_item.get("rolos_equivalentes_margem") is not None:
+                        req_m = mat_item["rolos_equivalentes_margem"]
+                        metricas_t.append({
+                            "label": f"Rolos eq. ({nome_m})",
+                            "valor": f"{formatar_rolos_transposicao(req_m)} {rotulo_rolo_exibicao(req_m)}",
+                        })
+            elif rolos_disp_t and rolos_eq_m_t is not None:
+                if rolos_eq_t is not None and rolos_eq_t != rolos_eq_m_t:
+                    metricas_t.append({
+                        "label": "Rolos equivalentes",
+                        "valor": f"{formatar_rolos_transposicao(rolos_eq_t)} {rotulo_rolo_exibicao(rolos_eq_t)}",
+                    })
+                    metricas_t.append({
+                        "label": "Rolos eq. (c/ margem)",
+                        "valor": f"{formatar_rolos_transposicao(rolos_eq_m_t)} {rotulo_rolo_exibicao(rolos_eq_m_t)}",
+                    })
+                else:
+                    metricas_t.append({
+                        "label": "Rolos equivalentes",
+                        "valor": f"{formatar_rolos_transposicao(rolos_eq_m_t)} {rotulo_rolo_exibicao(rolos_eq_m_t)}",
+                    })
+
+        campos["isolacao_condutores"] = {
+            "calculavel": calculavel_t,
+            "metricas": metricas_t,
+            "aviso": aviso_t,
+        }
+    if not is_multiespira and mat_bob.isolacao_entre_colunas_id:
+        if usar_lado_especifico:
+            r_col = _res("resultado_iso_entre_colunas")
+            calculavel_c = bool(r_col.get("calculavel"))
+            m_tot_c = r_col.get("metros_total")
+            m_mar_c = r_col.get("metros_total_margem")
+            comps_c = r_col.get("comprimentos_de_corte")
+            comps_m_c = r_col.get("comprimentos_de_corte_margem")
+            aviso_c = r_col.get("aviso") or (r_col.get("motivo_indisponivel") if not calculavel_c else None)
+            materiais_c = []
+        else:
+            cons_col = cons.get("iso_entre_colunas") or {}
+            calculavel_c = bool(cons_col.get("calculavel"))
+            m_tot_c = cons_col.get("metros_total")
+            m_mar_c = cons_col.get("metros_total_margem")
+            comps_c = cons_col.get("comprimentos_de_corte")
+            comps_m_c = cons_col.get("comprimentos_de_corte_margem")
+            aviso_c = cons_col.get("aviso") or (cons_col.get("motivo_indisponivel") if not calculavel_c else None)
+            materiais_c = cons_col.get("materiais") or []
+
+        metricas_c = []
+        if calculavel_c:
+            metricas_c.append({"label": "Metros necessários", "valor": f"{formatar_metros_transposicao(m_tot_c)} m"})
+            if m_mar_c is not None and m_mar_c != m_tot_c:
+                metricas_c.append({"label": "Com margem", "valor": f"{formatar_metros_transposicao(m_mar_c)} m"})
+            if len(materiais_c) > 1:
+                for mat_item in materiais_c:
+                    nome_m = mat_item.get("material_nome") or "Material"
+                    if mat_item.get("calculavel"):
+                        metricas_c.append({
+                            "label": nome_m,
+                            "valor": f"{formatar_metros_transposicao(mat_item.get('metros_total_margem'))} m",
+                        })
+                    else:
+                        metricas_c.append({"label": nome_m, "valor": "Indisponível"})
+            elif comps_m_c is not None:
+                if comps_c is not None and comps_c != comps_m_c:
+                    metricas_c.append({"label": "Comprimentos de corte", "valor": f"{int(comps_m_c)} (calc.: {int(comps_c)})"})
+                else:
+                    metricas_c.append({"label": "Comprimentos de corte", "valor": f"{int(comps_m_c)}"})
+
+        campos["isolacao_entre_colunas"] = {
+            "calculavel": calculavel_c,
+            "metricas": metricas_c,
+            "aviso": aviso_c,
+        }
     _add_linear("fita_condutiva", "resultado_fita_condutiva", "fita_condutiva_metros_total", "fita_condutiva_metros_margem", "fita_condutiva_rolos_total")
     _add_linear("fita_semicondutiva", "resultado_fita_semicondutiva", "semicondutiva_metros_total", "semicondutiva_metros_margem", "semicondutiva_rolos_total")
-    _add_linear("isolacao_antiaderente", "resultado_armalon", "armalon_metros_total", "armalon_metros_margem", None)
-    _add_linear("termorretratil", "resultado_termoretratil", "termoretratil_metros_total", "termoretratil_metros_margem", None)
+    _add_linear("isolacao_antiaderente", "resultado_armalon", "armalon_metros_total", "armalon_metros_margem", "armalon_rolos_margem")
+    armalon_campo = campos.get("isolacao_antiaderente")
+    if armalon_campo is not None:
+        armalon_resultado = _res("resultado_armalon") if usar_lado_especifico else {}
+        rendimento = (
+            armalon_resultado.get("pecas_por_rolo")
+            if usar_lado_especifico else cons.get("armalon_pecas_por_rolo")
+        )
+        if _is_positive(rendimento):
+            unidade_rolo = "bobinas/rolo" if is_multiespira else "barras/rolo"
+            armalon_campo["metricas"].append({
+                "label": "Rendimento",
+                "valor": f"{int(rendimento)} {unidade_rolo}",
+            })
+    _add_linear("termorretratil", "resultado_termoretratil", "termorretratil_metros_total", "termorretratil_metros_margem", None)
 
     if mat_bob.cadarco_fibra_vidro_id or mat_bob.fita_acabamento_id:
         alvo = "cadarco_fibra_vidro" if mat_bob.cadarco_fibra_vidro_id else "fita_acabamento"
         _add_linear(alvo, "resultado_fita_fibra_vidro", "fibra_vidro_metros_total", "fibra_vidro_metros_margem", "fibra_vidro_rolos_total")
 
-    # Consolidação de condutores (ISO 3004)
+    # Resina para consolidação dos condutores
     if mat_bob.consolidacao_condutores_id:
         if usar_lado_especifico:
-            r = _res("resultado_iso_3004")
+            r = _res("resultado_resina_consolidacao")
             kg_tot = r.get("kg_total")
             kg_mar = r.get("kg_total_margem")
             emb = r.get("embalagens_margem")
         else:
-            kg_tot = cons.get("iso_3004_kg_total")
-            kg_mar = cons.get("iso_3004_kg_margem")
-            emb = cons.get("iso_3004_embalagens_margem")
+            kg_tot = cons.get("resina_consolidacao_kg_total")
+            kg_mar = cons.get("resina_consolidacao_kg_margem")
+            emb = cons.get("resina_consolidacao_embalagens_margem")
         metricas = []
         if _is_positive(kg_tot):
             metricas.append({"label": "Total", "valor": f"{_fmt_num(kg_tot)} kg"})
@@ -277,6 +398,10 @@ def calcular_bobinagem_dinamico(
             qtd_barras=qtd_barras,
         )
 
+    visualizacao = calculos.get("visualizacao")
+    perifericos = DadosPerifericos.objects.filter(maquina=maquina).first()
+    visualizacao = anexar_enchimento_ranhura(visualizacao, geom, perifericos)
+
     return {
         "ok": status_calc == "ok",
         "erro": calculos.get("mensagem") if status_calc != "ok" else None,
@@ -286,5 +411,5 @@ def calcular_bobinagem_dinamico(
         "quantidade_barras": qtd_barras,
         "rotulo_unidade": "bobinas" if is_multiespira else "barras",
         "campos": campos,
-        "visualizacao": calculos.get("visualizacao"),
+        "visualizacao": visualizacao,
     }

@@ -47,7 +47,7 @@
                                     {{ field }}
                                 </div>
                             {% else %}
-                                <div class="col-md-6">
+                                <div class="col-md-6" data-ranhura-field="{{ field.name }}">
                                     <label class="form-label">{{ field.label }}</label>
                                     {{ field }}
                                 </div>
@@ -127,11 +127,47 @@ const imagensRanhura = {
     "ranhura3": "/static/operacao/img/ranhura_3.png"
 };
 
+const rotulosRanhura = {
+    "ranhura1": {
+        "ranhura_a": "a",
+        "ranhura_b": "b",
+        "ranhura_c": "c",
+        "ranhura_d": "Altura do ressalto (D)",
+        "ranhura_e": "Largura da boca (E)",
+        "ranhura_f": "f"
+    },
+    "ranhura2": {
+        "ranhura_a": "Altura total (A) [mm]",
+        "ranhura_b": "Largura do corpo (B) [mm]",
+        "ranhura_c": "Altura útil (C) [mm]",
+        "ranhura_d": "Altura das rampas (D) [mm] — opcional (A − C)",
+        "ranhura_e": "Largura da boca (E) [mm] — obrigatória"
+    },
+    "ranhura3": {
+        "ranhura_a": "a",
+        "ranhura_b": "b",
+        "ranhura_c": "c",
+        "ranhura_d": "d",
+        "ranhura_e": "e",
+        "ranhura_f": "f"
+    }
+};
+
 function atualizarImagem() {
     const tipo = selectRanhura.value;
     if (imagensRanhura[tipo]) {
         imagemRanhura.src = imagensRanhura[tipo];
     }
+    const labels = rotulosRanhura[tipo] || {};
+    document.querySelectorAll("[data-ranhura-field]").forEach((wrap) => {
+        const nome = wrap.getAttribute("data-ranhura-field");
+        const ocultar = tipo === "ranhura2" && nome === "ranhura_f";
+        wrap.classList.toggle("d-none", ocultar);
+        const lbl = wrap.querySelector("label");
+        if (lbl && labels[nome]) {
+            lbl.textContent = labels[nome];
+        }
+    });
 }
 
 selectRanhura.addEventListener("change", atualizarImagem);

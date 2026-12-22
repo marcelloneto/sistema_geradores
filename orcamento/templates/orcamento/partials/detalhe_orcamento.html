@@ -393,30 +393,30 @@
                                         {% endif %}
                                     </tr>
 
-                                    <!-- 8. Consolidação Condutores (Iso 3004 A/B) -->
+                                    <!-- 8. Resina para consolidação -->
                                     <tr style="border-bottom: 1px solid #f1f5f9;">
                                         <td style="padding: 10px 12px;">
-                                            <strong>Consolidação Condutores (Iso 3004 A/B)</strong>
-                                            {% if base.resultado_iso_3004.calculavel and cons.iso_3004_componentes %}
+                                            <strong>Resina para consolidação</strong>
+                                            {% if base.resultado_resina_consolidacao.calculavel and cons.resina_consolidacao_componentes %}
                                                 <div style="margin-top: 5px; padding-left: 8px; border-left: 2px solid #93c5fd; font-size: 0.76rem; color: #334155;">
-                                                    {% for comp in cons.iso_3004_componentes %}
+                                                    {% for comp in cons.resina_consolidacao_componentes %}
                                                         <div>• {{ comp.papel }}: Calc. {{ comp.kg_total|floatformat:2 }} kg → <strong>Rec. {{ comp.kg_total_margem|floatformat:2 }} kg</strong></div>
                                                     {% endfor %}
                                                 </div>
                                             {% endif %}
                                         </td>
-                                        {% if base.resultado_iso_3004.calculavel %}
-                                            <td style="padding: 10px 12px; color: var(--muted);">30,00 g/barra • Emb. {{ base.resultado_iso_3004.embalagem_kg|floatformat:2 }} kg</td>
+                                        {% if base.resultado_resina_consolidacao.calculavel %}
+                                            <td style="padding: 10px 12px; color: var(--muted);">{{ base.resultado_resina_consolidacao.gramas_barra|floatformat:2 }} g/{% if calculos.is_multiespira %}bobina{% else %}barra{% endif %} • Emb. {{ base.resultado_resina_consolidacao.embalagem_kg|floatformat:2 }} kg</td>
                                             <td style="padding: 10px 12px; text-align: right;">
-                                                {{ cons.iso_3004_kg_total|floatformat:2 }} kg
-                                                {% if cons.iso_3004_embalagens_total > 0 %}<div style="font-size: 0.75rem; color: var(--muted);">({{ cons.iso_3004_embalagens_total }} emb.)</div>{% endif %}
+                                                {{ cons.resina_consolidacao_kg_total|floatformat:2 }} kg
+                                                {% if cons.resina_consolidacao_embalagens_total > 0 %}<div style="font-size: 0.75rem; color: var(--muted);">({{ cons.resina_consolidacao_embalagens_total }} emb.)</div>{% endif %}
                                             </td>
                                             <td style="padding: 10px 12px; text-align: right; background: #f8faff; color: #1d4ed8;">
-                                                <strong>{{ cons.iso_3004_kg_margem|floatformat:2 }} kg</strong>
-                                                {% if cons.iso_3004_embalagens_margem > 0 %}<div style="font-size: 0.75rem; color: #475569;">({{ cons.iso_3004_embalagens_margem }} emb.)</div>{% endif %}
+                                                <strong>{{ cons.resina_consolidacao_kg_margem|floatformat:2 }} kg</strong>
+                                                {% if cons.resina_consolidacao_embalagens_margem > 0 %}<div style="font-size: 0.75rem; color: #475569;">({{ cons.resina_consolidacao_embalagens_margem }} emb.)</div>{% endif %}
                                             </td>
                                         {% else %}
-                                            <td colspan="3" style="padding: 10px 12px; color: #b91c1c;">{{ base.resultado_iso_3004.motivo_indisponivel }}</td>
+                                            <td colspan="3" style="padding: 10px 12px; color: #b91c1c;">{{ base.resultado_resina_consolidacao.motivo_indisponivel }}</td>
                                         {% endif %}
                                     </tr>
 

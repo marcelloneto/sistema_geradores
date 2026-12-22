@@ -129,12 +129,23 @@ export interface ConjuntoNode {
   excluir_url: string
 }
 
+export type ModoVisualizacaoEstrutura = 'hierarquia' | 'lista'
+export type CampoOrdenacaoLista = 'codigo' | 'titulo' | 'responsavel' | 'data'
+export type DirecaoOrdenacaoLista = 'asc' | 'desc'
+
+export interface PreferenciasVisualizacao {
+  modo: ModoVisualizacaoEstrutura
+  ordenar_por: CampoOrdenacaoLista
+  direcao: DirecaoOrdenacaoLista
+}
+
 export interface OrganizadorDetalheInitialData {
   os: {
     id: number
     numero_os: string
     numero_doc?: string
     nome_os?: string
+    titulo_documentos?: string
     descricao: string
     cliente: string
     usina_pasta?: string
@@ -158,7 +169,10 @@ export interface OrganizadorDetalheInitialData {
     responsaveis: string[]
     componentes_sugeridos?: string[]
   }
+  usuario_atual_id?: number | null
   usuario_atual_nome: string
+  cookie_visualizacao_nome?: string
+  preferencias_visualizacao?: PreferenciasVisualizacao
   filtros_iniciais: {
     q: string
     conjuntos: string[]
@@ -171,6 +185,9 @@ export interface OrganizadorDetalheInitialData {
     lista_os: string
     portal_home: string
     novo_conjunto: string
+    novo_subconjunto: string
+    novo_item: string
+    novo_documento: string
     editar_os: string
     exportar_excel: string
     importar_excel?: string

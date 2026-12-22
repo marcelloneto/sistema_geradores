@@ -2,8 +2,43 @@ from decimal import Decimal
 import math
 from calculos.calculos.roebel_ondulada import BarraRoebelOndulada
 from calculos.calculos.bobina_multiespira import BobinaMultiespira
+from calculos.calculos.insumos_corte_condutores import (
+    calcular_insumos_corte_bobinas,
+    calcular_insumos_corte_roebel,
+)
+from calculos.calculos.isolacao_entre_colunas import (
+    calcular_isolacao_entre_colunas,
+    consolidar_isolacao_entre_colunas,
+)
+from calculos.calculos.isolacao_transposicao import consolidar_isolacao_transposicao
+from calculos.calculos.memoria_calculo import anexar_memorias_calculo
+from calculos.calculos.rolos_fita import (
+    POLITICA_ROLOS_PADRAO,
+    POLITICA_ROLOS_PERDA_FIXA,
+    consolidar_rolos_fitas,
+)
+from calculos.calculos.variacoes_bobina import preparar_variacoes_bobina
 from calculos.calculos.visualizacao_bobinagem import construir_visualizacao_bobinagem
 from calculos.services.parametros_service import obter_parametro_calculo
+
+
+def _formatar_unidade(qtd: int, singular: str, plural: str) -> str:
+    return f"{qtd} {singular if qtd == 1 else plural}"
+
+
+def _descrever_padrao_lote(qtd_base: int, sobressalentes: int, qtd_total: int, singular: str, plural: str) -> str:
+    if sobressalentes > 0:
+        sobr_txt = _formatar_unidade(sobressalentes, "sobressalente", "sobressalentes")
+        return f"{_formatar_unidade(qtd_base, singular, plural)} + {sobr_txt} = {_formatar_unidade(qtd_total, singular, plural)}"
+    return _formatar_unidade(qtd_total, singular, plural)
+
+
+def _inteiro_estrito_lote(valor) -> int | None:
+    if isinstance(valor, bool) or not isinstance(valor, int):
+        return None
+    if valor < 0 or valor > 1_000_000:
+        return None
+    return valor
 
 
 class CompiladorCalculos:
@@ -13,7 +48,15 @@ class CompiladorCalculos:
     além de `overrides` opcionais de materiais ou parâmetros (usados nos filtros interativos).
     """
 
-    def __init__(self, orcamento=None, maquina=None, overrides: dict | None = None, escopo_itens=None):
+    def __init__(
+        self,
+        orcamento=None,
+        maquina=None,
+        overrides: dict | None = None,
+        escopo_itens=None,
+        politica_rolos_fita: str = POLITICA_ROLOS_PADRAO,
+        lote: dict | None = None,
+    ):
         if not orcamento and not maquina:
             raise ValueError("Informe `orcamento` ou `maquina` para o CompiladorCalculos.")
 
@@ -21,6 +64,8 @@ class CompiladorCalculos:
         self.maquina = maquina
         self.overrides = overrides or {}
         self.fonte = "orcamento" if orcamento is not None else "maquina"
+        self.politica_rolos_fita = str(politica_rolos_fita or POLITICA_ROLOS_PADRAO)
+        self.lote_solicitado = lote if isinstance(lote, dict) else None
         if escopo_itens is not None:
             self.escopo_itens: set[str] | None = set(escopo_itens)
         elif orcamento is not None and getattr(orcamento, "escopo_itens", None):
@@ -42,6 +87,8 @@ class CompiladorCalculos:
             "Peso do Cobre": ("condutor_fundo", "condutor_topo", "condutor_multiespira"),
             "Condutores": ("condutor_fundo", "condutor_topo", "condutor_multiespira"),
             "Isolação Condutores (Transposição)": ("isolacao_condutores",),
+            "Isolação da transposição": ("isolacao_condutores",),
+            "Isolação entre colunas": ("isolacao_entre_colunas",),
             "Isolação de Espiras": ("isolacao_panqueca",),
             "Isolação Entre Espiras / Panqueca": ("isolacao_panqueca",),
             "Isolação Principal": ("isolacao_principal",),
@@ -54,9 +101,11 @@ class CompiladorCalculos:
             "Armalon Adesivado": ("isolacao_antiaderente",),
             "Isolação Antiaderente (Armalon)": ("isolacao_antiaderente",),
             "Tubo Termorretrátil": ("termorretratil",),
+            "Tinta": ("tinta_acabamento",),
+            "Protecao de forma sem adesivo": ("protecao_forma_sem_adesivo",),
+            "Prote\u00e7\u00e3o de forma sem adesivo": ("protecao_forma_sem_adesivo",),
+            "Resina para consolida\u00e7\u00e3o": ("consolidacao_condutores",),
             "Verniz Condutivo": ("verniz_condutivo",),
-            "Consolidação (Iso 3004)": ("consolidacao_condutores",),
-            "Consolidação de Condutores (Iso 3004 A/B)": ("consolidacao_condutores",),
             "Resina CY (Impregnação)": ("resina_impregnacao",),
             "Resina de Impregnação (CY)": ("resina_impregnacao",),
             "Resina F (Acabamento)": ("resina_acabamento",),
@@ -143,14 +192,19 @@ class CompiladorCalculos:
             cond_fundo = (ov.get("condutor_fundo") or roebel.fundo_condutor) if self._item_ativo("condutor_fundo") else None
             cond_topo = (ov.get("condutor_topo") or roebel.topo_condutor) if self._item_ativo("condutor_topo") else None
 
-            n_cond_fundo = roebel.fundo_num_condutores or 0
-            n_cond_topo = roebel.topo_num_condutores or 0
+            n_cond_fundo_real = roebel.fundo_num_condutores or 0
+            n_cond_topo_real = roebel.topo_num_condutores or 0
+            n_cond_fundo = n_cond_fundo_real
+            n_cond_topo = n_cond_topo_real
             modo_sem_condutor = False
+            feixe_altura_manual_mm = None
 
             # Modo sem condutor (ex.: reisolação/acabamento): usa seção manual do feixe se informada
             if not cond_fundo and not cond_topo and self.escopo_itens is not None:
                 feixe_l = Decimal(str(getattr(roebel, "feixe_largura_mm", None) or 0))
                 feixe_a = Decimal(str(getattr(roebel, "feixe_altura_mm", None) or 0))
+                if feixe_a > 0:
+                    feixe_altura_manual_mm = feixe_a
                 if feixe_l > 0 and feixe_a > 0:
                     cond_fundo = {
                         "nome": "Feixe manual (sem cobre)",
@@ -193,9 +247,12 @@ class CompiladorCalculos:
                 "qtd_topo": qtd_topo,
                 "n_cond_fundo": n_cond_fundo,
                 "n_cond_topo": n_cond_topo,
+                "n_cond_fundo_real": n_cond_fundo_real,
+                "n_cond_topo_real": n_cond_topo_real,
                 "cond_fundo": cond_fundo,
                 "cond_topo": cond_topo,
                 "modo_sem_condutor": modo_sem_condutor,
+                "feixe_altura_manual_mm": feixe_altura_manual_mm,
                 "croqui_fundo": {
                     "A": roebel.fundo_a, "B": roebel.fundo_b,
                     "C": roebel.fundo_c, "D": roebel.fundo_d, "L": roebel.fundo_l,
@@ -237,14 +294,81 @@ class CompiladorCalculos:
         if estator.numero_barras_fundo or estator.numero_barras_topo:
             n_fundo_base = int(estator.numero_barras_fundo or 0)
             n_topo_base = n_fundo_base if barras_iguais_estator else int(estator.numero_barras_topo or 0)
-            qtd_fundo = n_fundo_base + (sobressalente // 2)
-            qtd_topo = n_topo_base + (sobressalente - (sobressalente // 2))
-            qtd_total = qtd_fundo + qtd_topo
+            sob_fundo = sobressalente // 2
+            sob_topo = sobressalente - sob_fundo
+            qtd_fundo_padrao = n_fundo_base + sob_fundo
+            qtd_topo_padrao = n_topo_base + sob_topo
+            qtd_padrao_base = n_fundo_base + n_topo_base
+            qtd_padrao_total = qtd_fundo_padrao + qtd_topo_padrao
         else:
             n_bobinas = int(estator.numero_bobinas or 0)
-            qtd_total = (n_bobinas * 2) + sobressalente
-            qtd_fundo = qtd_total // 2
-            qtd_topo = qtd_total - qtd_fundo
+            n_fundo_base = n_bobinas
+            n_topo_base = n_bobinas
+            sob_fundo = sobressalente // 2
+            sob_topo = sobressalente - sob_fundo
+            qtd_padrao_base = n_bobinas * 2
+            qtd_padrao_total = qtd_padrao_base + sobressalente
+            qtd_fundo_padrao = qtd_padrao_total // 2
+            qtd_topo_padrao = qtd_padrao_total - qtd_fundo_padrao
+
+        qtd_fundo = qtd_fundo_padrao
+        qtd_topo = qtd_topo_padrao
+        qtd_total = qtd_padrao_total
+        lote_modo = "maquina"
+        lote_invalido = False
+        lote_mensagem_invalido = None
+
+        if self.lote_solicitado is not None:
+            if self.lote_solicitado.get("tipo") == "roebel":
+                f_sim = _inteiro_estrito_lote(self.lote_solicitado.get("fundo"))
+                t_sim = _inteiro_estrito_lote(self.lote_solicitado.get("topo"))
+                if f_sim is not None and t_sim is not None and (f_sim + t_sim) > 0:
+                    qtd_fundo = f_sim
+                    qtd_topo = t_sim
+                    qtd_total = f_sim + t_sim
+                    lote_modo = "simulado"
+                else:
+                    lote_invalido = True
+                    lote_mensagem_invalido = (
+                        "O lote salvo na sessão possui quantidades inválidas para barras Roebel. "
+                        "Aplique uma nova quantidade ou volte ao padrão da máquina."
+                    )
+            else:
+                lote_invalido = True
+                lote_mensagem_invalido = (
+                    "O lote salvo na sessão não corresponde ao tipo atual da máquina (Roebel). "
+                    "Aplique uma nova quantidade ou volte ao padrão da máquina."
+                )
+
+        lote_info = {
+            "modo": lote_modo,
+            "tipo": "roebel",
+            "unidade_singular": "barra",
+            "unidade_plural": "barras",
+            "quantidade_padrao_base": qtd_padrao_base,
+            "sobressalentes_padrao": sobressalente,
+            "quantidade_padrao_total": qtd_padrao_total,
+            "quantidade_aplicada": qtd_total,
+            "descricao_padrao": _descrever_padrao_lote(
+                qtd_padrao_base, sobressalente, qtd_padrao_total, "barra", "barras"
+            ),
+            "invalido": lote_invalido,
+            "mensagem_invalido": lote_mensagem_invalido,
+            "lados": {
+                "fundo": {
+                    "padrao_base": n_fundo_base,
+                    "sobressalentes_padrao": sob_fundo,
+                    "padrao_total": qtd_fundo_padrao,
+                    "aplicada": qtd_fundo,
+                },
+                "topo": {
+                    "padrao_base": n_topo_base,
+                    "sobressalentes_padrao": sob_topo,
+                    "padrao_total": qtd_topo_padrao,
+                    "aplicada": qtd_topo,
+                },
+            },
+        }
 
         cond_fundo = ov.get("condutor_fundo") or getattr(mat_fundo, "condutor", None)
         cond_topo = (
@@ -301,6 +425,7 @@ class CompiladorCalculos:
             "materiais": mat,
             "materiais_topo": mat_topo,
             "materiais_fundo": mat_fundo,
+            "lote": lote_info,
             "eletrica": {
                 "tensao_v": self.maquina.tensao_v,
                 "corrente_a": self.maquina.corrente_a,
@@ -332,6 +457,7 @@ class CompiladorCalculos:
         return {
             "folga_ranhura_mm": ctx["folga_ranhura_mm"],
             "margem_seguranca_pct": margem_pct,
+            "politica_rolos_fita": self.politica_rolos_fita,
             "sobreposicao_iso_principal_pct": ov.get("sobreposicao_iso_principal_pct") or getattr(mat, "sobreposicao_iso_principal", obter_parametro_calculo("sobreposicao_iso_principal_pct", Decimal("50"))),
             "sobreposicao_semicondutiva_pct": ov.get("sobreposicao_semicondutiva_pct") or getattr(mat, "sobreposicao_semicondutiva", obter_parametro_calculo("sobreposicao_semicondutiva_roebel_pct", Decimal("50"))),
             "comprimento_semicondutiva_cabeceira_mm": ov.get("comprimento_semicondutiva_cabeceira_mm") or getattr(mat, "comprimento_semicondutiva_cabeceira_mm", obter_parametro_calculo("comprimento_semicondutiva_cabeceira_mm", Decimal("200"))),
@@ -353,12 +479,12 @@ class CompiladorCalculos:
                 geo_roebel, f"{lado}_tipo_construcao_roebel", None
             ) or getattr(self.orcamento, "tipo_construcao_roebel", "simples")
             comprimento_transposicao = getattr(
-                geo_roebel, f"{lado}_comprimento_transposicao_mm", 40
+                geo_roebel, f"{lado}_comprimento_transposicao_mm", None
             )
             n_transposicao = getattr(geo_roebel, f"{lado}_n_transposicao", None)
         else:
             tipo_construcao = getattr(mat, "tipo_construcao_roebel", None) or ctx.get("tipo_construcao_roebel", "simples")
-            comprimento_transposicao = getattr(mat, "comprimento_transposicao_mm", 40)
+            comprimento_transposicao = getattr(mat, "comprimento_transposicao_mm", None)
             n_transposicao = getattr(mat, "n_transposicao", None)
 
         fita_vidro_ou_acab = None
@@ -381,17 +507,31 @@ class CompiladorCalculos:
             tipo_construcao=tipo_construcao,
             comprimento_transposicao_mm=comprimento_transposicao,
             n_transposicao=n_transposicao,
-            consolidacao_condutores=getattr(mat, "consolidacao_condutores", None) if self._item_ativo("consolidacao_condutores") else None,
+            consolidacao_condutores=(ov.get("consolidacao_condutores") if "consolidacao_condutores" in ov else getattr(mat, "consolidacao_condutores", None)) if self._item_ativo("consolidacao_condutores") else None,
+            fita_condutiva=(ov.get("fita_condutiva") if "fita_condutiva" in ov else getattr(mat, "fita_condutiva", None)) if self._item_ativo("fita_condutiva") else None,
             fita_semicondutiva=(ov.get("fita_semicondutiva") if "fita_semicondutiva" in ov else getattr(mat, "fita_semicondutiva", None)) if self._item_ativo("fita_semicondutiva") else None,
             fita_fibra_vidro=ov.get("fita_fibra_vidro") if "fita_fibra_vidro" in ov else fita_vidro_ou_acab,
-            armalon_adesivado=getattr(mat, "isolacao_antiaderente", None) if self._item_ativo("isolacao_antiaderente") else None,
-            termoretratil=getattr(mat, "termorretratil", None) if self._item_ativo("termorretratil") else None,
+            armalon_adesivado=(ov.get("armalon_adesivado") if "armalon_adesivado" in ov else getattr(mat, "isolacao_antiaderente", None)) if self._item_ativo("isolacao_antiaderente") else None,
+            protecao_forma_sem_adesivo=(ov.get("protecao_forma_sem_adesivo") if "protecao_forma_sem_adesivo" in ov else getattr(mat, "protecao_forma_sem_adesivo", None)) if self._item_ativo("protecao_forma_sem_adesivo") else None,
+            tinta_acabamento=(ov.get("tinta_acabamento") if "tinta_acabamento" in ov else getattr(mat, "tinta_acabamento", None)) if self._item_ativo("tinta_acabamento") else None,
+            lamina_solda=getattr(mat, "lamina_solda", None) if self._item_ativo("lamina_solda") else None,
+            termoretratil=(ov.get("termoretratil") if "termoretratil" in ov else getattr(mat, "termorretratil", None)) if self._item_ativo("termorretratil") else None,
             verniz_condutivo=(ov.get("verniz_condutivo") if "verniz_condutivo" in ov else getattr(mat, "verniz_condutivo", None)) if self._item_ativo("verniz_condutivo") else None,
-            resina_cy=getattr(mat, "resina_impregnacao", None) if self._item_ativo("resina_impregnacao") else None,
-            resina_f=getattr(mat, "resina_acabamento", None) if self._item_ativo("resina_acabamento") else None,
-            silfoscoper=getattr(mat, "material_solda", None) if self._item_ativo("material_solda") else None,
-            massa_condutiva=getattr(mat, "massa_condutiva", None) if self._item_ativo("massa_condutiva") else None,
+            resina_cy=(ov.get("resina_cy") if "resina_cy" in ov else getattr(mat, "resina_impregnacao", None)) if self._item_ativo("resina_impregnacao") else None,
+            resina_f=(ov.get("resina_f") if "resina_f" in ov else getattr(mat, "resina_acabamento", None)) if self._item_ativo("resina_acabamento") else None,
+            silfoscoper=(ov.get("silfoscoper") if "silfoscoper" in ov else getattr(mat, "material_solda", None)) if self._item_ativo("material_solda") else None,
+            massa_condutiva=(ov.get("massa_condutiva") if "massa_condutiva" in ov else getattr(mat, "massa_condutiva", None)) if self._item_ativo("massa_condutiva") else None,
             parametros=self._montar_parametros_roebel(ctx, mat=mat),
+            altura_feixe_entre_colunas_mm=(
+                ctx.get("feixe_altura_manual_mm")
+                if ctx.get("modo_sem_condutor") and ctx.get("feixe_altura_manual_mm") is not None
+                else None
+            ),
+            fonte_altura_entre_colunas=(
+                "feixe_manual_orcamento"
+                if ctx.get("modo_sem_condutor") and ctx.get("feixe_altura_manual_mm") is not None
+                else "geometria_roebel"
+            ),
         )
 
     def _calcular_indicadores_eletricos(self, ctx: dict, lado_ref: BarraRoebelOndulada | None) -> dict:
@@ -439,6 +579,39 @@ class CompiladorCalculos:
                 "tipo": "erro",
             })
 
+        lados_entre_colunas_extra: list[tuple[str, dict]] = []
+        if self._item_ativo("isolacao_entre_colunas"):
+            for lado_chave, rotulo_lado, res_lado in (
+                ("fundo", "Barra de Fundo", res_fundo),
+                ("topo", "Barra de Topo", res_topo),
+            ):
+                if res_lado is not None:
+                    continue
+                qtd_lado = int(ctx.get(f"qtd_{lado_chave}") or 0)
+                if qtd_lado <= 0:
+                    continue
+                mat_lado = ctx.get(f"materiais_{lado_chave}") or ctx["materiais"]
+                iso_col = getattr(mat_lado, "isolacao_entre_colunas", None)
+                if iso_col is None:
+                    continue
+                croqui_l = ctx.get(f"croqui_{lado_chave}") or {}
+                comp_tot = sum(
+                    (Decimal(str(croqui_l.get(k) or 0)) for k in ("L", "A", "B", "C", "D")),
+                    Decimal("0"),
+                )
+                res_indisp = calcular_isolacao_entre_colunas(
+                    material=iso_col,
+                    altura_feixe_reta_mm=None,
+                    comprimento_total_barra_mm=comp_tot,
+                    n_barras=qtd_lado,
+                    motivo_altura_indisponivel=(
+                        "Condutor não selecionado para calcular a altura interna do feixe."
+                    ),
+                )
+                lados_entre_colunas_extra.append((rotulo_lado, res_indisp))
+                for p in res_indisp.get("pendencias") or []:
+                    pendencias.append({**p, "lado": rotulo_lado})
+
         pendencias = self._filtrar_pendencias_por_escopo(pendencias)
 
         lado_ref = res_fundo or res_topo
@@ -455,25 +628,59 @@ class CompiladorCalculos:
                 and res_fundo.altura_feixe_reta_mm == res_topo.altura_feixe_reta_mm
             )
 
+        consolidado = self._consolidar_fundo_topo(
+            res_fundo,
+            res_topo,
+            politica_rolos_fita=self.politica_rolos_fita,
+            lados_entre_colunas_extra=lados_entre_colunas_extra,
+        )
+
         resultado = {
             "status": "ok",
             "tipo": rotulo_tipo,
+            "politica_rolos_fita": self.politica_rolos_fita,
             "quantidade_barras_considerada": ctx["qtd_total"],
             "barras_iguais": barras_iguais,
             "fundo": res_fundo,
             "topo": res_topo,
             "eletrica": eletrica,
-            "consolidado": self._consolidar_fundo_topo(res_fundo, res_topo),
+            "consolidado": consolidado,
             "pendencias": pendencias,
             "tem_pendencias": len(pendencias) > 0,
         }
+        if ctx.get("lote"):
+            resultado["lote"] = ctx["lote"]
+        resultado["insumos_corte_condutores"] = calcular_insumos_corte_roebel(
+            ctx.get("qtd_fundo"),
+            ctx.get("qtd_topo"),
+            ctx.get("n_cond_fundo_real", ctx.get("n_cond_fundo")),
+            ctx.get("n_cond_topo_real", ctx.get("n_cond_topo")),
+        )
         resultado["visualizacao"] = construir_visualizacao_bobinagem(resultado)
-        return resultado
+        return anexar_memorias_calculo(resultado)
 
     @staticmethod
-    def _consolidar_fundo_topo(fundo: BarraRoebelOndulada | None, topo: BarraRoebelOndulada | None) -> dict:
-        lados = [x for x in (fundo, topo) if x is not None]
+    def _consolidar_fundo_topo(
+        fundo: BarraRoebelOndulada | list | tuple | None,
+        topo: BarraRoebelOndulada | None = None,
+        *,
+        politica_rolos_fita: str = POLITICA_ROLOS_PADRAO,
+        is_multiespira: bool = False,
+        lados_entre_colunas_extra: list[tuple[str, dict]] | None = None,
+    ) -> dict:
+        if isinstance(fundo, (list, tuple)):
+            lados = [x for x in fundo if x is not None]
+        else:
+            lados = [x for x in (fundo, topo) if x is not None]
         if not lados:
+            if lados_entre_colunas_extra and not is_multiespira:
+                iso_col_cons = consolidar_isolacao_entre_colunas(lados_entre_colunas_extra)
+                return {
+                    "iso_entre_colunas": iso_col_cons,
+                    "iso_entre_colunas_metros_total": iso_col_cons["metros_total"],
+                    "iso_entre_colunas_metros_margem": iso_col_cons["metros_total_margem"],
+                    "iso_entre_colunas_unidade_principal": "m",
+                }
             return {}
 
         def soma_attr(attr_path: str) -> Decimal:
@@ -495,16 +702,29 @@ class CompiladorCalculos:
                 for comp in res.get("componentes", []):
                     chave = (comp.get("papel"), comp.get("codigo_material"), comp.get("nome"))
                     if chave not in agrupado:
+                        emb_kg = comp.get("embalagem_kg")
+                        emb_dec = Decimal(str(emb_kg)) if emb_kg not in (None, "") else None
                         agrupado[chave] = {
+                            "material_id": comp.get("material_id"),
                             "papel": comp.get("papel"),
                             "codigo_material": comp.get("codigo_material"),
                             "nome": comp.get("nome"),
+                            "partes_peso": comp.get("partes_peso"),
                             "proporcao": comp.get("proporcao"),
+                            "percentual": comp.get("percentual"),
+                            "embalagem_kg": emb_dec,
                             "kg_total": Decimal("0"),
                             "kg_total_margem": Decimal("0"),
+                            "embalagens_total": None,
+                            "embalagens_total_margem": None,
                         }
                     agrupado[chave]["kg_total"] += Decimal(str(comp.get("kg_total", 0)))
                     agrupado[chave]["kg_total_margem"] += Decimal(str(comp.get("kg_total_margem", 0)))
+            for item in agrupado.values():
+                emb_dec = item.get("embalagem_kg")
+                if emb_dec and emb_dec > 0:
+                    item["embalagens_total"] = ceil_div(item["kg_total"], emb_dec)
+                    item["embalagens_total_margem"] = ceil_div(item["kg_total_margem"], emb_dec)
             return list(agrupado.values())
 
         def ceil_div(num: Decimal, den: Decimal) -> int:
@@ -513,39 +733,194 @@ class CompiladorCalculos:
             return int((num / den).to_integral_value(rounding="ROUND_CEILING"))
 
         base = lados[0]
-        emb_kg = Decimal(str(base.resultado_iso_3004.get("embalagem_kg", 0) or 0))
-        iso3004_kg = soma_attr("resultado_iso_3004.kg_total")
-        iso3004_kg_margem = soma_attr("resultado_iso_3004.kg_total_margem")
+        emb_kg = Decimal(str(base.resultado_resina_consolidacao.get("embalagem_kg", 0) or 0))
+        resina_consolidacao_kg = soma_attr("resultado_resina_consolidacao.kg_total")
+        resina_consolidacao_kg_margem = soma_attr("resultado_resina_consolidacao.kg_total_margem")
 
-        return {
+        emb_tinta_kg = Decimal(str((getattr(base, "resultado_tinta", {}) or {}).get("embalagem_kg", 0) or 0))
+        tinta_kg = soma_attr("resultado_tinta.kg_total")
+        tinta_kg_margem = soma_attr("resultado_tinta.kg_total_margem")
+
+        def chave_material(material):
+            if isinstance(material, dict):
+                material_id = material.get("pk") or material.get("id")
+            else:
+                material_id = getattr(material, "pk", None) or getattr(material, "id", None)
+            return ("id", material_id) if material_id is not None else ("obj", id(material))
+
+        def consolidar_rolos_margem(attr_resultado: str) -> int:
+            resultados = [
+                getattr(lado, attr_resultado, {}) or {}
+                for lado in lados
+                if (getattr(lado, attr_resultado, {}) or {}).get("calculavel")
+            ]
+            if not resultados:
+                return 0
+            materiais = {chave_material(item.get("material")) for item in resultados}
+            comprimento_rolo = Decimal("0")
+            for item in resultados:
+                comprimento_rolo = Decimal(str(
+                    item.get("comprimento_rolo_m")
+                    or (item.get("base_calculo") or {}).get("comprimento_rolo_m")
+                    or 0
+                ))
+                if comprimento_rolo > 0:
+                    break
+            if len(materiais) == 1 and comprimento_rolo > 0:
+                metros = sum((Decimal(str(item.get("metros_total_margem", 0) or 0)) for item in resultados), Decimal("0"))
+                return ceil_div(metros, comprimento_rolo)
+            return sum(int(item.get("rolos_total_margem", 0) or 0) for item in resultados)
+
+        fitas_detalhes: dict[str, dict] = {}
+        usar_perda_fixa = politica_rolos_fita == POLITICA_ROLOS_PERDA_FIXA
+
+        def consolidar_massa_isolacao(
+            attr_resultado: str,
+        ) -> tuple[Decimal | None, Decimal | None, Decimal | None, str]:
+            resultados = [
+                getattr(lado, attr_resultado, {}) or {}
+                for lado in lados
+                if (getattr(lado, attr_resultado, {}) or {}).get("calculavel")
+            ]
+            if not resultados:
+                return None, None, None, "m"
+            if not all(
+                r.get("unidade_principal") == "kg" and r.get("kg_total") is not None
+                for r in resultados
+            ):
+                return None, None, None, "m"
+            kg_total = sum(
+                (Decimal(str(r.get("kg_total") or 0)) for r in resultados),
+                Decimal("0"),
+            )
+            kg_margem = sum(
+                (Decimal(str(r.get("kg_total_margem") if r.get("kg_total_margem") is not None else r.get("kg_total") or 0)) for r in resultados),
+                Decimal("0"),
+            )
+            rendimentos = {
+                Decimal(str(r["metros_por_kg"]))
+                for r in resultados
+                if r.get("metros_por_kg") not in (None, "")
+            }
+            metros_por_kg = next(iter(rendimentos)) if len(rendimentos) == 1 else None
+            return kg_total, kg_margem, metros_por_kg, "kg"
+
+        def consolidar_fita_linear(config_id: str, attr_resultado: str) -> int:
+            if not usar_perda_fixa:
+                return consolidar_rolos_margem(attr_resultado)
+            resultados = [
+                getattr(lado, attr_resultado, {}) or {}
+                for lado in lados
+                if (getattr(lado, attr_resultado, {}) or {}).get("calculavel")
+            ]
+            detalhe = consolidar_rolos_fitas(resultados)
+            kg_t, kg_m, m_kg, un_p = consolidar_massa_isolacao(attr_resultado)
+            if un_p == "kg" and kg_t is not None:
+                detalhe["unidade_principal"] = "kg"
+                detalhe["kg_total"] = kg_t
+                detalhe["kg_total_margem"] = kg_m
+                detalhe["metros_por_kg"] = m_kg
+            fitas_detalhes[config_id] = detalhe
+            return int(detalhe.get("rolos_total_margem") or 0)
+
+        def consolidar_manta(attr_resultado: str) -> tuple[int, int, int, int | None]:
+            resultados = [
+                getattr(lado, attr_resultado, {}) or {}
+                for lado in lados
+                if (getattr(lado, attr_resultado, {}) or {}).get("calculavel")
+            ]
+            chaves = [chave_material(r.get("material")) for r in resultados]
+            mesmo_material = bool(chaves) and len(set(chaves)) == 1
+            fracao_total = sum(
+                (Decimal(str(r.get("fracao_rolos_total", 0) or 0)) for r in resultados),
+                Decimal("0"),
+            )
+            fracao_margem = sum(
+                (Decimal(str(r.get("fracao_rolos_margem", 0) or 0)) for r in resultados),
+                Decimal("0"),
+            )
+            if mesmo_material:
+                rolos_total = ceil_div(fracao_total, Decimal("1"))
+                rolos_margem = ceil_div(fracao_margem, Decimal("1"))
+            else:
+                rolos_total = sum(int(r.get("rolos_total", 0) or 0) for r in resultados)
+                rolos_margem = sum(int(r.get("rolos_total_margem", 0) or 0) for r in resultados)
+            tiras_total = sum(int(r.get("tiras_total_cada_lado", 0) or 0) for r in resultados)
+            pecas = {int(r.get("pecas_por_rolo", 0) or 0) for r in resultados}
+            pecas_rolo = (
+                next(iter(pecas))
+                if mesmo_material and len(pecas) == 1 and next(iter(pecas)) > 0
+                else None
+            )
+            return rolos_total, rolos_margem, tiras_total, pecas_rolo
+
+        armalon_rolos_total, armalon_rolos_margem, armalon_tiras_total, armalon_pecas_por_rolo = consolidar_manta("resultado_armalon")
+        prot_rolos_total, prot_rolos_margem, prot_tiras_total, prot_pecas_por_rolo = consolidar_manta("resultado_protecao_forma_sem_adesivo")
+        iso_princ_kg, iso_princ_kg_m, iso_princ_mkg, iso_princ_un = consolidar_massa_isolacao("resultado_iso_principal")
+        iso_panq_kg, iso_panq_kg_m, iso_panq_mkg, iso_panq_un = consolidar_massa_isolacao("resultado_iso_panqueca")
+        iso_esp_kg, iso_esp_kg_m, iso_esp_mkg, iso_esp_un = consolidar_massa_isolacao("resultado_iso_espiras")
+        armalon_kg, armalon_kg_m, armalon_mkg, armalon_un = consolidar_massa_isolacao("resultado_armalon")
+        prot_kg, prot_kg_m, prot_mkg, prot_un = consolidar_massa_isolacao("resultado_protecao_forma_sem_adesivo")
+
+        consolidado = {
+            "politica_rolos_fita": politica_rolos_fita,
             "peso_cobre_total_kg": soma_attr("peso_cobre_total_kg"),
             "peso_cobre_total_margem_kg": soma_attr("peso_cobre_total_margem_kg"),
             "iso_principal_metros_total": soma_attr("resultado_iso_principal.metros_total"),
             "iso_principal_metros_margem": soma_attr("resultado_iso_principal.metros_total_margem"),
-            "iso_principal_rolos_total": int(soma_attr("resultado_iso_principal.rolos_total_margem")),
+            "iso_principal_rolos_total": consolidar_fita_linear("iso_principal", "resultado_iso_principal"),
+            "iso_principal_kg_total": iso_princ_kg,
+            "iso_principal_kg_margem": iso_princ_kg_m,
+            "iso_principal_metros_por_kg": iso_princ_mkg,
+            "iso_principal_unidade_principal": iso_princ_un,
             "semicondutiva_metros_total": soma_attr("resultado_fita_semicondutiva.metros_total"),
             "semicondutiva_metros_margem": soma_attr("resultado_fita_semicondutiva.metros_total_margem"),
-            "semicondutiva_rolos_total": int(soma_attr("resultado_fita_semicondutiva.rolos_total_margem")),
+            "semicondutiva_rolos_total": consolidar_fita_linear("fita_semicondutiva", "resultado_fita_semicondutiva"),
             "fibra_vidro_metros_total": soma_attr("resultado_fita_fibra_vidro.metros_total"),
             "fibra_vidro_metros_margem": soma_attr("resultado_fita_fibra_vidro.metros_total_margem"),
-            "fibra_vidro_rolos_total": int(soma_attr("resultado_fita_fibra_vidro.rolos_total_margem")),
+            "fibra_vidro_rolos_total": consolidar_fita_linear("fita_fibra_vidro", "resultado_fita_fibra_vidro"),
             "armalon_metros_total": soma_attr("resultado_armalon.metros_total"),
             "armalon_metros_margem": soma_attr("resultado_armalon.metros_total_margem"),
+            "armalon_rolos_total": armalon_rolos_total,
+            "armalon_rolos_margem": armalon_rolos_margem,
+            "armalon_tiras_total_cada_lado": armalon_tiras_total,
+            "armalon_pecas_por_rolo": armalon_pecas_por_rolo,
+            "armalon_kg_total": armalon_kg,
+            "armalon_kg_margem": armalon_kg_m,
+            "armalon_metros_por_kg": armalon_mkg,
+            "armalon_unidade_principal": armalon_un,
+            "protecao_forma_sem_adesivo_metros_total": soma_attr("resultado_protecao_forma_sem_adesivo.metros_total"),
+            "protecao_forma_sem_adesivo_metros_margem": soma_attr("resultado_protecao_forma_sem_adesivo.metros_total_margem"),
+            "protecao_forma_sem_adesivo_rolos_total": prot_rolos_total,
+            "protecao_forma_sem_adesivo_rolos_margem": prot_rolos_margem,
+            "protecao_forma_sem_adesivo_tiras_total_cada_lado": prot_tiras_total,
+            "protecao_forma_sem_adesivo_pecas_por_rolo": prot_pecas_por_rolo,
+            "protecao_forma_sem_adesivo_kg_total": prot_kg,
+            "protecao_forma_sem_adesivo_kg_margem": prot_kg_m,
+            "protecao_forma_sem_adesivo_metros_por_kg": prot_mkg,
+            "protecao_forma_sem_adesivo_unidade_principal": prot_un,
             "termoretratil_metros_total": soma_attr("resultado_termoretratil.metros_total"),
             "termoretratil_metros_margem": soma_attr("resultado_termoretratil.metros_total_margem"),
+            "termoretratil_rolos_total": consolidar_rolos_margem("resultado_termoretratil"),
             "verniz_condutivo_kg_total": soma_attr("resultado_verniz_condutivo.kg_total"),
             "verniz_condutivo_kg_margem": soma_attr("resultado_verniz_condutivo.kg_total_margem"),
-            "iso_3004_kg_total": iso3004_kg,
-            "iso_3004_kg_margem": iso3004_kg_margem,
-            "iso_3004_embalagens_total": ceil_div(iso3004_kg, emb_kg),
-            "iso_3004_embalagens_margem": ceil_div(iso3004_kg_margem, emb_kg),
-            "iso_3004_componentes": soma_componentes("resultado_iso_3004"),
+            "verniz_condutivo_componentes": soma_componentes("resultado_verniz_condutivo"),
+            "resina_consolidacao_kg_total": resina_consolidacao_kg,
+            "resina_consolidacao_kg_margem": resina_consolidacao_kg_margem,
+            "resina_consolidacao_embalagens_total": ceil_div(resina_consolidacao_kg, emb_kg),
+            "resina_consolidacao_embalagens_margem": ceil_div(resina_consolidacao_kg_margem, emb_kg),
+            "resina_consolidacao_componentes": soma_componentes("resultado_resina_consolidacao"),
             "resina_cy_kg_total": soma_attr("resultado_resina_cy.kg_total"),
             "resina_cy_kg_margem": soma_attr("resultado_resina_cy.kg_total_margem"),
             "resina_cy_componentes": soma_componentes("resultado_resina_cy"),
             "resina_f_kg_total": soma_attr("resultado_resina_f.kg_total"),
             "resina_f_kg_margem": soma_attr("resultado_resina_f.kg_total_margem"),
             "resina_f_componentes": soma_componentes("resultado_resina_f"),
+            "tinta_kg_total": tinta_kg,
+            "tinta_kg_margem": tinta_kg_margem,
+            "tinta_embalagens_total": ceil_div(tinta_kg, emb_tinta_kg),
+            "tinta_embalagens_margem": ceil_div(tinta_kg_margem, emb_tinta_kg),
+            "tinta_componentes": soma_componentes("resultado_tinta"),
             "massa_condutiva_comp_a_kg": soma_attr("resultado_massa_condutiva.comp_a_kg_total"),
             "massa_condutiva_comp_b_kg": soma_attr("resultado_massa_condutiva.comp_b_kg_total"),
             "massa_condutiva_total_kg": soma_attr("resultado_massa_condutiva.total_kg"),
@@ -557,20 +932,87 @@ class CompiladorCalculos:
             "silfoscoper_kg_margem": soma_attr("resultado_silfoscoper.kg_total_margem"),
             "iso_espiras_metros_total": soma_attr("resultado_iso_espiras.metros_total"),
             "iso_espiras_metros_margem": soma_attr("resultado_iso_espiras.metros_total_margem"),
-            "iso_espiras_rolos_total": int(soma_attr("resultado_iso_espiras.rolos_total_margem")),
+            "iso_espiras_rolos_total": consolidar_fita_linear("iso_espiras", "resultado_iso_espiras"),
+            "iso_espiras_kg_total": iso_esp_kg,
+            "iso_espiras_kg_margem": iso_esp_kg_m,
+            "iso_espiras_metros_por_kg": iso_esp_mkg,
+            "iso_espiras_unidade_principal": iso_esp_un,
             "iso_panqueca_metros_total": soma_attr("resultado_iso_panqueca.metros_total"),
             "iso_panqueca_metros_margem": soma_attr("resultado_iso_panqueca.metros_total_margem"),
-            "iso_panqueca_rolos_total": int(soma_attr("resultado_iso_panqueca.rolos_total_margem")),
-            "iso_transposicao_metros_total": soma_attr("resultado_iso_transposicao.metros_total"),
-            "iso_transposicao_metros_margem": soma_attr("resultado_iso_transposicao.metros_total_margem"),
-            "iso_transposicao_rolos_total": int(soma_attr("resultado_iso_transposicao.rolos_total_margem")),
+            "iso_panqueca_rolos_total": consolidar_fita_linear("iso_panqueca", "resultado_iso_panqueca"),
+            "iso_panqueca_kg_total": iso_panq_kg,
+            "iso_panqueca_kg_margem": iso_panq_kg_m,
+            "iso_panqueca_metros_por_kg": iso_panq_mkg,
+            "iso_panqueca_unidade_principal": iso_panq_un,
             "fita_condutiva_metros_total": soma_attr("resultado_fita_condutiva.metros_total"),
             "fita_condutiva_metros_margem": soma_attr("resultado_fita_condutiva.metros_total_margem"),
-            "fita_condutiva_rolos_total": int(soma_attr("resultado_fita_condutiva.rolos_total_margem")),
+            "fita_condutiva_rolos_total": consolidar_fita_linear("fita_condutiva", "resultado_fita_condutiva"),
         }
+        eh_roebel = (not is_multiespira) and any(
+            isinstance(lado, BarraRoebelOndulada) for lado in lados
+        )
+        if eh_roebel:
+            lados_transposicao: list[tuple[str, dict]] = []
+            if isinstance(fundo, (list, tuple)):
+                for idx, lado in enumerate(lados, start=1):
+                    if isinstance(lado, BarraRoebelOndulada) and getattr(lado, "n_barras", 0) > 0:
+                        lados_transposicao.append(
+                            (f"Barra {idx}", getattr(lado, "resultado_iso_transposicao", {}) or {})
+                        )
+            else:
+                if isinstance(fundo, BarraRoebelOndulada) and getattr(fundo, "n_barras", 0) > 0:
+                    lados_transposicao.append(
+                        ("Barra de Fundo", getattr(fundo, "resultado_iso_transposicao", {}) or {})
+                    )
+                if isinstance(topo, BarraRoebelOndulada) and getattr(topo, "n_barras", 0) > 0:
+                    lados_transposicao.append(
+                        ("Barra de Topo", getattr(topo, "resultado_iso_transposicao", {}) or {})
+                    )
+            iso_transp_cons = consolidar_isolacao_transposicao(lados_transposicao)
+            consolidado["iso_transposicao"] = iso_transp_cons
+            consolidado["iso_transposicao_metros_total"] = iso_transp_cons["metros_total"]
+            consolidado["iso_transposicao_metros_margem"] = iso_transp_cons["metros_total_margem"]
+            consolidado["iso_transposicao_rolos_total"] = iso_transp_cons["rolos_equivalentes_margem"]
+            consolidado["iso_transposicao_rolos_equivalentes"] = iso_transp_cons["rolos_equivalentes"]
+            consolidado["iso_transposicao_rolos_equivalentes_margem"] = iso_transp_cons["rolos_equivalentes_margem"]
+            consolidado["iso_transposicao_kg_total"] = iso_transp_cons.get("kg_total")
+            consolidado["iso_transposicao_kg_margem"] = iso_transp_cons.get("kg_total_margem")
+            consolidado["iso_transposicao_metros_por_kg"] = iso_transp_cons.get("metros_por_kg")
+            consolidado["iso_transposicao_unidade_principal"] = iso_transp_cons.get("unidade_principal", "m")
+
+            lados_entre_colunas: list[tuple[str, dict]] = []
+            if isinstance(fundo, (list, tuple)):
+                for idx, lado in enumerate(lados, start=1):
+                    if isinstance(lado, BarraRoebelOndulada) and getattr(lado, "n_barras", 0) > 0:
+                        lados_entre_colunas.append(
+                            (f"Barra {idx}", getattr(lado, "resultado_iso_entre_colunas", {}) or {})
+                        )
+            else:
+                if isinstance(fundo, BarraRoebelOndulada) and getattr(fundo, "n_barras", 0) > 0:
+                    lados_entre_colunas.append(
+                        ("Barra de Fundo", getattr(fundo, "resultado_iso_entre_colunas", {}) or {})
+                    )
+                if isinstance(topo, BarraRoebelOndulada) and getattr(topo, "n_barras", 0) > 0:
+                    lados_entre_colunas.append(
+                        ("Barra de Topo", getattr(topo, "resultado_iso_entre_colunas", {}) or {})
+                    )
+            if lados_entre_colunas_extra:
+                lados_entre_colunas.extend(lados_entre_colunas_extra)
+            iso_col_cons = consolidar_isolacao_entre_colunas(lados_entre_colunas)
+            consolidado["iso_entre_colunas"] = iso_col_cons
+            consolidado["iso_entre_colunas_metros_total"] = iso_col_cons["metros_total"]
+            consolidado["iso_entre_colunas_metros_margem"] = iso_col_cons["metros_total_margem"]
+            consolidado["iso_entre_colunas_unidade_principal"] = "m"
+        if usar_perda_fixa:
+            consolidado["fitas"] = fitas_detalhes
+        return consolidado
 
     def _compilar_multiespira(self, rotulo_tipo: str = "Bobina Multiespira") -> dict:
         ov = self.overrides
+        variacoes_ativas = False
+        variacoes_raw = []
+        tipo_bobinado = "imbricado"
+        tipo_canal = "duplo"
 
         if self.fonte == "orcamento":
             roebel = getattr(self.orcamento, "dados_roebel", None)
@@ -581,6 +1023,13 @@ class CompiladorCalculos:
             qtd_base = int(self.orcamento.quantidade_barras or 0)
             sobressalente = int(getattr(mat, "sobressalente_bobinas", 0) or 0)
             qtd_total = qtd_base + sobressalente
+            tipo_bobinado = str(getattr(self.orcamento, "tipo_bobinado", None) or "imbricado")
+            tipo_canal = str(ov.get("tipo_canal") or getattr(roebel, "tipo_canal", None) or "duplo")
+            variacoes_ativas = bool(getattr(roebel, "possui_varios_tamanhos_bobina", False))
+            if variacoes_ativas:
+                variacoes_raw = ov.get("variacoes_bobinas")
+                if variacoes_raw is None:
+                    variacoes_raw = list(roebel.variacoes_bobinas.all())
 
             n_espiras = int(getattr(roebel, "numero_espiras", None) or getattr(roebel, "fundo_num_espiras", None) or 1)
             n_cond_espira = int(
@@ -650,7 +1099,15 @@ class CompiladorCalculos:
                 return {"status": "incompleto", "mensagem": "Dados do estator não preenchidos na máquina."}
 
             sobressalente = int(getattr(mat, "sobressalente_bobinas", 0) or 0)
-            qtd_total = int(estator.numero_bobinas or 0) + sobressalente
+            qtd_base = int(estator.numero_bobinas or 0)
+            qtd_total = qtd_base + sobressalente
+            tipo_bobinado = str(getattr(estator, "tipo_bobinado", None) or "imbricado")
+            tipo_canal = str(ov.get("tipo_canal") or getattr(geom, "tipo_canal", None) or "duplo")
+            variacoes_ativas = bool(getattr(estator, "possui_varios_tamanhos_bobina", False))
+            if variacoes_ativas:
+                variacoes_raw = ov.get("variacoes_bobinas")
+                if variacoes_raw is None:
+                    variacoes_raw = list(estator.variacoes_bobinas.all())
             condutor = ov.get("condutor_fundo") or getattr(mat, "condutor", None)
             folga_padrao = obter_parametro_calculo("folga_ranhura_padrao_mm", Decimal("0"))
             folga_mm = (
@@ -684,7 +1141,9 @@ class CompiladorCalculos:
             }
 
         iso_espiras = (
-            ov.get("iso_condutores") if "iso_condutores" in ov else getattr(mat, "isolacao_condutores", None)
+            ov.get("iso_espiras")
+            if "iso_espiras" in ov
+            else (ov.get("iso_condutores") if "iso_condutores" in ov else getattr(mat, "isolacao_condutores", None))
         ) if self._item_ativo("isolacao_condutores") else None
         iso_panqueca = (
             ov.get("iso_panqueca") if "iso_panqueca" in ov else getattr(mat, "isolacao_panqueca", None)
@@ -693,7 +1152,7 @@ class CompiladorCalculos:
         fita_semicondutiva = (
             ov.get("fita_semicondutiva") if "fita_semicondutiva" in ov else getattr(mat, "fita_semicondutiva", None)
         ) if self._item_ativo("fita_semicondutiva") else None
-        fita_condutiva = (ov.get("fita_condutiva") or getattr(mat, "fita_condutiva", None)) if self._item_ativo("fita_condutiva") else None
+        fita_condutiva = (ov.get("fita_condutiva") if "fita_condutiva" in ov else getattr(mat, "fita_condutiva", None)) if self._item_ativo("fita_condutiva") else None
 
         fita_vidro_ou_acab = None
         if self._item_ativo("cadarco_fibra_vidro") and getattr(mat, "cadarco_fibra_vidro", None):
@@ -715,6 +1174,9 @@ class CompiladorCalculos:
         parametros = {
             "folga_ranhura_mm": folga_mm,
             "margem_seguranca_pct": margem_pct,
+            "tipo_bobinado": tipo_bobinado,
+            "tipo_canal": tipo_canal,
+            "politica_rolos_fita": self.politica_rolos_fita,
             "sobreposicao_iso_panqueca_pct": ov.get("sobreposicao_iso_panqueca_pct")
             or getattr(mat, "sobreposicao_iso_panqueca", Decimal("50")),
             "sobreposicao_iso_principal_pct": ov.get("sobreposicao_iso_principal_pct")
@@ -727,48 +1189,282 @@ class CompiladorCalculos:
             or getattr(mat, "sobreposicao_fibra_vidro", obter_parametro_calculo("sobreposicao_fibra_vidro_pct", Decimal("30"))),
         }
 
-        calc = BobinaMultiespira(
-            dados_estator=dados_estator_dict,
-            dados_geometricos=dados_geom_dict,
-            dados_croqui=dados_croqui_dict,
-            condutor=condutor,
-            iso_espiras=iso_espiras,
-            iso_panqueca=iso_panqueca,
-            iso_principal=iso_principal,
-            consolidacao_condutores=getattr(mat, "consolidacao_condutores", None) if self._item_ativo("consolidacao_condutores") else None,
-            fita_condutiva=fita_condutiva,
-            fita_semicondutiva=fita_semicondutiva,
-            fita_fibra_vidro=fita_fibra_vidro,
-            armalon_adesivado=getattr(mat, "isolacao_antiaderente", None) if self._item_ativo("isolacao_antiaderente") else None,
-            termoretratil=getattr(mat, "termorretratil", None) if self._item_ativo("termorretratil") else None,
-            verniz_condutivo=verniz_condutivo,
-            verniz_semicondutivo=getattr(mat, "verniz_semicondutivo", None) if self._item_ativo("verniz_semicondutivo") else None,
-            resina_cy=getattr(mat, "resina_impregnacao", None) if self._item_ativo("resina_impregnacao") else None,
-            resina_f=getattr(mat, "resina_acabamento", None) if self._item_ativo("resina_acabamento") else None,
-            massa_enchimento=getattr(mat, "massa_enchimento", None) if self._item_ativo("massa_enchimento") else None,
-            massa_condutiva=getattr(mat, "massa_condutiva", None) if self._item_ativo("massa_condutiva") else None,
-            silfoscoper=getattr(mat, "material_solda", None) if self._item_ativo("material_solda") else None,
-            parametros=parametros,
-        )
+        calc_kwargs = {
+            "condutor": condutor,
+            "iso_espiras": iso_espiras,
+            "iso_panqueca": iso_panqueca,
+            "iso_principal": iso_principal,
+            "consolidacao_condutores": (ov.get("consolidacao_condutores") if "consolidacao_condutores" in ov else getattr(mat, "consolidacao_condutores", None)) if self._item_ativo("consolidacao_condutores") else None,
+            "fita_condutiva": fita_condutiva,
+            "fita_semicondutiva": fita_semicondutiva,
+            "fita_fibra_vidro": fita_fibra_vidro,
+            "armalon_adesivado": (ov.get("armalon_adesivado") if "armalon_adesivado" in ov else getattr(mat, "isolacao_antiaderente", None)) if self._item_ativo("isolacao_antiaderente") else None,
+            "protecao_forma_sem_adesivo": (ov.get("protecao_forma_sem_adesivo") if "protecao_forma_sem_adesivo" in ov else getattr(mat, "protecao_forma_sem_adesivo", None)) if self._item_ativo("protecao_forma_sem_adesivo") else None,
+            "tinta_acabamento": (ov.get("tinta_acabamento") if "tinta_acabamento" in ov else getattr(mat, "tinta_acabamento", None)) if self._item_ativo("tinta_acabamento") else None,
+            "lamina_solda": getattr(mat, "lamina_solda", None) if self._item_ativo("lamina_solda") else None,
+            "termoretratil": (ov.get("termoretratil") if "termoretratil" in ov else getattr(mat, "termorretratil", None)) if self._item_ativo("termorretratil") else None,
+            "verniz_condutivo": verniz_condutivo,
+            "verniz_semicondutivo": getattr(mat, "verniz_semicondutivo", None) if self._item_ativo("verniz_semicondutivo") else None,
+            "resina_cy": (ov.get("resina_cy") if "resina_cy" in ov else getattr(mat, "resina_impregnacao", None)) if self._item_ativo("resina_impregnacao") else None,
+            "resina_f": (ov.get("resina_f") if "resina_f" in ov else getattr(mat, "resina_acabamento", None)) if self._item_ativo("resina_acabamento") else None,
+            "massa_enchimento": getattr(mat, "massa_enchimento", None) if self._item_ativo("massa_enchimento") else None,
+            "massa_condutiva": (ov.get("massa_condutiva") if "massa_condutiva" in ov else getattr(mat, "massa_condutiva", None)) if self._item_ativo("massa_condutiva") else None,
+            "silfoscoper": (ov.get("silfoscoper") if "silfoscoper" in ov else getattr(mat, "material_solda", None)) if self._item_ativo("material_solda") else None,
+        }
 
-        pendencias = self._filtrar_pendencias_por_escopo(
-            [{**p, "lado": "Bobina Multiespira"} for p in calc.pendencias]
-        )
+        calculos_variacoes = []
+        detalhes_variacoes = []
+        qtd_padrao_total = qtd_total
+        qtd_total_efetiva = qtd_padrao_total
+        lote_modo = "maquina"
+        lote_invalido = False
+        lote_mensagem_invalido = None
+        lote_grupos: list[dict] | None = None
+
+        if variacoes_ativas:
+            try:
+                preparados = preparar_variacoes_bobina(
+                    variacoes_raw,
+                    total_bobinas=qtd_base,
+                    sobressalentes=sobressalente,
+                    tipo_bobinado=tipo_bobinado,
+                    espiras_por_bobina=dados_estator_dict["numero_espiras_por_bobina"],
+                )
+            except ValueError as exc:
+                return {
+                    "status": "incompleto",
+                    "tipo": rotulo_tipo,
+                    "mensagem": str(exc),
+                    "pendencias": [{"lado": "Geral", "item": "Tamanhos de bobina", "motivo": str(exc), "tipo": "erro"}],
+                    "tem_pendencias": True,
+                }
+
+            mapa_lote_grupos: dict[int, int] | None = None
+            if self.lote_solicitado is not None:
+                ids_esperados = [v["id"] for v in preparados if v.get("id") is not None]
+                grupos_raw = self.lote_solicitado.get("grupos") if self.lote_solicitado.get("tipo") == "variacoes" else None
+                if isinstance(grupos_raw, list) and len(ids_esperados) == len(preparados) and ids_esperados:
+                    mapa_temp: dict[int, int] = {}
+                    valido_lote = True
+                    for item_g in grupos_raw:
+                        if not isinstance(item_g, dict):
+                            valido_lote = False
+                            break
+                        gid = _inteiro_estrito_lote(item_g.get("id"))
+                        gqtd = _inteiro_estrito_lote(item_g.get("quantidade"))
+                        if gid is None or gqtd is None or gid in mapa_temp:
+                            valido_lote = False
+                            break
+                        mapa_temp[gid] = gqtd
+                    if (
+                        valido_lote
+                        and set(mapa_temp.keys()) == set(ids_esperados)
+                        and sum(mapa_temp.values()) > 0
+                    ):
+                        mapa_lote_grupos = mapa_temp
+                        lote_modo = "simulado"
+                    else:
+                        lote_invalido = True
+                        lote_mensagem_invalido = (
+                            "O lote salvo na sessão referencia tamanhos de bobina alterados ou removidos. "
+                            "Aplique uma nova quantidade ou volte ao padrão da máquina."
+                        )
+                else:
+                    lote_invalido = True
+                    lote_mensagem_invalido = (
+                        "O lote salvo na sessão não corresponde às variações atuais da máquina. "
+                        "Aplique uma nova quantidade ou volte ao padrão da máquina."
+                    )
+
+            lote_grupos = []
+            preparados_ativos = []
+            for variacao in preparados:
+                qtd_aplicada_grupo = (
+                    mapa_lote_grupos[variacao["id"]]
+                    if mapa_lote_grupos is not None
+                    else variacao["quantidade_total"]
+                )
+                lote_grupos.append({
+                    "id": variacao["id"],
+                    "ordem": variacao["ordem"],
+                    "nome": f"Bobina {variacao['ordem']}",
+                    "passo": variacao["passo"],
+                    "padrao_base": variacao["quantidade"],
+                    "sobressalentes_padrao": variacao["quantidade_sobressalentes"],
+                    "padrao_total": variacao["quantidade_total"],
+                    "aplicada": qtd_aplicada_grupo,
+                })
+                if qtd_aplicada_grupo <= 0:
+                    continue
+                if mapa_lote_grupos is not None:
+                    variacao_efetiva = {
+                        **variacao,
+                        "quantidade": qtd_aplicada_grupo,
+                        "quantidade_sobressalentes": 0,
+                        "quantidade_total": qtd_aplicada_grupo,
+                    }
+                else:
+                    variacao_efetiva = variacao
+                preparados_ativos.append(variacao_efetiva)
+
+            qtd_total_efetiva = sum(v["quantidade_total"] for v in preparados_ativos)
+
+            for variacao in preparados_ativos:
+                croqui_variacao = {
+                    "croqui_j": variacao["cabeceira_a_mm"],
+                    "croqui_k": variacao["parte_reta_mm"],
+                    "croqui_l": variacao["cabeceira_b_mm"],
+                    "croqui_ponta": variacao["ponta_mm"],
+                }
+                dados_estator_variacao = {
+                    **dados_estator_dict,
+                    "numero_bobinas": variacao["quantidade_total"],
+                }
+                calculo_variacao = BobinaMultiespira(
+                    dados_estator=dados_estator_variacao,
+                    dados_geometricos=dados_geom_dict,
+                    dados_croqui=croqui_variacao,
+                    parametros=parametros,
+                    **calc_kwargs,
+                )
+                calculos_variacoes.append(calculo_variacao)
+                detalhes_variacoes.append({
+                    "id": variacao["id"],
+                    "ordem": variacao["ordem"],
+                    "nome": f"Bobina {variacao['ordem']}",
+                    "passo": variacao["passo"],
+                    "quantidade": variacao["quantidade"],
+                    "quantidade_sobressalentes": variacao["quantidade_sobressalentes"],
+                    "quantidade_total": variacao["quantidade_total"],
+                    "parte_reta_mm": variacao["parte_reta_mm"],
+                    "cabeceira_a_mm": variacao["cabeceira_a_mm"],
+                    "cabeceira_b_mm": None if tipo_bobinado == "cavalete" else variacao["cabeceira_b_mm"],
+                    "raio_cabeceira_mm": variacao["raio_cabeceira_mm"],
+                    "comprimento_espira_media_mm": calculo_variacao.comprimento_espira_media_mm,
+                    "comprimento_cobre_por_bobina_mm": calculo_variacao.comprimento_total_cobre_mm,
+                    "ponta_mm": variacao["ponta_mm"],
+                    "peso_cobre_por_bobina_kg": calculo_variacao.resultado_cobre.get("peso_barra_kg"),
+                    "peso_cobre_total_kg": calculo_variacao.peso_cobre_total_kg,
+                    "peso_cobre_total_margem_kg": calculo_variacao.peso_cobre_total_margem_kg,
+                })
+            calc = calculos_variacoes[0]
+            consolidado = self._consolidar_fundo_topo(
+                calculos_variacoes,
+                politica_rolos_fita=self.politica_rolos_fita,
+                is_multiespira=True,
+            )
+            pendencias_por_variacao = [
+                {**pendencia, "lado": f"Bobina {variacao['ordem']} - Passo {variacao['passo']}"}
+                for variacao, calculo_variacao in zip(preparados_ativos, calculos_variacoes)
+                for pendencia in calculo_variacao.pendencias
+            ]
+        else:
+            if self.lote_solicitado is not None:
+                if self.lote_solicitado.get("tipo") == "bobinas":
+                    q_sim = _inteiro_estrito_lote(self.lote_solicitado.get("quantidade"))
+                    if q_sim is not None and q_sim >= 1:
+                        qtd_total_efetiva = q_sim
+                        lote_modo = "simulado"
+                    else:
+                        lote_invalido = True
+                        lote_mensagem_invalido = (
+                            "O lote salvo na sessão possui quantidade inválida. "
+                            "Aplique uma nova quantidade ou volte ao padrão da máquina."
+                        )
+                else:
+                    lote_invalido = True
+                    lote_mensagem_invalido = (
+                        "O lote salvo na sessão não corresponde ao tipo atual da máquina (bobina única). "
+                        "Aplique uma nova quantidade ou volte ao padrão da máquina."
+                    )
+
+            dados_estator_efetivo = {
+                **dados_estator_dict,
+                "numero_bobinas": qtd_total_efetiva,
+            }
+            calc = BobinaMultiespira(
+                dados_estator=dados_estator_efetivo,
+                dados_geometricos=dados_geom_dict,
+                dados_croqui=dados_croqui_dict,
+                parametros=parametros,
+                **calc_kwargs,
+            )
+            calculos_variacoes = [calc]
+            consolidado = self._consolidar_fundo_topo(
+                calc,
+                None,
+                politica_rolos_fita=self.politica_rolos_fita,
+                is_multiespira=True,
+            )
+            pendencias_por_variacao = [{**p, "lado": "Bobina Multiespira"} for p in calc.pendencias]
+
+        lote_info = {
+            "modo": lote_modo,
+            "tipo": "variacoes" if variacoes_ativas else "bobinas",
+            "unidade_singular": "bobina",
+            "unidade_plural": "bobinas",
+            "quantidade_padrao_base": qtd_base,
+            "sobressalentes_padrao": sobressalente,
+            "quantidade_padrao_total": qtd_padrao_total,
+            "quantidade_aplicada": qtd_total_efetiva,
+            "descricao_padrao": _descrever_padrao_lote(
+                qtd_base, sobressalente, qtd_padrao_total, "bobina", "bobinas"
+            ),
+            "invalido": lote_invalido,
+            "mensagem_invalido": lote_mensagem_invalido,
+        }
+        if variacoes_ativas and lote_grupos is not None:
+            lote_info["grupos"] = lote_grupos
+
+        pendencias = self._filtrar_pendencias_por_escopo(pendencias_por_variacao)
 
         resultado = {
             "status": "ok",
             "tipo": rotulo_tipo,
+            "politica_rolos_fita": self.politica_rolos_fita,
             "is_multiespira": True,
-            "quantidade_barras_considerada": qtd_total,
+            "quantidade_barras_considerada": qtd_total_efetiva,
             "barras_iguais": True,
             "fundo": calc,
             "topo": None,
             "eletrica": self._calcular_indicadores_eletricos(ctx_eletrica, calc),
-            "consolidado": self._consolidar_fundo_topo(calc, None),
+            "consolidado": consolidado,
             "pendencias": pendencias,
             "tem_pendencias": len(pendencias) > 0,
+            "lote": lote_info,
         }
+        if variacoes_ativas:
+            resultado["variacoes_bobinas"] = detalhes_variacoes
+        resultado["insumos_corte_condutores"] = calcular_insumos_corte_bobinas(
+            qtd_total_efetiva,
+        )
         resultado["visualizacao"] = construir_visualizacao_bobinagem(resultado)
+        anexar_memorias_calculo(
+            resultado,
+            calculos_variacoes=calculos_variacoes if variacoes_ativas else None,
+            detalhes_variacoes=detalhes_variacoes if variacoes_ativas else None,
+        )
+        if variacoes_ativas and self.fonte == "maquina" and (
+            tipo_bobinado == "cavalete" or self.politica_rolos_fita == POLITICA_ROLOS_PERDA_FIXA
+        ):
+            resultado["resultados_por_variacao"] = [
+                {
+                    **detalhes,
+                    "dados": {
+                        "n_bobinas": calculo.n_bobinas,
+                        "n_barras": calculo.n_barras,
+                        "comprimento_total_cobre_mm": calculo.comprimento_total_cobre_mm,
+                        "largura_barra_isolada_mm": calculo.largura_barra_isolada_mm,
+                        "altura_barra_isolada_reta_mm": calculo.altura_barra_isolada_reta_mm,
+                        **{
+                            chave: dict(consumo)
+                            for chave, consumo in vars(calculo).items()
+                            if chave.startswith("resultado_") and isinstance(consumo, dict)
+                        },
+                    },
+                }
+                for detalhes, calculo in zip(detalhes_variacoes, calculos_variacoes)
+            ]
         return resultado
 
 

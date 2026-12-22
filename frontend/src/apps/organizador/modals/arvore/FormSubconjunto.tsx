@@ -1,5 +1,6 @@
 import React from 'react'
-import type { ArvoreModalOpcoes } from './types'
+import { ItensIniciais } from './ItensIniciais'
+import type { ArvoreModalOpcoes, CascataItem } from './types'
 
 interface Props {
   opcoes: ArvoreModalOpcoes
@@ -9,6 +10,8 @@ interface Props {
   setTitulo: (v: string) => void
   criadoPor: string
   setCriadoPor: (v: string) => void
+  itens: CascataItem[]
+  onMudarItens?: (itens: CascataItem[]) => void
 }
 
 export const FormSubconjunto: React.FC<Props> = ({
@@ -19,6 +22,8 @@ export const FormSubconjunto: React.FC<Props> = ({
   setTitulo,
   criadoPor,
   setCriadoPor,
+  itens,
+  onMudarItens,
 }) => {
   return (
     <>
@@ -64,6 +69,7 @@ export const FormSubconjunto: React.FC<Props> = ({
           ))}
         </select>
       </div>
+      {onMudarItens && <ItensIniciais itens={itens} onChange={onMudarItens} opcoes={opcoes} />}
     </>
   )
 }

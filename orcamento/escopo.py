@@ -123,6 +123,28 @@ ITENS_CATALOGO: list[dict] = [
         "modo_calculo": "automatico",
         "requisitos": ["croqui_multiespira"],
     },
+    {
+        "id": "fita_crepe",
+        "setor": "ferramentas_fabricacao",
+        "nome": "Fita crepe",
+        "descricao": "Consumo automático por lote: 1 rolo a cada 10 barras Roebel ou a cada 5 bobinas Multiespiras/Cavalete.",
+        "tipos_bobina": ["barra_roebel", "multiespiras"],
+        "campo_material": None,
+        "lista_materiais": "",
+        "modo_calculo": "automatico",
+        "requisitos": [],
+    },
+    {
+        "id": "escova_rotativa",
+        "setor": "ferramentas_fabricacao",
+        "nome": "Escova rotativa",
+        "descricao": "Consumo automático por lote em unidades (exclusivo Roebel): 2 un. por par a cada 300 condutores físicos.",
+        "tipos_bobina": ["barra_roebel"],
+        "campo_material": None,
+        "lista_materiais": "",
+        "modo_calculo": "automatico",
+        "requisitos": [],
+    },
     # --- 2. ISOLAÇÃO ---
     {
         "id": "isolacao_principal",
@@ -161,12 +183,12 @@ ITENS_CATALOGO: list[dict] = [
         "id": "isolacao_entre_colunas",
         "setor": "isolacao",
         "nome": "Isolação entre colunas (Roebel)",
-        "descricao": "Espessura da tira entre os dois conjuntos de condutores; quantidade e custo são manuais.",
+        "descricao": "Separador entre as colunas de condutores da barra Roebel: quantitativo técnico automático em metros (corte longitudinal com +5% transversal); quantidade comercial para custo permanece manual.",
         "tipos_bobina": ["barra_roebel"],
         "campo_material": "isolacao_entre_colunas",
         "lista_materiais": "mat_isolacao_entre_colunas",
         "modo_calculo": "manual_extensivel",
-        "requisitos": [],
+        "requisitos": ["croqui_base", "feixe_ou_condutor", "ranhura"],
     },
     # --- 3. CONDUTIVO & SEMICONDUTIVO ---
     {
@@ -228,7 +250,7 @@ ITENS_CATALOGO: list[dict] = [
     {
         "id": "cadarco_fibra_vidro",
         "setor": "acabamento_processo",
-        "nome": "Cadarço / Fita Fibra de Vidro",
+        "nome": "Cadarço de fibra de vidro / Fita de acabamento",
         "descricao": "Enfaixamento de proteção mecânica nas cabeceiras.",
         "tipos_bobina": ["barra_roebel", "multiespiras"],
         "campo_material": "cadarco_fibra_vidro",
@@ -284,7 +306,7 @@ ITENS_CATALOGO: list[dict] = [
     {
         "id": "consolidacao_condutores",
         "setor": "quimicos",
-        "nome": "Consolidação de Condutores (Iso 3004)",
+        "nome": "Resina para consolidação",
         "descricao": "Resina de consolidação do pacote de condutores.",
         "tipos_bobina": ["barra_roebel", "multiespiras"],
         "campo_material": "consolidacao_condutores",
@@ -306,8 +328,8 @@ ITENS_CATALOGO: list[dict] = [
     {
         "id": "resina_acabamento",
         "setor": "quimicos",
-        "nome": "Resina / Tinta de Acabamento (Resina F)",
-        "descricao": "Tinta ou resina de acabamento final.",
+        "nome": "Resina de acabamento",
+        "descricao": "Resina de acabamento final.",
         "tipos_bobina": ["barra_roebel", "multiespiras"],
         "campo_material": "resina_acabamento",
         "lista_materiais": "mat_tinta_acabamento",
@@ -427,6 +449,147 @@ ITENS_CATALOGO: list[dict] = [
     },
 ]
 
+# Ferramentas de oficina registradas no orcamento como dados de processo.
+SETORES_CATALOGO.append({
+    "id": "ferramentas_fabricacao",
+    "nome": "Ferramentas de Fabrica\u00e7\u00e3o",
+    "descricao": "Ferramentas e quantidades auxiliares das etapas de fabrica\u00e7\u00e3o.",
+    "ordem": 7,
+    "grupo_processo": "ferramentas",
+})
+
+ETAPAS_FABRICACAO = {
+    1: "Corte de condutores + Limpeza de pontas",
+    2: "Montagem de barras",
+    3: "Identifica\u00e7\u00e3o",
+    4: "Cura dos condutores",
+    5: "Acabamento dos condutores p\u00f3s-cura",
+    6: "Confer\u00eancia dos dimensionais ap\u00f3s a cura",
+    7: "Isola\u00e7\u00e3o das barras",
+    8: "Confer\u00eancia dos dimensionais antes da cura",
+    9: "Prepara\u00e7\u00e3o para cura",
+    10: "Cura da isola\u00e7\u00e3o",
+    11: "Confer\u00eancia de dimensionais ap\u00f3s a cura",
+    12: "Acabamento p\u00f3s-cura",
+    13: "Confer\u00eancia dos dimensionais",
+    14: "Supress\u00e3o de corona - Condutiva e Semicondutiva",
+    15: "Ensaios",
+    16: "Acabamento",
+}
+
+ITENS_CATALOGO.extend([
+    {
+        "id": "protecao_forma_sem_adesivo", "setor": "acabamento_processo",
+        "nome": "Armalon sem adesivo (prote\u00e7\u00e3o de forma)",
+        "descricao": "Prote\u00e7\u00e3o de forma durante a cura dos condutores.",
+        "tipos_bobina": ["barra_roebel", "multiespiras"],
+        "campo_material": "protecao_forma_sem_adesivo",
+        "lista_materiais": "mat_protecao_forma_sem_adesivo", "modo_calculo": "automatico",
+        "requisitos": ["croqui_base"],
+    },
+    {
+        "id": "tinta_acabamento", "setor": "quimicos", "nome": "Tinta",
+        "descricao": "Tinta de acabamento; c\u00e1lculo independente da resina de consolida\u00e7\u00e3o.",
+        "tipos_bobina": ["barra_roebel", "multiespiras"],
+        "campo_material": "tinta_acabamento", "lista_materiais": "mat_tinta_acabamento",
+        "modo_calculo": "automatico", "requisitos": [],
+    },
+    {
+        "id": "lamina_solda", "setor": "solda_acessorios", "nome": "L\u00e2mina Silfoscoper",
+        "descricao": "L\u00e2mina para brasagem, com quantidade informada manualmente.",
+        "tipos_bobina": ["barra_roebel", "multiespiras"],
+        "campo_material": "lamina_solda", "lista_materiais": "mat_lamina_solda",
+        "modo_calculo": "manual_extensivel", "requisitos": [],
+    },
+    {
+        "id": "ferr_etiquetas", "setor": "ferramentas_fabricacao", "nome": "Etiquetas",
+        "descricao": "Uma etiqueta por barra Roebel ou por bobina multiespira; ajuste manual opcional.",
+        "tipos_bobina": ["barra_roebel", "multiespiras"], "campo_material": None,
+        "lista_materiais": "", "modo_calculo": "manual", "requisitos": [],
+        "campo_ferramenta": "etiquetas_qtd_manual",
+    },
+    {
+        "id": "ferr_cura_condutores", "setor": "ferramentas_fabricacao", "nome": "Cura dos condutores",
+        "descricao": 'Pote pl\u00e1stico, formas e fixa\u00e7\u00f5es (em Roebel: Barra roscada 1" = 6/lote e Porca 1" = 96/lote de 50 barras, com ajuste manual opcional).',
+        "tipos_bobina": ["barra_roebel", "multiespiras"], "campo_material": None,
+        "lista_materiais": "", "modo_calculo": "manual", "requisitos": [],
+        "campos_ferramenta": ["cura_cond_pote_plastico_qtd", "cura_cond_barra_roscada_qtd", "cura_cond_porca_qtd", "cura_cond_formas_qtd"],
+    },
+    {
+        "id": "ferr_acab_condutores", "setor": "ferramentas_fabricacao", "nome": "Acabamento dos condutores p\u00f3s-cura",
+        "descricao": "Gabarito manual e lixas: uma por barra Roebel ou duas por bobina multiespira.",
+        "tipos_bobina": ["barra_roebel", "multiespiras"], "campo_material": None,
+        "lista_materiais": "", "modo_calculo": "manual", "requisitos": [],
+        "campos_ferramenta": ["acab_cond_gabarito_qtd", "acab_cond_lixas_qtd_manual"],
+    },
+    {
+        "id": "ferr_conf_cura_cond", "setor": "ferramentas_fabricacao", "nome": "Confer\u00eancia ap\u00f3s cura dos condutores",
+        "descricao": "Quantidade de gabaritos usados na confer\u00eancia.",
+        "tipos_bobina": ["barra_roebel", "multiespiras"], "campo_material": None,
+        "lista_materiais": "", "modo_calculo": "manual", "requisitos": [],
+        "campos_ferramenta": ["conf_cura_cond_gabarito_qtd"],
+    },
+    {
+        "id": "ferr_fixacoes_cura_iso", "setor": "ferramentas_fabricacao", "nome": "Fixa\u00e7\u00f5es da cura da isola\u00e7\u00e3o",
+        "descricao": "Lista de barras roscadas e porcas com tamanho, comprimento opcional e quantidade.",
+        "tipos_bobina": ["barra_roebel", "multiespiras"], "campo_material": None,
+        "lista_materiais": "", "modo_calculo": "manual", "requisitos": [],
+        "campo_ferramenta": "fixacoes_cura_isolacao",
+    },
+    {
+        "id": "ferr_conf_cura_iso", "setor": "ferramentas_fabricacao", "nome": "Confer\u00eancia ap\u00f3s cura da isola\u00e7\u00e3o",
+        "descricao": "Quantidade de gabaritos usados na confer\u00eancia.",
+        "tipos_bobina": ["barra_roebel", "multiespiras"], "campo_material": None,
+        "lista_materiais": "", "modo_calculo": "manual", "requisitos": [],
+        "campos_ferramenta": ["conf_cura_iso_gabarito_qtd"],
+    },
+    {
+        "id": "ferr_acab_iso_lixa", "setor": "ferramentas_fabricacao", "nome": "Lixa do acabamento p\u00f3s-cura",
+        "descricao": "Quantidade de lixas para acabamento da isola\u00e7\u00e3o.",
+        "tipos_bobina": ["barra_roebel", "multiespiras"], "campo_material": None,
+        "lista_materiais": "", "modo_calculo": "manual", "requisitos": [],
+        "campos_ferramenta": ["acab_iso_lixa_qtd"],
+    },
+])
+
+ETAPAS_POR_ITEM = {
+    "condutor_fundo": 1, "condutor_topo": 1, "condutor_multiespira": 1,
+    "fita_crepe": 1, "escova_rotativa": 1,
+    "isolacao_panqueca": 2, "isolacao_condutores": 2, "isolacao_entre_colunas": 2,
+    "consolidacao_condutores": 4, "protecao_forma_sem_adesivo": 4,
+    "ferr_etiquetas": 3, "ferr_cura_condutores": 4, "ferr_acab_condutores": 5,
+    "ferr_conf_cura_cond": 6, "isolacao_principal": 7,
+    "isolacao_antiaderente": 10, "ferr_fixacoes_cura_iso": 10,
+    "ferr_conf_cura_iso": 11, "ferr_acab_iso_lixa": 12,
+    "verniz_condutivo": 14, "fita_condutiva": 14, "verniz_semicondutivo": 14,
+    "fita_semicondutiva": 14, "cadarco_fibra_vidro": 14, "fita_acabamento": 14,
+    "resina_acabamento": 14, "tinta_acabamento": 14,
+    "material_solda": 16, "lamina_solda": 16,
+}
+
+# Mantem IDs legados carregaveis, mas remove fita_acabamento da selecao de novos orcamentos.
+ALIASES_ITENS = {"fita_acabamento": "cadarco_fibra_vidro"}
+for setor in SETORES_CATALOGO:
+    if setor["id"] == "ferramentas_fabricacao":
+        setor["grupo_processo"] = "ferramentas"
+    elif setor["id"] in {"condutor", "isolacao", "condutivo_semicondutivo", "acabamento_processo", "quimicos", "solda_acessorios"}:
+        setor["grupo_processo"] = "fabricacao"
+
+for item in ITENS_CATALOGO:
+    item_id = item["id"]
+    etapa = ETAPAS_POR_ITEM.get(item_id)
+    if item_id == "fita_acabamento":
+        item["oculto"] = True
+    if item.get("setor") == "ferramentas_fabricacao":
+        grupo = "ferramentas"
+    elif etapa is not None:
+        grupo = "fabricacao"
+    else:
+        grupo = "bobinagem"
+    item["grupo_processo"] = grupo
+    item["etapa_fabricacao"] = etapa
+    item["etapa_nome"] = ETAPAS_FABRICACAO.get(etapa) if etapa else None
+
 SETORES_POR_ID: dict[str, dict] = {s["id"]: s for s in SETORES_CATALOGO}
 ITENS_POR_ID: dict[str, dict] = {i["id"]: i for i in ITENS_CATALOGO}
 ITEM_POR_CAMPO_MATERIAL: dict[str, str] = {
@@ -459,6 +622,9 @@ PRESETS_ESCOPO: list[dict] = [
             "massa_condutiva",
             "cadarco_fibra_vidro",
             "isolacao_antiaderente",
+            "protecao_forma_sem_adesivo",
+            "tinta_acabamento",
+            "lamina_solda",
             "termorretratil",
             "consolidacao_condutores",
             "resina_impregnacao",
@@ -489,6 +655,15 @@ PRESETS_ESCOPO: list[dict] = [
             "cadarco_fibra_vidro",
             "resina_impregnacao",
             "resina_acabamento",
+            "protecao_forma_sem_adesivo",
+            "tinta_acabamento",
+            "ferr_etiquetas",
+            "ferr_cura_condutores",
+            "ferr_acab_condutores",
+            "ferr_conf_cura_cond",
+            "ferr_fixacoes_cura_iso",
+            "ferr_conf_cura_iso",
+            "ferr_acab_iso_lixa",
         ],
     },
     {
@@ -510,16 +685,57 @@ PRESETS_ESCOPO: list[dict] = [
             "fita_semicondutiva",
             "verniz_condutivo",
             "cadarco_fibra_vidro",
-            "fita_acabamento",
         ],
     },
 ]
 
 
+for preset in PRESETS_ESCOPO:
+    if preset["id"] == "roebel_completa":
+        preset["itens"] = list(dict.fromkeys(preset["itens"] + [
+            "fita_crepe", "escova_rotativa",
+            "ferr_etiquetas", "ferr_cura_condutores", "ferr_acab_condutores",
+            "ferr_conf_cura_cond", "ferr_fixacoes_cura_iso", "ferr_conf_cura_iso",
+            "ferr_acab_iso_lixa", "lamina_solda", "tinta_acabamento",
+            "protecao_forma_sem_adesivo",
+        ]))
+        preset["setores"] = list(dict.fromkeys(preset["setores"] + ["ferramentas_fabricacao"]))
+    elif preset["id"] == "multiespira_completa":
+        preset["itens"] = list(dict.fromkeys(preset["itens"] + [
+            "fita_crepe",
+            "protecao_forma_sem_adesivo", "tinta_acabamento", "ferr_etiquetas",
+            "ferr_cura_condutores", "ferr_acab_condutores", "ferr_conf_cura_cond",
+            "ferr_fixacoes_cura_iso", "ferr_conf_cura_iso", "ferr_acab_iso_lixa",
+        ]))
+        preset["setores"] = list(dict.fromkeys(preset["setores"] + ["ferramentas_fabricacao"]))
+
+PRESETS_ESCOPO.extend([
+    {
+        "id": "fabricacao_completa", "nome": "Fabrica\u00e7\u00e3o Completa",
+        "descricao": "Etapas de fabrica\u00e7\u00e3o e suas ferramentas, mantendo os materiais de bobinagem fora do escopo.",
+        "tipo_bobina": "ambos", "setores": list(dict.fromkeys([i["setor"] for i in ITENS_CATALOGO if i["grupo_processo"] in ("fabricacao", "ferramentas")])),
+        "itens": [i["id"] for i in ITENS_CATALOGO if i["grupo_processo"] in ("fabricacao", "ferramentas") and not i.get("oculto")],
+    },
+    {
+        "id": "bobinagem_completa", "nome": "Bobinagem Completa",
+        "descricao": "Materiais remanescentes da bobinagem, sem alterar as etapas de fabricação.",
+        "tipo_bobina": "ambos", "setores": list(dict.fromkeys([i["setor"] for i in ITENS_CATALOGO if i["grupo_processo"] == "bobinagem"])),
+        "itens": [i["id"] for i in ITENS_CATALOGO if i["grupo_processo"] == "bobinagem" and not i.get("oculto")],
+    },
+    {
+        "id": "fabricacao_bobinagem_completa", "nome": "Fabrica\u00e7\u00e3o + Bobinagem Completa",
+        "descricao": "Todas as etapas de fabrica\u00e7\u00e3o, ferramentas e materiais remanescentes de bobinagem.",
+        "tipo_bobina": "ambos", "setores": list(dict.fromkeys([i["setor"] for i in ITENS_CATALOGO if not i.get("oculto")])),
+        "itens": [i["id"] for i in ITENS_CATALOGO if not i.get("oculto")],
+    },
+])
+
+
 def itens_validos_para_tipo(tipo_bobina: str | None) -> list[dict]:
+    itens_visiveis = [i for i in ITENS_CATALOGO if not i.get("oculto")]
     if not tipo_bobina:
-        return list(ITENS_CATALOGO)
-    return [i for i in ITENS_CATALOGO if tipo_bobina in i["tipos_bobina"]]
+        return itens_visiveis
+    return [i for i in itens_visiveis if tipo_bobina in i["tipos_bobina"]]
 
 
 def inferir_escopo_legado(orcamento) -> tuple[list[str], list[str]]:
@@ -569,7 +785,8 @@ def resolver_escopo_orcamento(orcamento) -> dict:
 
     if escopo_itens_raw:
         itens_validos_ids = {i["id"] for i in itens_validos_para_tipo(tipo_bobina)}
-        itens = [i for i in escopo_itens_raw if i in itens_validos_ids]
+        itens_normalizados = [ALIASES_ITENS.get(i, i) for i in escopo_itens_raw]
+        itens = list(dict.fromkeys(i for i in itens_normalizados if i in itens_validos_ids))
         setores_dos_itens = {ITENS_POR_ID[i]["setor"] for i in itens if i in ITENS_POR_ID}
         setores = [
             s["id"]
@@ -584,6 +801,7 @@ def resolver_escopo_orcamento(orcamento) -> dict:
         }
 
     setores_leg, itens_leg = inferir_escopo_legado(orcamento)
+    itens_leg = list(dict.fromkeys(ALIASES_ITENS.get(i, i) for i in itens_leg))
     return {
         "modular": False,
         "setores": setores_leg,

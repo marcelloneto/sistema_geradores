@@ -5,11 +5,15 @@ import { FormConjunto } from './arvore/FormConjunto'
 import { FormDocumento } from './arvore/FormDocumento'
 import { FormItem } from './arvore/FormItem'
 import { FormSubconjunto } from './arvore/FormSubconjunto'
+import { itensDoRamo, SeletoresHierarquia, subconjuntosDoConjunto } from './arvore/SeletoresHierarquia'
 import type {
   ArvoreModalOpcoes,
   ArvoreModalSpec,
   CascataDocRow,
-  CascataFilhoRow,
+  CascataItem,
+  CascataSubconjunto,
+  CaminhoVinculo,
+  OpcoesVinculo,
 } from './arvore/types'
 
 export type { ArvoreModalSpec }
@@ -20,8 +24,11 @@ interface Props {
   usuarioAtual: string
   opcoes: ArvoreModalOpcoes
   onFechar: () => void
-  onSucesso: (conjuntos: ConjuntoNode[], mensagem: string, abrirNoChave?: string) => void
+  onSucesso: (conjuntos: ConjuntoNode[], mensagem: string, abrirNos?: string[]) => void
 }
+
+const CAMINHO_VAZIO: CaminhoVinculo = { conjunto: '', subconjunto: '', item: '' }
+const OPCOES_VAZIAS: OpcoesVinculo = { conjuntos: [], subconjuntos: [], itens: [] }
 
 let rowUidSeq = 1
 
@@ -41,8 +48,10 @@ export const ArvoreEntityModal: React.FC<Props> = ({
   const [titulo, setTitulo] = useState('')
   const [criadoPor, setCriadoPor] = useState(usuarioAtual)
 
-  const [subconjuntoId, setSubconjuntoId] = useState<string>('')
-  const [subconjuntoOpcoes, setSubconjuntoOpcoes] = useState<Array<{ id: number; label: string }>>([])
+  const [caminho, setCaminho] = useState(CAMINHO_VAZIO)
+  const [opcoesVinculo, setOpcoesVinculo] = useState(OPCOES_VAZIAS)
+  const [codigoEditadoManualmente, setCodigoEditadoManualmente] = useState(false)
+  const [specCarregada, setSpecCarregada] = useState<ArvoreModalSpec | null>(null)
 
   const [tipoDocumento, setTipoDocumento] = useState('')
   const [disciplina, setDisciplina] = useState('MEC')
@@ -54,14 +63,20 @@ export const ArvoreEntityModal: React.FC<Props> = ({
   const [t2Custom, setT2Custom] = useState('')
   const [t3Custom, setT3Custom] = useState('')
 
-  const [cascataFilhos, setCascataFilhos] = useState<CascataFilhoRow[]>([])
+  const [subconjuntosIniciais, setSubconjuntosIniciais] = useState<CascataSubconjunto[]>([])
+  const [itensIniciais, setItensIniciais] = useState<CascataItem[]>([])
   const [cascataDocs, setCascataDocs] = useState<CascataDocRow[]>([])
 
   useEffect(() => {
     if (!spec) return
     setErros([])
     setSalvando(false)
-    setCascataFilhos([])
+    setSpecCarregada(null)
+    setCaminho(CAMINHO_VAZIO)
+    setOpcoesVinculo(OPCOES_VAZIAS)
+    setCodigoEditadoManualmente(false)
+    setSubconjuntosIniciais([])
+    setItensIniciais([])
     setCascataDocs([])
 
     let cancelado = false
@@ -77,7 +92,23 @@ export const ArvoreEntityModal: React.FC<Props> = ({
         const data = await resp.json()
         if (cancelado) return
 
-        const ini = data?.initial || {}
+        if (!resp.ok || !data.success) {
+          setErros(data.errors || [data.error || 'Não foi possível carregar o formulário.'])
+          return
+        }
+
+        const ini = data.initial || {}
+        setOpcoesVinculo({
+          conjuntos: data.conjunto_opcoes || [],
+          subconjuntos: data.subconjunto_opcoes || [],
+          itens: data.item_opcoes || [],
+        })
+        setCaminho({
+          conjunto: String(ini.conjunto ?? ''),
+          subconjunto: String(ini.subconjunto ?? ''),
+          item: String(ini.item ?? ''),
+        })
+        setSpecCarregada(spec)
         if (spec.kind === 'conjunto') {
           setCodigo(ini.acronimo_vv ?? spec.initial?.acronimo_vv ?? '')
           setTitulo(ini.titulo_1 ?? spec.initial?.titulo_1 ?? '')
@@ -90,10 +121,6 @@ export const ArvoreEntityModal: React.FC<Props> = ({
           setCodigo(ini.acronimo_tt ?? spec.initial?.acronimo_tt ?? '')
           setTitulo(ini.titulo_3 ?? spec.initial?.titulo_3 ?? '')
           setCriadoPor(ini.criado_por || spec.initial?.criado_por || usuarioAtual)
-          setSubconjuntoOpcoes(data?.subconjunto_opcoes || [])
-          setSubconjuntoId(
-            String(ini.subconjunto ?? spec.initial?.subconjunto ?? spec.subconjuntoId ?? ''),
-          )
         } else if (spec.kind === 'documento') {
           setTipoDocumento(ini.tipo_documento ?? spec.initial?.tipo_documento ?? '')
           setDisciplina(ini.disciplina ?? spec.initial?.disciplina ?? 'MEC')
@@ -121,25 +148,37 @@ export const ArvoreEntityModal: React.FC<Props> = ({
 
   if (!spec) return null
 
-  const adicionarLinhaFilho = () => {
-    const dig = spec.kind === 'conjunto' && spec.ehModelo2 ? 3 : 2
-    let maior = 0
-    for (const r of cascataFilhos) {
-      if (/^\d+$/.test(r.codigo.trim())) maior = Math.max(maior, parseInt(r.codigo.trim(), 10))
+  const ehModelo2 = 'ehModelo2' in spec && spec.ehModelo2
+  const paiSelecionado = spec.kind === 'subconjunto' ? caminho.conjunto
+    : spec.kind === 'item' ? caminho.subconjunto
+    : spec.kind === 'documento' ? caminho.item
+    : String(spec.osId)
+  const podeSalvar = specCarregada === spec && Boolean(paiSelecionado)
+
+  const editarCodigo = (value: string) => {
+    setCodigoEditadoManualmente(true)
+    setCodigo(value)
+  }
+
+  const alterarVinculo = (nivel: keyof CaminhoVinculo, id: string) => {
+    const novo = { ...caminho, [nivel]: id }
+    if (nivel === 'conjunto') {
+      novo.subconjunto = String(subconjuntosDoConjunto(opcoesVinculo, id)[0]?.id ?? '')
+      novo.item = ''
     }
-    rowUidSeq += 1
-    setCascataFilhos((prev) => [
-      ...prev,
-      {
-        uid: rowUidSeq,
-        codigo: String(maior + 1).padStart(dig, '0'),
-        nome: '',
-        item_codigo: '',
-        item_nome: '',
-        tipos_doc: [],
-        docs_config: {},
-      },
-    ])
+    if (spec.kind === 'documento' && nivel !== 'item') {
+      const primeiro = itensDoRamo(opcoesVinculo, novo, ehModelo2)[0]
+      novo.item = String(primeiro?.id ?? '')
+      if (ehModelo2) novo.subconjunto = String(primeiro?.subconjunto_id ?? '')
+    }
+    setCaminho(novo)
+
+    if (spec.mode !== 'create' || codigoEditadoManualmente) return
+    if (spec.kind === 'subconjunto') {
+      setCodigo(opcoesVinculo.conjuntos.find((item) => String(item.id) === novo.conjunto)?.next_code ?? '')
+    } else if (spec.kind === 'item') {
+      setCodigo(opcoesVinculo.subconjuntos.find((item) => String(item.id) === novo.subconjunto)?.next_code ?? '')
+    }
   }
 
   const adicionarLinhaDoc = (tipoPre = '') => {
@@ -162,13 +201,14 @@ export const ArvoreEntityModal: React.FC<Props> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (!podeSalvar || salvando) return
     setErros([])
     setSalvando(true)
     try {
       const fd = new FormData()
       fd.append('csrfmiddlewaretoken', csrfToken)
 
-      let abrirNoChave: string | undefined
+      let abrirNos: string[] | undefined
       let msgSucesso = 'Registro salvo com sucesso!'
 
       if (spec.kind === 'conjunto') {
@@ -176,39 +216,29 @@ export const ArvoreEntityModal: React.FC<Props> = ({
         fd.append('acronimo_vv', codigo.trim())
         fd.append('titulo_1', titulo.trim())
         fd.append('criado_por', criadoPor)
-        if (spec.mode === 'create' && cascataFilhos.length > 0) {
-          fd.append(
-            'cascata_payload',
-            JSON.stringify(
-              cascataFilhos.map(
-                ({ codigo: c, nome, item_codigo, item_nome, tipos_doc, docs_config }) => ({
-                  codigo: c,
-                  nome,
-                  item_codigo,
-                  item_nome,
-                  tipos_doc,
-                  docs_config,
-                }),
-              ),
-            ),
-          )
+        if (spec.mode === 'create') {
+          const linhas = spec.ehModelo2 ? itensIniciais : subconjuntosIniciais
+          if (linhas.length) fd.append('cascata_payload', JSON.stringify(linhas))
         }
         msgSucesso =
           spec.mode === 'create'
             ? `${spec.ehModelo2 ? 'Componente' : 'Conjunto'} criado com sucesso!`
             : `${spec.ehModelo2 ? 'Componente' : 'Conjunto'} atualizado com sucesso!`
       } else if (spec.kind === 'subconjunto') {
-        fd.append('conjunto', String(spec.conjuntoId))
+        fd.append('conjunto', caminho.conjunto)
         fd.append('acronimo_uu', codigo.trim())
         fd.append('titulo_2', titulo.trim())
         fd.append('criado_por', criadoPor)
-        abrirNoChave = `c-${spec.conjuntoId}`
+        if (spec.mode === 'create' && itensIniciais.length) {
+          fd.append('cascata_payload', JSON.stringify(itensIniciais))
+        }
+        abrirNos = [`c-${caminho.conjunto}`]
         msgSucesso =
           spec.mode === 'create'
             ? 'Subconjunto criado com sucesso!'
             : 'Subconjunto atualizado com sucesso!'
       } else if (spec.kind === 'item') {
-        fd.append('subconjunto', subconjuntoId || String(spec.subconjuntoId || ''))
+        fd.append('subconjunto', caminho.subconjunto)
         fd.append('acronimo_tt', codigo.trim())
         fd.append('titulo_3', titulo.trim())
         fd.append('criado_por', criadoPor)
@@ -238,12 +268,11 @@ export const ArvoreEntityModal: React.FC<Props> = ({
             ),
           )
         }
-        if (spec.conjuntoId) abrirNoChave = `c-${spec.conjuntoId}`
-        else if (spec.subconjuntoId) abrirNoChave = `s-${spec.subconjuntoId}`
+        abrirNos = ehModelo2 ? [`c-${caminho.conjunto}`] : [`c-${caminho.conjunto}`, `s-${caminho.subconjunto}`]
         msgSucesso =
           spec.mode === 'create' ? 'Item criado com sucesso!' : 'Item atualizado com sucesso!'
       } else if (spec.kind === 'documento') {
-        fd.append('item', String(spec.itemId))
+        fd.append('item', caminho.item)
         fd.append('tipo_documento', tipoDocumento)
         fd.append('disciplina', disciplina || 'MEC')
         fd.append('responsavel', responsavel)
@@ -254,7 +283,7 @@ export const ArvoreEntityModal: React.FC<Props> = ({
         fd.append('titulo_2_custom', t2Custom)
         fd.append('titulo_3_custom', t3Custom)
         fd.append('criado_por', criadoPor)
-        abrirNoChave = `i-${spec.itemId}`
+        abrirNos = [`c-${caminho.conjunto}`, `s-${caminho.subconjunto}`, `i-${caminho.item}`]
         msgSucesso =
           spec.mode === 'create'
             ? 'Documento adicionado ao item!'
@@ -276,7 +305,7 @@ export const ArvoreEntityModal: React.FC<Props> = ({
         setErros(data.errors || [data.error || 'Erro ao salvar o registro.'])
         return
       }
-      onSucesso(data.conjuntos || [], msgSucesso, abrirNoChave)
+      onSucesso(data.conjuntos || [], msgSucesso, abrirNos)
       onFechar()
     } catch {
       setErros(['Erro de comunicação ao salvar o registro.'])
@@ -331,7 +360,17 @@ export const ArvoreEntityModal: React.FC<Props> = ({
                   </div>
                 )}
 
-                {spec.kind === 'conjunto' && (
+                {specCarregada === spec && spec.kind !== 'conjunto' && (
+                  <SeletoresHierarquia
+                    tipo={spec.kind}
+                    ehModelo2={ehModelo2}
+                    caminho={caminho}
+                    opcoes={opcoesVinculo}
+                    onAlterar={alterarVinculo}
+                  />
+                )}
+
+                {specCarregada === spec && spec.kind === 'conjunto' && (
                   <FormConjunto
                     spec={spec}
                     opcoes={opcoes}
@@ -341,17 +380,20 @@ export const ArvoreEntityModal: React.FC<Props> = ({
                     setTitulo={setTitulo}
                     criadoPor={criadoPor}
                     setCriadoPor={setCriadoPor}
-                    cascataFilhos={cascataFilhos}
-                    setCascataFilhos={setCascataFilhos}
-                    adicionarLinhaFilho={adicionarLinhaFilho}
+                    subconjuntos={subconjuntosIniciais}
+                    onMudarSubconjuntos={setSubconjuntosIniciais}
+                    itens={itensIniciais}
+                    onMudarItens={setItensIniciais}
                   />
                 )}
 
-                {spec.kind === 'subconjunto' && (
+                {specCarregada === spec && spec.kind === 'subconjunto' && (
                   <FormSubconjunto
                     opcoes={opcoes}
+                    itens={itensIniciais}
+                    onMudarItens={spec.mode === 'create' ? setItensIniciais : undefined}
                     codigo={codigo}
-                    setCodigo={setCodigo}
+                    setCodigo={editarCodigo}
                     titulo={titulo}
                     setTitulo={setTitulo}
                     criadoPor={criadoPor}
@@ -359,15 +401,12 @@ export const ArvoreEntityModal: React.FC<Props> = ({
                   />
                 )}
 
-                {spec.kind === 'item' && (
+                {specCarregada === spec && spec.kind === 'item' && (
                   <FormItem
                     spec={spec}
                     opcoes={opcoes}
-                    subconjuntoOpcoes={subconjuntoOpcoes}
-                    subconjuntoId={subconjuntoId}
-                    setSubconjuntoId={setSubconjuntoId}
                     codigo={codigo}
-                    setCodigo={setCodigo}
+                    setCodigo={editarCodigo}
                     titulo={titulo}
                     setTitulo={setTitulo}
                     criadoPor={criadoPor}
@@ -378,7 +417,7 @@ export const ArvoreEntityModal: React.FC<Props> = ({
                   />
                 )}
 
-                {spec.kind === 'documento' && (
+                {specCarregada === spec && spec.kind === 'documento' && (
                   <FormDocumento
                     spec={spec}
                     opcoes={opcoes}
@@ -419,7 +458,7 @@ export const ArvoreEntityModal: React.FC<Props> = ({
             </button>
             <button
               type="submit"
-              disabled={carregando || salvando}
+              disabled={!podeSalvar || carregando || salvando}
               className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-5 py-2 text-xs font-bold text-white shadow-xs hover:bg-emerald-700 disabled:opacity-60"
             >
               {salvando ? (

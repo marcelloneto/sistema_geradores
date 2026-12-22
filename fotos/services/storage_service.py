@@ -128,39 +128,45 @@ def renomear_pasta_servico(servico: ServicoFotosOS, novo_nome: str) -> None:
     normalizado = normalizar_nome_servico(nome)
     if not nome or len(nome) > 150 or not normalizado:
         raise ValidationError({"nome": "Informe um nome de serviço válido, com até 150 caracteres."})
-    conflito = ServicoFotosOS.objects.filter(
-        ordem_servico=servico.ordem_servico,
-        nome_normalizado=normalizado,
-    ).exclude(pk=servico.pk).exists()
-    if conflito:
-        raise ValidationError({"nome": "Já existe um serviço com esse nome nesta OS."})
 
-    pasta_antiga = caminho_pasta_servico(servico)
-    novo_nome_pasta = _nome_pasta_servico(nome)
-    pasta_nova = caminho_contido(Path(caminho_pasta_fotos(servico.ordem_servico)) / novo_nome_pasta)
-    os.makedirs(os.path.dirname(pasta_nova), exist_ok=True)
-    pasta_movida = False
-    if os.path.abspath(pasta_antiga) != os.path.abspath(pasta_nova) and os.path.isdir(pasta_antiga):
-        if os.path.normcase(pasta_antiga) == os.path.normcase(pasta_nova):
-            from uuid import uuid4
+    with transaction.atomic():
+        servico_lock = ServicoFotosOS.objects.select_for_update().get(pk=servico.pk)
+        fotos_lock = list(FotoOS.objects.select_for_update().filter(servico=servico_lock).order_by("pk"))
 
-            intermediaria = caminho_contido(Path(os.path.dirname(pasta_antiga)) / f".rename-{servico.pk}-{uuid4().hex}")
-            os.replace(pasta_antiga, intermediaria)
-            try:
-                os.replace(intermediaria, pasta_nova)
-            except Exception:
-                os.replace(intermediaria, pasta_antiga)
-                raise
-        else:
-            if os.path.exists(pasta_nova):
-                raise ValidationError({"nome": "Já existe uma pasta física com esse nome nesta OS."})
-            shutil.move(pasta_antiga, pasta_nova)
-        pasta_movida = True
+        conflito = ServicoFotosOS.objects.filter(
+            ordem_servico=servico_lock.ordem_servico,
+            nome_normalizado=normalizado,
+        ).exclude(pk=servico_lock.pk).exists()
+        if conflito:
+            raise ValidationError({"nome": "Já existe um serviço com esse nome nesta OS."})
 
-    prefixo_antigo = os.path.normcase(os.path.abspath(pasta_antiga))
-    try:
-        with transaction.atomic():
-            for foto in servico.fotos.all():
+        pasta_antiga = caminho_pasta_servico(servico_lock)
+        novo_nome_pasta = _nome_pasta_servico(nome)
+        pasta_nova = caminho_contido(Path(caminho_pasta_fotos(servico_lock.ordem_servico)) / novo_nome_pasta)
+        os.makedirs(os.path.dirname(pasta_nova), exist_ok=True)
+        pasta_movida = False
+        if os.path.abspath(pasta_antiga) != os.path.abspath(pasta_nova) and os.path.isdir(pasta_antiga):
+            if os.path.normcase(pasta_antiga) == os.path.normcase(pasta_nova):
+                from uuid import uuid4
+
+                intermediaria = caminho_contido(
+                    Path(os.path.dirname(pasta_antiga)) / f".rename-{servico_lock.pk}-{uuid4().hex}"
+                )
+                os.replace(pasta_antiga, intermediaria)
+                try:
+                    os.replace(intermediaria, pasta_nova)
+                except Exception:
+                    os.replace(intermediaria, pasta_antiga)
+                    raise
+            else:
+                if os.path.exists(pasta_nova):
+                    raise ValidationError({"nome": "Já existe uma pasta física com esse nome nesta OS."})
+                shutil.move(pasta_antiga, pasta_nova)
+            pasta_movida = True
+
+        prefixo_antigo = os.path.normcase(os.path.abspath(pasta_antiga))
+        try:
+            for foto in fotos_lock:
                 for campo in ("caminho_arquivo", "caminho_thumb"):
                     valor = getattr(foto, campo)
                     if not valor:
@@ -170,18 +176,22 @@ def renomear_pasta_servico(servico: ServicoFotosOS, novo_nome: str) -> None:
                         relativo = os.path.relpath(valor_abs, pasta_antiga)
                         setattr(foto, campo, os.path.join(pasta_nova, relativo))
                 foto.save(update_fields=["caminho_arquivo", "caminho_thumb", "atualizado_em"])
-            servico.nome = nome
-            servico.nome_pasta = novo_nome_pasta
-            servico.nome_normalizado = normalizado
-            servico.save(update_fields=["nome", "nome_pasta", "nome_normalizado", "atualizado_em"])
-    except Exception:
-        if pasta_movida and os.path.isdir(pasta_nova) and not os.path.exists(pasta_antiga):
-            try:
-                shutil.move(pasta_nova, pasta_antiga)
-            except OSError:
-                pass
-        servico.refresh_from_db()
-        raise
+            servico_lock.nome = nome
+            servico_lock.nome_pasta = novo_nome_pasta
+            servico_lock.nome_normalizado = normalizado
+            servico_lock.save(update_fields=["nome", "nome_pasta", "nome_normalizado", "atualizado_em"])
+        except Exception:
+            if pasta_movida and os.path.isdir(pasta_nova) and not os.path.exists(pasta_antiga):
+                try:
+                    shutil.move(pasta_nova, pasta_antiga)
+                except OSError:
+                    pass
+            servico.refresh_from_db()
+            raise
+
+    servico.nome = nome
+    servico.nome_pasta = novo_nome_pasta
+    servico.nome_normalizado = normalizado
 
 def _maior_sequencial(servico: ServicoFotosOS, data_ref: date) -> int:
     maior_db = (
@@ -244,9 +254,7 @@ def adicionar_foto(
     destaque: bool = False,
 ) -> tuple[FotoOS | None, bool]:
     """Persiste o arquivo e a miniatura opcional; retorna (registro, duplicada)."""
-    from fotos.services.fotografos_service import aplicar_fotografo
-
-    caminho_original = caminho_thumb = ""
+    max_tentativas_nome = 10
     with transaction.atomic():
         servico_lock = ServicoFotosOS.objects.select_for_update().get(pk=servico.pk)
         if midia.hash_sha256 and FotoOS.objects.filter(
@@ -254,69 +262,82 @@ def adicionar_foto(
         ).exists():
             return None, True
         pasta, pasta_thumbs = garantir_pasta_servico(servico_lock)
-        maior = _maior_sequencial(servico_lock, data_referencia)
-        sequencial = maior + 1
-        while True:
-            nome = f"{data_referencia:%Y-%m-%d}-{sequencial:03d}{midia.extensao}"
-            caminho_original = caminho_contido(Path(pasta) / nome)
-            caminho_thumb = (
-                caminho_contido(Path(pasta_thumbs) / f"{data_referencia:%Y-%m-%d}-{sequencial:03d}.webp")
-                if midia.conteudo_thumb is not None
-                else ""
-            )
-            thumb_ocupada = caminho_thumb and os.path.exists(caminho_thumb)
-            if not os.path.exists(caminho_original) and not thumb_ocupada:
-                break
-            sequencial += 1
-        _gravar_exclusivo(caminho_original, midia.conteudo_original)
-        try:
-            if midia.conteudo_thumb is not None:
-                _gravar_exclusivo(caminho_thumb, midia.conteudo_thumb)
-            registro = FotoOS(
-                servico=servico_lock,
-                nome_arquivo=nome,
-                nome_original=Path(getattr(midia, "nome_original", "") or nome).name,
-                tipo_midia=getattr(midia, "tipo_midia", "imagem"),
-                caminho_arquivo=caminho_original,
-                caminho_thumb=caminho_thumb,
-                hash_sha256=midia.hash_sha256,
-                data_referencia=data_referencia,
-                sequencial_dia=sequencial,
-                data_captura_exif=midia.data_captura_exif,
-                origem_data=origem_data,
-                largura_px=midia.largura_px,
-                altura_px=midia.altura_px,
-                tamanho_bytes=midia.tamanho_bytes,
-                enviado_por=usuario,
-                legenda=str(legenda or "").strip()[:300],
-                etapa=etapa if etapa in dict(FotoOS._meta.get_field("etapa").choices) else "",
-                destaque_relatorio=bool(destaque),
-            )
-            if fotografo:
-                registro.fotografo_usuario = fotografo.usuario
-                registro.fotografo_funcionario = fotografo.funcionario
-                registro.fotografo_nome = fotografo.nome
-            with transaction.atomic():
-                registro.save(force_insert=True)
-        except IntegrityError:
-            for caminho in (caminho_thumb, caminho_original):
-                if not caminho:
-                    continue
-                try:
-                    os.remove(caminho)
-                except OSError:
-                    pass
-            return None, True
-        except Exception:
-            for caminho in (caminho_thumb, caminho_original):
-                if not caminho:
-                    continue
-                try:
-                    os.remove(caminho)
-                except OSError:
-                    pass
-            raise
-    return registro, False
+        sequencial = _maior_sequencial(servico_lock, data_referencia) + 1
+
+        for tentativa in range(max_tentativas_nome):
+            caminho_original = caminho_thumb = ""
+            while True:
+                nome = f"{data_referencia:%Y-%m-%d}-{sequencial:03d}{midia.extensao}"
+                caminho_original = caminho_contido(Path(pasta) / nome)
+                caminho_thumb = (
+                    caminho_contido(Path(pasta_thumbs) / f"{data_referencia:%Y-%m-%d}-{sequencial:03d}.webp")
+                    if midia.conteudo_thumb is not None
+                    else ""
+                )
+                thumb_ocupada = caminho_thumb and os.path.exists(caminho_thumb)
+                if not os.path.exists(caminho_original) and not thumb_ocupada:
+                    break
+                sequencial += 1
+            try:
+                _gravar_exclusivo(caminho_original, midia.conteudo_original)
+            except FileExistsError:
+                sequencial += 1
+                continue
+            try:
+                if midia.conteudo_thumb is not None:
+                    _gravar_exclusivo(caminho_thumb, midia.conteudo_thumb)
+                registro = FotoOS(
+                    servico=servico_lock,
+                    nome_arquivo=nome,
+                    nome_original=Path(getattr(midia, "nome_original", "") or nome).name,
+                    tipo_midia=getattr(midia, "tipo_midia", "imagem"),
+                    caminho_arquivo=caminho_original,
+                    caminho_thumb=caminho_thumb,
+                    hash_sha256=midia.hash_sha256,
+                    data_referencia=data_referencia,
+                    sequencial_dia=sequencial,
+                    data_captura_exif=midia.data_captura_exif,
+                    origem_data=origem_data,
+                    largura_px=midia.largura_px,
+                    altura_px=midia.altura_px,
+                    tamanho_bytes=midia.tamanho_bytes,
+                    enviado_por=usuario,
+                    legenda=str(legenda or "").strip()[:300],
+                    etapa=etapa if etapa in dict(FotoOS._meta.get_field("etapa").choices) else "",
+                    destaque_relatorio=bool(destaque),
+                )
+                if fotografo:
+                    registro.fotografo_usuario = fotografo.usuario
+                    registro.fotografo_funcionario = fotografo.funcionario
+                    registro.fotografo_nome = fotografo.nome
+                with transaction.atomic():
+                    registro.save(force_insert=True)
+                return registro, False
+            except IntegrityError:
+                for caminho in (caminho_thumb, caminho_original):
+                    if not caminho:
+                        continue
+                    try:
+                        os.remove(caminho)
+                    except OSError:
+                        pass
+                if midia.hash_sha256 and FotoOS.objects.filter(
+                    servico=servico_lock, hash_sha256=midia.hash_sha256
+                ).exists():
+                    return None, True
+                if tentativa + 1 >= max_tentativas_nome:
+                    raise
+                sequencial += 1
+            except Exception:
+                for caminho in (caminho_thumb, caminho_original):
+                    if not caminho:
+                        continue
+                    try:
+                        os.remove(caminho)
+                    except OSError:
+                        pass
+                raise
+    raise ValidationError("Não foi possível reservar um nome único para o arquivo.")
 
 
 def _pasta_backups_cliente(ordem_servico) -> str:
@@ -337,14 +358,158 @@ def _mover_para_backup(caminho: str, raiz_backup: str, subpasta: str, nome: str 
     return destino
 
 
+def _resolver_pasta_backup_os(ordem_servico) -> str:
+    pasta_cliente = _pasta_backups_cliente(ordem_servico)
+    os.makedirs(pasta_cliente, exist_ok=True)
+    pasta_backup = gerar_caminho_backup(ordem_servico.numero, pasta_cliente)
+    os.makedirs(pasta_backup, exist_ok=True)
+    return caminho_contido(pasta_backup)
+
+
+def copiar_para_backup_edicao(foto: FotoOS) -> str:
+    """Cria uma cópia do arquivo original anterior na estrutura de backup da OS antes de substituir."""
+    origem = caminho_contido(foto.caminho_arquivo)
+    if not os.path.isfile(origem):
+        raise FileNotFoundError("Arquivo original não encontrado para backup.")
+    pasta_backup = _resolver_pasta_backup_os(foto.servico.ordem_servico)
+    destino_pasta = caminho_contido(Path(pasta_backup) / "Fotos" / "EdicaoImagem" / foto.servico.nome_pasta)
+    os.makedirs(destino_pasta, exist_ok=True)
+
+    base = Path(foto.nome_arquivo)
+    candidato = caminho_contido(Path(destino_pasta) / f"foto-{foto.pk}-{base.name}")
+    sufixo = 1
+    while os.path.exists(candidato):
+        candidato = caminho_contido(Path(destino_pasta) / f"foto-{foto.pk}-{base.stem}-{sufixo}{base.suffix}")
+        sufixo += 1
+
+    shutil.copy2(origem, candidato)
+    return candidato
+
+
+def _remover_silencioso(caminho: str | None) -> None:
+    if not caminho:
+        return
+    try:
+        os.remove(caminho)
+    except OSError:
+        pass
+
+
+def substituir_arquivos_foto_com_backup(
+    foto: FotoOS,
+    midia,
+    *,
+    hook_pos_backup=None,
+) -> dict[str, object]:
+    """
+    Prepara temporários exclusivos, cria cópia de backup do original anterior,
+    substitui original e miniatura via os.replace e retorna contexto para limpeza
+    ou compensação explícita em caso de falha antes ou durante o commit.
+    """
+    from uuid import uuid4
+
+    origem_original = caminho_contido(foto.caminho_arquivo)
+    if not os.path.isfile(origem_original):
+        raise FileNotFoundError("Arquivo original não encontrado.")
+
+    pasta_original = Path(origem_original).parent
+    destino_thumb = (
+        caminho_contido(foto.caminho_thumb)
+        if foto.caminho_thumb
+        else caminho_contido(pasta_original / ".thumbs" / f"{Path(foto.nome_arquivo).stem}.webp")
+    )
+    os.makedirs(os.path.dirname(destino_thumb), exist_ok=True)
+
+    token = uuid4().hex
+    tmp_original = caminho_contido(pasta_original / f".edit-{foto.pk}-{token}.tmp")
+    tmp_thumb = caminho_contido(Path(destino_thumb).parent / f".edit-thumb-{foto.pk}-{token}.tmp")
+    tmp_thumb_anterior = caminho_contido(Path(destino_thumb).parent / f".edit-thumb-prev-{foto.pk}-{token}.tmp")
+
+    estado: dict[str, object] = {
+        "origem_original": origem_original,
+        "destino_thumb": destino_thumb,
+        "tmp_original": tmp_original,
+        "tmp_thumb": tmp_thumb,
+        "tmp_thumb_anterior": tmp_thumb_anterior,
+        "caminho_backup": None,
+        "thumb_existia": False,
+        "original_substituido": False,
+        "thumb_substituida": False,
+    }
+
+    try:
+        _gravar_exclusivo(tmp_original, midia.conteudo_original)
+        _gravar_exclusivo(tmp_thumb, midia.conteudo_thumb)
+
+        caminho_backup = copiar_para_backup_edicao(foto)
+        estado["caminho_backup"] = caminho_backup
+
+        if os.path.isfile(destino_thumb):
+            shutil.copy2(destino_thumb, tmp_thumb_anterior)
+            estado["thumb_existia"] = True
+
+        if hook_pos_backup:
+            hook_pos_backup(estado)
+
+        os.replace(tmp_original, origem_original)
+        estado["original_substituido"] = True
+
+        os.replace(tmp_thumb, destino_thumb)
+        estado["thumb_substituida"] = True
+        return estado
+    except Exception:
+        restaurar_substituicao_foto(estado)
+        raise
+
+
+def restaurar_substituicao_foto(estado: dict[str, object]) -> bool:
+    """Restaura original e miniatura anteriores após falha; retorna True se a restauração foi confirmada."""
+    restaurado_ok = True
+    origem_original = str(estado.get("origem_original") or "")
+    destino_thumb = str(estado.get("destino_thumb") or "")
+    caminho_backup = estado.get("caminho_backup")
+    tmp_thumb_anterior = str(estado.get("tmp_thumb_anterior") or "")
+    thumb_existia = bool(estado.get("thumb_existia"))
+
+    if estado.get("original_substituido"):
+        if caminho_backup and os.path.isfile(str(caminho_backup)):
+            try:
+                tmp_restore = caminho_contido(Path(origem_original).parent / f".edit-restore-{os.getpid()}.tmp")
+                shutil.copy2(str(caminho_backup), tmp_restore)
+                os.replace(tmp_restore, origem_original)
+            except OSError:
+                restaurado_ok = False
+        else:
+            restaurado_ok = False
+
+    if estado.get("thumb_substituida"):
+        if thumb_existia:
+            if tmp_thumb_anterior and os.path.isfile(tmp_thumb_anterior):
+                try:
+                    os.replace(tmp_thumb_anterior, destino_thumb)
+                except OSError:
+                    restaurado_ok = False
+            else:
+                restaurado_ok = False
+        else:
+            _remover_silencioso(destino_thumb)
+
+    _remover_silencioso(str(estado.get("tmp_original") or ""))
+    _remover_silencioso(str(estado.get("tmp_thumb") or ""))
+    if restaurado_ok:
+        _remover_silencioso(tmp_thumb_anterior)
+    return restaurado_ok
+
+
+def limpar_temporarios_substituicao(estado: dict[str, object]) -> None:
+    _remover_silencioso(str(estado.get("tmp_original") or ""))
+    _remover_silencioso(str(estado.get("tmp_thumb") or ""))
+    _remover_silencioso(str(estado.get("tmp_thumb_anterior") or ""))
+
+
 def fazer_backup_fotos(servico: ServicoFotosOS, fotos: list[FotoOS]) -> str | None:
     arquivos_existentes = [foto for foto in fotos if foto.caminho_arquivo and os.path.isfile(foto.caminho_arquivo)]
-    pasta_backup = None
-    if arquivos_existentes:
-        pasta_cliente = _pasta_backups_cliente(servico.ordem_servico)
-        os.makedirs(pasta_cliente, exist_ok=True)
-        pasta_backup = gerar_caminho_backup(servico.ordem_servico.numero, pasta_cliente)
-        os.makedirs(pasta_backup, exist_ok=True)
+    pasta_backup = _resolver_pasta_backup_os(servico.ordem_servico) if arquivos_existentes else None
     movidos = 0
     subpasta = os.path.join("Fotos", servico.nome_pasta)
     for foto in fotos:
@@ -360,30 +525,32 @@ def fazer_backup_fotos(servico: ServicoFotosOS, fotos: list[FotoOS]) -> str | No
 
 
 def apagar_pasta_servico_com_backup(servico: ServicoFotosOS) -> str | None:
-    pasta = caminho_pasta_servico(servico)
-    pasta_cliente = _pasta_backups_cliente(servico.ordem_servico)
-    arquivos = []
-    if os.path.isdir(pasta):
-        for raiz, dirs, nomes in os.walk(pasta):
-            dirs[:] = [d for d in dirs if d != ".thumbs"]
-            for nome in nomes:
-                caminho = caminho_contido(Path(raiz) / nome)
-                if ".thumbs" not in Path(caminho).parts:
-                    arquivos.append(caminho)
-    pasta_backup = None
-    if arquivos:
-        os.makedirs(pasta_cliente, exist_ok=True)
-        pasta_backup = gerar_caminho_backup(servico.ordem_servico.numero, pasta_cliente)
-        os.makedirs(pasta_backup, exist_ok=True)
-        for origem in arquivos:
-            relativo = os.path.relpath(origem, pasta)
-            destino = caminho_contido(Path(pasta_backup) / "Fotos" / servico.nome_pasta / relativo)
-            os.makedirs(os.path.dirname(destino), exist_ok=True)
-            shutil.move(origem, destino)
-    if os.path.isdir(pasta):
-        shutil.rmtree(pasta, ignore_errors=True)
-    podar_pastas_vazias(os.path.dirname(pasta), settings.CAMINHO_BASE_PROJETOS)
-    return pasta_backup
+    with transaction.atomic():
+        servico_lock = ServicoFotosOS.objects.select_for_update().get(pk=servico.pk)
+        list(FotoOS.objects.select_for_update().filter(servico=servico_lock).order_by("pk"))
+        pasta = caminho_pasta_servico(servico_lock)
+        arquivos = []
+        if os.path.isdir(pasta):
+            for raiz, dirs, nomes in os.walk(pasta):
+                dirs[:] = [d for d in dirs if d != ".thumbs"]
+                for nome in nomes:
+                    if nome.startswith(".edit-"):
+                        continue
+                    caminho = caminho_contido(Path(raiz) / nome)
+                    if ".thumbs" not in Path(caminho).parts:
+                        arquivos.append(caminho)
+        pasta_backup = None
+        if arquivos:
+            pasta_backup = _resolver_pasta_backup_os(servico_lock.ordem_servico)
+            for origem in arquivos:
+                relativo = os.path.relpath(origem, pasta)
+                destino = caminho_contido(Path(pasta_backup) / "Fotos" / servico_lock.nome_pasta / relativo)
+                os.makedirs(os.path.dirname(destino), exist_ok=True)
+                shutil.move(origem, destino)
+        if os.path.isdir(pasta):
+            shutil.rmtree(pasta, ignore_errors=True)
+        podar_pastas_vazias(os.path.dirname(pasta), settings.CAMINHO_BASE_PROJETOS)
+        return pasta_backup
 
 
 def excluir_foto_com_backup(foto: FotoOS) -> str | None:
@@ -393,34 +560,50 @@ def excluir_foto_com_backup(foto: FotoOS) -> str | None:
 def mover_foto_para_servico(foto: FotoOS, destino: ServicoFotosOS) -> FotoOS:
     if foto.servico_id == destino.pk:
         return foto
-    if FotoOS.objects.filter(servico=destino, hash_sha256=foto.hash_sha256).exclude(hash_sha256="").exists():
-        raise ValidationError("Essa foto já existe no serviço de destino.")
-    origem_servico = foto.servico
-    pasta_origem = caminho_pasta_servico(origem_servico)
-    pasta_destino, pasta_thumbs = garantir_pasta_servico(destino)
-    lock_ids = sorted({origem_servico.pk, destino.pk})
+    lock_ids = sorted({foto.servico_id, destino.pk})
     with transaction.atomic():
-        list(ServicoFotosOS.objects.select_for_update().filter(pk__in=lock_ids).order_by("pk"))
-        maior = _maior_sequencial(destino, foto.data_referencia)
+        servicos_map = {
+            s.pk: s
+            for s in ServicoFotosOS.objects.select_for_update()
+            .filter(pk__in=lock_ids)
+            .order_by("pk")
+        }
+        foto_lock = FotoOS.objects.select_for_update().get(pk=foto.pk)
+        if foto_lock.servico_id == destino.pk:
+            return foto_lock
+        origem_servico = servicos_map.get(foto_lock.servico_id) or ServicoFotosOS.objects.select_for_update().get(
+            pk=foto_lock.servico_id
+        )
+        destino_lock = servicos_map[destino.pk]
+        if (
+            foto_lock.hash_sha256
+            and FotoOS.objects.filter(servico=destino_lock, hash_sha256=foto_lock.hash_sha256)
+            .exclude(hash_sha256="")
+            .exists()
+        ):
+            raise ValidationError("Essa foto já existe no serviço de destino.")
+        pasta_origem = caminho_pasta_servico(origem_servico)
+        pasta_destino, pasta_thumbs = garantir_pasta_servico(destino_lock)
+        maior = _maior_sequencial(destino_lock, foto_lock.data_referencia)
         sequencial = maior + 1
-        extensao = Path(foto.nome_arquivo).suffix.lower()
-        nome_novo = f"{foto.data_referencia:%Y-%m-%d}-{sequencial:03d}{extensao}"
+        extensao = Path(foto_lock.nome_arquivo).suffix.lower()
+        nome_novo = f"{foto_lock.data_referencia:%Y-%m-%d}-{sequencial:03d}{extensao}"
         novo_original = caminho_contido(Path(pasta_destino) / nome_novo)
-        novo_thumb = caminho_contido(Path(pasta_thumbs) / f"{foto.data_referencia:%Y-%m-%d}-{sequencial:03d}.webp")
-        antigo_original = caminho_contido(foto.caminho_arquivo)
-        antigo_thumb = caminho_contido(foto.caminho_thumb) if foto.caminho_thumb else ""
+        novo_thumb = caminho_contido(Path(pasta_thumbs) / f"{foto_lock.data_referencia:%Y-%m-%d}-{sequencial:03d}.webp")
+        antigo_original = caminho_contido(foto_lock.caminho_arquivo)
+        antigo_thumb = caminho_contido(foto_lock.caminho_thumb) if foto_lock.caminho_thumb else ""
         if os.path.exists(novo_original) or os.path.exists(novo_thumb):
             raise ValidationError("Não foi possível reservar um nome único no serviço de destino.")
         shutil.move(antigo_original, novo_original)
         try:
             if antigo_thumb and os.path.exists(antigo_thumb):
                 shutil.move(antigo_thumb, novo_thumb)
-            foto.servico = destino
-            foto.nome_arquivo = nome_novo
-            foto.sequencial_dia = sequencial
-            foto.caminho_arquivo = novo_original
-            foto.caminho_thumb = novo_thumb if antigo_thumb else ""
-            foto.save()
+            foto_lock.servico = destino_lock
+            foto_lock.nome_arquivo = nome_novo
+            foto_lock.sequencial_dia = sequencial
+            foto_lock.caminho_arquivo = novo_original
+            foto_lock.caminho_thumb = novo_thumb if antigo_thumb else ""
+            foto_lock.save()
         except Exception:
             try:
                 shutil.move(novo_original, antigo_original)
@@ -434,7 +617,7 @@ def mover_foto_para_servico(foto: FotoOS, destino: ServicoFotosOS) -> FotoOS:
                 os.rmdir(pasta_origem)
             except OSError:
                 pass
-    return foto
+        return foto_lock
 
 def sincronizar_pasta_servico(servico: ServicoFotosOS, usuario=None) -> dict:
     from uuid import uuid4
@@ -442,13 +625,24 @@ def sincronizar_pasta_servico(servico: ServicoFotosOS, usuario=None) -> dict:
     from fotos.services.midia_service import processar_midia_caminho
 
     pasta, pasta_thumbs = garantir_pasta_servico(servico)
-    resumo = {"adicionadas": 0, "duplicadas": 0, "erros": []}
+    resumo = {"adicionadas": 0, "duplicadas": 0, "ignoradas_cadastradas": 0, "erros": []}
+    nomes_cadastrados = {
+        nome.casefold()
+        for nome in FotoOS.objects.filter(servico=servico).values_list("nome_arquivo", flat=True)
+    }
     arquivos = sorted(
-        (Path(pasta) / nome for nome in os.listdir(pasta) if nome != ".thumbs"),
+        (
+            Path(pasta) / nome
+            for nome in os.listdir(pasta)
+            if nome != ".thumbs" and not nome.startswith(".edit-")
+        ),
         key=lambda caminho: caminho.name.casefold(),
     )
     for origem in arquivos:
         if not origem.is_file():
+            continue
+        if origem.name.casefold() in nomes_cadastrados:
+            resumo["ignoradas_cadastradas"] += 1
             continue
         temporario = caminho_contido(Path(pasta_thumbs) / f".sync-{uuid4().hex}{origem.suffix.lower()}")
         try:

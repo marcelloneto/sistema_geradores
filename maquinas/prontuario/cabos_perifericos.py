@@ -21,7 +21,7 @@ def _serializar_cabos_perifericos(perif: DadosPerifericos) -> dict[str, list[dic
 def _validar_cabos_perifericos(perif: DadosPerifericos, dados: Any):
     tipos = ("barra_terminal", "fora_carcaca")
     if not isinstance(dados, dict) or any(not isinstance(dados.get(tipo), list) for tipo in tipos):
-        return None, {"cabos": ["Informe listas v?lidas para os dois grupos de cabos."]}
+        return None, {"cabos": ["Informe listas válidas para os dois grupos de cabos."]}
 
     perif = DadosPerifericos.objects.select_for_update().get(pk=perif.pk)
     existentes = {
@@ -37,7 +37,7 @@ def _validar_cabos_perifericos(perif: DadosPerifericos, dados: Any):
         for indice, item in enumerate(dados[tipo], start=1):
             prefixo = f"cabos.{tipo}.{indice}"
             if not isinstance(item, dict):
-                erros[prefixo] = ["Registro inv?lido."]
+                erros[prefixo] = ["Registro inválido."]
                 continue
             numero_raw = item.get("numero")
             if numero_raw in ("", None):
@@ -47,19 +47,19 @@ def _validar_cabos_perifericos(perif: DadosPerifericos, dados: Any):
                 try:
                     numero = int(numero_raw)
                 except (TypeError, ValueError):
-                    erros[prefixo + ".numero"] = ["N?mero de registro inv?lido."]
+                    erros[prefixo + ".numero"] = ["Número de registro inválido."]
                     continue
                 if numero <= 0 or numero not in existentes[tipo]:
-                    erros[prefixo + ".numero"] = ["Registro n?o encontrado."]
+                    erros[prefixo + ".numero"] = ["Registro não encontrado."]
                     continue
             if numero in usados:
-                erros[prefixo + ".numero"] = ["N?mero de registro repetido."]
+                erros[prefixo + ".numero"] = ["Número de registro repetido."]
                 continue
             usados.add(numero)
 
             descricao = str(item.get("descricao") or "").strip()
             if len(descricao) > 150:
-                erros[prefixo + ".descricao"] = ["A descri??o deve ter at? 150 caracteres."]
+                erros[prefixo + ".descricao"] = ["A descrição deve ter até 150 caracteres."]
             comprimento_raw = item.get("comprimento")
             comprimento = None
             if comprimento_raw not in ("", None):
@@ -74,7 +74,7 @@ def _validar_cabos_perifericos(perif: DadosPerifericos, dados: Any):
                         raise ValueError
                 except Exception:
                     erros[prefixo + ".comprimento"] = [
-                        "Informe um comprimento v?lido, com at? duas casas decimais."
+                        "Informe um comprimento válido, com até duas casas decimais."
                     ]
             try:
                 quantidade_raw = str(item.get("quantidade")).strip()

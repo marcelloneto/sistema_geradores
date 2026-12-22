@@ -171,7 +171,7 @@ def gerar_relatorio_excel_os(ordem_servico):
         item = doc.item
 
         if conjunto.eh_modelo_2:
-            t1 = ordem_servico.nome_os
+            t1 = ordem_servico.titulo_documentos
             t2 = "" if doc.esconder_titulo_2 else (
                 doc.titulo_2_custom
                 if (doc.titulo_2_custom and str(doc.titulo_2_custom).strip())
@@ -184,7 +184,7 @@ def gerar_relatorio_excel_os(ordem_servico):
             )
             sub_codigo_excel = "-"
         else:
-            t1 = conjunto.titulo_1 if conjunto.titulo_1 else ordem_servico.nome_os
+            t1 = conjunto.titulo_1 if conjunto.titulo_1 else ordem_servico.titulo_documentos
 
             if doc.esconder_titulo_2:
                 t2 = ""

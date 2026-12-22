@@ -22,6 +22,7 @@ export interface OrcamentoEditorPayload {
   materiais: Record<string, string>;
   parametros: OrcamentoFormState["parametros"];
   itens_manuais: Record<string, ItemManualConfig>;
+  ferramentas_fabricacao: FerramentasFabricacaoState;
 }
 
 export interface SelecaoLegadaMaterial {
@@ -46,6 +47,7 @@ export interface SetorCatalogo {
   nome: string;
   descricao: string;
   ordem: number;
+  grupo_processo?: "fabricacao" | "ferramentas" | "bobinagem";
 }
 
 export interface ItemCatalogo {
@@ -56,8 +58,14 @@ export interface ItemCatalogo {
   tipos_bobina: string[];
   campo_material: string | null;
   lista_materiais: string;
-  modo_calculo: "automatico" | "manual_extensivel";
+  modo_calculo: "automatico" | "manual_extensivel" | "manual";
   requisitos: string[];
+  grupo_processo?: "fabricacao" | "ferramentas" | "bobinagem";
+  etapa_fabricacao?: number | null;
+  etapa_nome?: string | null;
+  campo_ferramenta?: string;
+  campos_ferramenta?: string[];
+  oculto?: boolean;
 }
 
 export interface PresetEscopo {
@@ -83,6 +91,31 @@ export interface ItemManualConfig {
   observacao: string;
 }
 
+export interface FixacaoCuraOrcamento {
+  tipo: "barra_roscada" | "porca";
+  tamanho: string;
+  comprimento_mm: string;
+  quantidade: string;
+  ordem?: number;
+}
+
+export interface FerramentasFabricacaoState {
+  [campo: string]: string | number | FixacaoCuraOrcamento[] | undefined;
+  fixacoes_cura_isolacao?: FixacaoCuraOrcamento[];
+}
+
+export interface BobinaVariacaoOrcamento {
+  id: number | null;
+  ordem: number;
+  passo: string;
+  quantidade: string;
+  parte_reta_mm: string;
+  cabeceira_a_mm: string;
+  cabeceira_b_mm: string;
+  raio_cabeceira_mm: string;
+  ponta_mm: string;
+}
+
 export interface OrcamentoFormState {
   id: number | null;
   codigo: string;
@@ -92,6 +125,7 @@ export interface OrcamentoFormState {
     usina: string;
     unidade_fabril: string;
     tag_equipamento: string;
+    maquina: string;
     tipo_acionamento: string;
     quantidade_barras: string;
     tipo_bobina: string;
@@ -134,6 +168,10 @@ export interface OrcamentoFormState {
     croqui_k: string;
     croqui_l: string;
     croqui_ponta: string;
+    passo: string;
+    possui_varios_tamanhos_bobina: boolean;
+    variacoes_bobinas: BobinaVariacaoOrcamento[];
+    tipo_canal: string;
     numero_espiras: string;
     condutores_por_espira: string;
     ranhura_a: string;
@@ -156,6 +194,7 @@ export interface OrcamentoFormState {
     sobreposicao_fibra_vidro: string;
   };
   itens_manuais: Record<string, ItemManualConfig>;
+  ferramentas_fabricacao: FerramentasFabricacaoState;
 }
 
 export interface OrcamentoEditorInitialData {
@@ -167,6 +206,7 @@ export interface OrcamentoEditorInitialData {
     presets: PresetEscopo[];
   };
   clientes: { id: number; nome: string }[];
+  maquinas: { id: number; numero_serie: string; cliente_id: number | null; cliente__nome: string | null }[];
   usinas: { id: number; nome: string }[];
   tipos_planta: { value: string; label: string }[];
   tipos_acionamento: { value: string; label: string }[];
@@ -177,6 +217,7 @@ export interface OrcamentoEditorInitialData {
   urls: {
     lista: string;
     materiais: string;
+    importar_maquina: string;
     simular: string;
     salvar: string;
     img_roebel: string;
@@ -201,6 +242,9 @@ export interface LinhaFinanceira {
   subtotal_rec_fmt: string;
   sem_preco: boolean;
   contabilizado: boolean;
+  grupo_processo?: "fabricacao" | "ferramentas" | "bobinagem";
+  etapa_fabricacao?: number | null;
+  etapa_nome?: string | null;
 }
 
 export interface SetorFinanceiroResumo {
@@ -218,6 +262,20 @@ export interface SimulacaoOrcamentoResult {
   tipo: string;
   mensagem: string;
   quantidade_barras_considerada: number;
+  variacoes_bobinas?: {
+    ordem: number;
+    nome: string;
+    passo: string;
+    quantidade: number;
+    quantidade_sobressalentes: number;
+    parte_reta_mm: number | string;
+    cabeceira_a_mm: number | string;
+    cabeceira_b_mm: number | string;
+    raio_cabeceira_mm: number | string | null;
+    comprimento_espira_media_mm: number | string;
+    peso_cobre_total_kg: number | string;
+    peso_cobre_total_margem_kg: number | string;
+  }[];
   pendencias: { lado?: string; item: string; motivo: string; tipo: string }[];
   cards_tecnicos: {
     item_id: string;
@@ -225,6 +283,9 @@ export interface SimulacaoOrcamentoResult {
     titulo: string;
     valor_principal: string;
     detalhes: string[];
+    grupo_processo?: "fabricacao" | "ferramentas" | "bobinagem";
+    etapa_fabricacao?: number | null;
+    etapa_nome?: string | null;
   }[];
   financeiro: {
     total_itens: number;

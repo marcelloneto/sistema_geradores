@@ -135,7 +135,7 @@ export const EtapaDadosOs: React.FC<Props> = ({
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div>
           <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
-            Complemento / Descrição (opcional)
+            Título nos Documentos / Complemento (opcional)
           </label>
           <input
             type="text"
@@ -144,6 +144,9 @@ export const EtapaDadosOs: React.FC<Props> = ({
             placeholder="Padrão: usa o Nome da OS oficial"
             className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-sm focus:bg-white focus:border-blue-600 focus:outline-none"
           />
+          <p className="mt-1 text-[11px] text-slate-500">
+            Se preenchido, substitui o Nome da OS nos títulos dos documentos sem alterar o nome da pasta.
+          </p>
         </div>
         <div>
           <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">

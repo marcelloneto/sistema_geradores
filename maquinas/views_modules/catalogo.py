@@ -43,6 +43,7 @@ def _serializar_maquina(m) -> dict:
         "tipo": m.tipo or "",
         "tipo_display": m.get_tipo_display() if m.tipo else "",
         "potencia_kva": float(m.potencia_kva) if m.potencia_kva is not None else None,
+        "potencia_kw": float(m.potencia_kw) if m.potencia_kw is not None else None,
         "tensao_v": float(m.tensao_v) if m.tensao_v is not None else None,
         "numero_polos": m.numero_polos,
         "rotacao_rpm": float(m.rotacao_rpm) if m.rotacao_rpm is not None else None,

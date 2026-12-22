@@ -196,6 +196,7 @@ class IsolacaoForm(BaseMaterialForm):
             "espessura_mm",
             "largura_mm",
             "comprimento_rolo_m",
+            "metros_por_kg",
             "tensao_maxima_kv",
             "classe_termica",
         ] + CAMPOS_COMERCIAIS
@@ -234,6 +235,7 @@ class TermorretratilForm(BaseMaterialForm):
             "razao_contracao",
             "diametro_fornecido_mm",
             "diametro_contraido_mm",
+            "comprimento_rolo_m",
             "espessura_parede_contraida_mm",
             "temperatura_contracao_c",
             "tensao_isolacao_kv",

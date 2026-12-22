@@ -1,7 +1,11 @@
+from decimal import Decimal, ROUND_HALF_UP
+
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group, Permission
 from django.db import models
+
+from .services.dados_nominais import validar_numero_elementos
 
 
 class Fornecedor(models.Model):
@@ -293,6 +297,7 @@ class Maquina(models.Model):
     )
 
     potencia_kva = models.DecimalField("Potência (kVA)", max_digits=12, decimal_places=2, null=True, blank=True)
+    potencia_kw = models.DecimalField("Potência (kW)", max_digits=12, decimal_places=2, null=True, blank=True)
     tensao_v = models.DecimalField("Tensão (V)", max_digits=12, decimal_places=2, null=True, blank=True)
     corrente_a = models.DecimalField("Corrente (A)", max_digits=12, decimal_places=2, null=True, blank=True)
 
@@ -340,7 +345,21 @@ class Maquina(models.Model):
     def dados_bobinagem_roebel(self, value):
         self._dados_bobinagem_roebel_override = value
 
+    @staticmethod
+    def converter_kw_para_kva(potencia_kw, fator_potencia):
+        if fator_potencia is None:
+            return None
+        fator = Decimal(str(fator_potencia))
+        if not fator.is_finite() or not 0 < fator <= 1:
+            return None
+        return (Decimal(str(potencia_kw)) / fator).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
     def save(self, *args, **kwargs):
+        if self.potencia_kw is not None:
+            self.potencia_kva = self.converter_kw_para_kva(self.potencia_kw, self.fator_potencia)
+            campos = kwargs.get("update_fields")
+            if campos is not None and {"potencia_kw", "potencia_kva", "fator_potencia"}.intersection(campos):
+                kwargs["update_fields"] = {*campos, "potencia_kva"}
         if self.tipo_planta != TipoPlanta.USINA:
             self.usina = None
             self.unidade_geradora = None
@@ -555,11 +574,12 @@ class DadosEstator(models.Model):
     )
     numero_bobinas = models.PositiveIntegerField("Nº de bobinas", null=True, blank=True)
     numero_condutores_por_espira = models.PositiveIntegerField("Nº cond./espira", null=True, blank=True)
-    numero_espiras_por_bobina = models.PositiveIntegerField("Nº de espiras/bobina", null=True, blank=True)
+    numero_espiras_por_bobina = models.PositiveIntegerField("Numero de espiras/bobina", null=True, blank=True)
+    possui_varios_tamanhos_bobina = models.BooleanField("Possui varios tamanhos de bobina?", default=False)
 
     numero_series = models.PositiveIntegerField("Nº séries", null=True, blank=True)
     tipo_condutor = models.CharField("Tipo condutor", max_length=100, blank=True)
-    numero_elementos = models.PositiveIntegerField("Nº de elementos", null=True, blank=True)
+    numero_elementos = models.CharField("Nº de elementos", max_length=120, blank=True, default="", validators=[validar_numero_elementos])
     numero_saidas = models.PositiveIntegerField("Nº saídas", null=True, blank=True)
     numero_paralelos = models.PositiveIntegerField("Nº paralelo", null=True, blank=True)
 
@@ -636,6 +656,25 @@ class DadosEstator(models.Model):
         verbose_name_plural = "Dados do Estator"
 
 
+class BobinaVariacaoEstator(models.Model):
+    dados_estator = models.ForeignKey(DadosEstator, on_delete=models.CASCADE, related_name="variacoes_bobinas")
+    ordem = models.PositiveSmallIntegerField("Ordem", default=1)
+    passo = models.CharField("Passo", max_length=30, blank=True)
+    quantidade = models.PositiveIntegerField("Quantidade de bobinas", default=1)
+    parte_reta_mm = models.DecimalField("Parte reta (mm)", max_digits=10, decimal_places=2, null=True, blank=True)
+    cabeceira_a_mm = models.DecimalField("Cabeceira A (mm)", max_digits=10, decimal_places=2, null=True, blank=True)
+    cabeceira_b_mm = models.DecimalField("Cabeceira B (mm)", max_digits=10, decimal_places=2, null=True, blank=True)
+    raio_cabeceira_mm = models.DecimalField("Raio da cabeceira (mm)", max_digits=10, decimal_places=2, null=True, blank=True)
+    ponta_mm = models.DecimalField("Pontas (mm)", max_digits=10, decimal_places=2, null=True, blank=True)
+
+    class Meta:
+        ordering = ("ordem", "id")
+        constraints = [models.UniqueConstraint(fields=("dados_estator", "ordem"), name="uniq_variacao_bobina_estator_ordem")]
+
+    def __str__(self):
+        return f"Bobina {self.ordem} - {self.dados_estator}"
+
+
 class DadosPerifericos(models.Model):
     maquina = models.OneToOneField(
         Maquina,
@@ -700,7 +739,34 @@ class CaboPeriferico(models.Model):
         return f"{self.get_tipo_display()} {self.numero} - {self.dados_perifericos}"
 
 
+class CalcoRanhura(models.Model):
+    class Posicao(models.TextChoices):
+        FUNDO = "fundo", "Fundo"
+        MEIO = "meio", "Meio"
+        TOPO = "topo", "Topo"
+
+    dados_perifericos = models.ForeignKey(
+        DadosPerifericos,
+        on_delete=models.CASCADE,
+        related_name="calcos_ranhura",
+    )
+    posicao = models.CharField(max_length=10, choices=Posicao.choices)
+    espessura_mm = models.DecimalField("Espessura (mm)", max_digits=8, decimal_places=3)
+    quantidade = models.PositiveIntegerField(default=1)
+    ordem = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ("posicao", "ordem", "id")
+
+    def __str__(self):
+        return f"Cal\u00e7o {self.get_posicao_display()} {self.ordem + 1} - {self.dados_perifericos}"
+
+
 class DadosGeometricosMaquina(models.Model):
+    class TipoCanal(models.TextChoices):
+        CHEIA = "cheia", "Ranhura cheia \u2014 uma perna"
+        DUPLO = "duplo", "Canal duplo \u2014 duas pernas"
+
     tipo_ranhura = [
         ("ranhura1", "Tipo 1"),
         ("ranhura2", "Tipo 2"),
@@ -708,10 +774,10 @@ class DadosGeometricosMaquina(models.Model):
     ]
 
     tipo_calco = [
-        ("calco1", "Tipo 1"),
-        ("calco2", "Tipo 2"),
-        ("calco3", "Tipo 3"),
-        ("calco4", "Tipo 4")
+        ("trapezoidal", "Trapezoidal"),
+        ("hexagonal", "Hexagonal"),
+        ("retangular", "Retangular"),
+        ("oblongo", "Oblongo"),
     ]
 
     maquina = models.OneToOneField(
@@ -722,6 +788,12 @@ class DadosGeometricosMaquina(models.Model):
 
     # Ranhura
     tipo_ranhura = models.CharField(max_length=50, blank=True, choices=tipo_ranhura)
+    tipo_canal = models.CharField(
+        "Configura\u00e7\u00e3o do canal",
+        max_length=10,
+        choices=TipoCanal.choices,
+        default=TipoCanal.DUPLO,
+    )
 
     ranhura_a = models.DecimalField('a', max_digits=10, decimal_places=2, null=True, blank=True)
     ranhura_b = models.DecimalField('b', max_digits=10, decimal_places=2, null=True, blank=True)
@@ -815,6 +887,9 @@ class DadosConstrutivosBobina(models.Model):
     croqui_k = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     croqui_l = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     croqui_ponta = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    raio_cabeceira_cavalete_mm = models.DecimalField(
+        "Raio da cabeceira (mm)", max_digits=10, decimal_places=2, null=True, blank=True
+    )
 
     # Amarração
     amarracao_a1 = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
@@ -920,7 +995,8 @@ class MateriaisBobinagemRoebel(models.Model):
         "materiais.Isolacao", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
     )
     consolidacao_condutores = models.ForeignKey(
-        "materiais.ResinaVerniz", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+        "materiais.ResinaVerniz", on_delete=models.PROTECT, null=True, blank=True, related_name="+",
+        verbose_name="Resina para consolida\u00e7\u00e3o",
     )
     massa_enchimento = models.ForeignKey(
         "materiais.ResinaVerniz", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
@@ -969,7 +1045,8 @@ class MateriaisBobinagemRoebel(models.Model):
         "materiais.Fita", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
     )
     cadarco_fibra_vidro = models.ForeignKey(
-        "materiais.Fita", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+        "materiais.Fita", on_delete=models.PROTECT, null=True, blank=True, related_name="+",
+        verbose_name="Cadar\u00e7o de fibra de vidro / Fita de acabamento",
     )
     fita_acabamento = models.ForeignKey(
         "materiais.Fita", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
@@ -1013,7 +1090,11 @@ class MateriaisBobinagemRoebel(models.Model):
         null=True,
         blank=True,
         related_name="+",
-        verbose_name="Isolação / Manta Antiaderente (Armalon / PTFE)",
+        verbose_name="Armalon adesivado",
+    )
+    protecao_forma_sem_adesivo = models.ForeignKey(
+        "materiais.Isolacao", on_delete=models.PROTECT, null=True, blank=True, related_name="+",
+        verbose_name="Armalon sem adesivo (prote\u00e7\u00e3o de forma)",
     )
     resina_impregnacao = models.ForeignKey(
         "materiais.ResinaVerniz",
@@ -1030,6 +1111,10 @@ class MateriaisBobinagemRoebel(models.Model):
         blank=True,
         related_name="+",
         verbose_name="Resina / Tinta de Acabamento (F)",
+    )
+    tinta_acabamento = models.ForeignKey(
+        "materiais.ResinaVerniz", on_delete=models.PROTECT, null=True, blank=True, related_name="+",
+        verbose_name="Tinta",
     )
     massa_condutiva = models.ForeignKey(
         "materiais.ResinaVerniz",
@@ -1055,6 +1140,10 @@ class MateriaisBobinagemRoebel(models.Model):
         related_name="+",
         verbose_name="Vareta de Solda / Brasagem",
     )
+    lamina_solda = models.ForeignKey(
+        "materiais.MaterialSolda", on_delete=models.PROTECT, null=True, blank=True, related_name="+",
+        verbose_name="L\u00e2mina Silfoscoper",
+    )
 
     sobreposicao_iso_panqueca = models.DecimalField(
         "Sobreposi\u00e7\u00e3o Isol. da Panqueca (%)", max_digits=5, decimal_places=2, default=50
@@ -1078,6 +1167,52 @@ class MateriaisBobinagemRoebel(models.Model):
 
     def __str__(self):
         return f"Materiais Bobinagem ({self.get_posicao_display()}) - {self.maquina}"
+
+
+class FerramentasFabricacao(models.Model):
+    """Ferramentas e quantidades auxiliares do processo de fabricacao da maquina."""
+
+    maquina = models.OneToOneField(Maquina, on_delete=models.CASCADE, related_name="ferramentas_fabricacao")
+    etiquetas_qtd_manual = models.PositiveIntegerField("Etiquetas (ajuste manual)", null=True, blank=True)
+    cura_cond_pote_plastico_qtd = models.PositiveIntegerField("Pote pl\u00e1stico (qtd.)", null=True, blank=True)
+    cura_cond_barra_roscada_qtd = models.PositiveIntegerField("Barra roscada (qtd.)", null=True, blank=True)
+    cura_cond_porca_qtd = models.PositiveIntegerField("Porca (qtd.)", null=True, blank=True)
+    cura_cond_formas_qtd = models.PositiveIntegerField("Formas (qtd.)", null=True, blank=True)
+    cura_cond_observacoes = models.CharField("Observa\u00e7\u00f5es cura condutores", max_length=250, blank=True, default="")
+    acab_cond_gabarito_qtd = models.PositiveIntegerField("Gabarito (qtd.)", null=True, blank=True)
+    acab_cond_lixas_qtd_manual = models.PositiveIntegerField("Lixas (ajuste manual)", null=True, blank=True)
+    conf_cura_cond_gabarito_qtd = models.PositiveIntegerField("Gabarito ap\u00f3s cura dos condutores (qtd.)", null=True, blank=True)
+    conf_cura_iso_gabarito_qtd = models.PositiveIntegerField("Gabarito ap\u00f3s cura da isola\u00e7\u00e3o (qtd.)", null=True, blank=True)
+    acab_iso_lixa_qtd = models.PositiveIntegerField("Lixa ap\u00f3s cura da isola\u00e7\u00e3o (qtd.)", null=True, blank=True)
+    atualizado_em = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "Ferramentas de Fabrica\u00e7\u00e3o"
+        verbose_name_plural = "Ferramentas de Fabrica\u00e7\u00e3o"
+
+    def __str__(self):
+        return f"Ferramentas de Fabrica\u00e7\u00e3o - {self.maquina}"
+
+
+class FixacaoCuraIsolacao(models.Model):
+    class Tipo(models.TextChoices):
+        BARRA_ROSCADA = "barra_roscada", "Barra roscada"
+        PORCA = "porca", "Porca"
+
+    ferramentas = models.ForeignKey(FerramentasFabricacao, on_delete=models.CASCADE, related_name="fixacoes_cura_isolacao")
+    tipo = models.CharField("Tipo", max_length=20, choices=Tipo.choices)
+    tamanho = models.CharField("Tamanho / Bitola", max_length=60)
+    comprimento_mm = models.DecimalField("Comprimento (mm)", max_digits=8, decimal_places=2, null=True, blank=True)
+    quantidade = models.PositiveIntegerField("Quantidade")
+    ordem = models.PositiveSmallIntegerField("Ordem", default=0)
+
+    class Meta:
+        ordering = ["tipo", "ordem", "id"]
+        verbose_name = "Fixa\u00e7\u00e3o da cura da isola\u00e7\u00e3o"
+        verbose_name_plural = "Fixa\u00e7\u00f5es da cura da isola\u00e7\u00e3o"
+
+    def __str__(self):
+        return f"{self.get_tipo_display()} {self.tamanho}"
 
 
 class ResIsolamento(models.Model):

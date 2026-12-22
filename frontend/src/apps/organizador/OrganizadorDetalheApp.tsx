@@ -3,16 +3,20 @@ import { useEffect, useRef, useState } from 'react'
 import { AlertTriangle, CheckCircle2 } from 'lucide-react'
 import { ArvoreDocumental } from './components/detalhe/ArvoreDocumental'
 import { AtualizacaoLoteModal } from './components/detalhe/AtualizacaoLoteModal'
+import { BarraAcoesEstrutura } from './components/detalhe/BarraAcoesEstrutura'
 import { CabecalhoOS } from './components/detalhe/CabecalhoOS'
 import { DownloadZipModal } from './components/detalhe/DownloadZipModal'
 import { FiltrosArvore } from './components/detalhe/FiltrosArvore'
 import { IndicadoresOS } from './components/detalhe/IndicadoresOS'
+import { ListaDocumental } from './components/detalhe/ListaDocumental'
 import {
   MenuArquivosDocumento,
   type MenuArquivosState,
 } from './components/detalhe/MenuArquivosDocumento'
 import { useArvoreExpandida } from './hooks/useArvoreExpandida'
 import { useFiltrosArvore } from './hooks/useFiltrosArvore'
+import { useListaDocumentos } from './hooks/useListaDocumentos'
+import { usePreferenciasVisualizacao } from './hooks/usePreferenciasVisualizacao'
 import { useSelecaoDocumentos } from './hooks/useSelecaoDocumentos'
 import { ArvoreEntityModal, type ArvoreModalSpec } from './modals/ArvoreEntityModal'
 import { StatusArquivosModal } from './modals/StatusArquivosModal'
@@ -46,6 +50,17 @@ export function OrganizadorDetalheApp({ initialData }: Props) {
   const searchRef = useRef<HTMLInputElement>(null)
 
   const filtros = useFiltrosArvore(conjuntosState, initialData.filtros_iniciais, usuario_atual_nome)
+  const visualizacao = usePreferenciasVisualizacao(
+    initialData.cookie_visualizacao_nome,
+    initialData.usuario_atual_id,
+    initialData.preferencias_visualizacao,
+  )
+  const lista = useListaDocumentos(
+    filtros.arvoreFiltrada,
+    visualizacao.ordenarPor,
+    visualizacao.direcao,
+    os.modelo_codigo === 'modelo_2',
+  )
   const arvore = useArvoreExpandida(
     os.id,
     initialData.conjuntos,
@@ -244,10 +259,10 @@ export function OrganizadorDetalheApp({ initialData }: Props) {
   const atualizarArvoreAposModal = (
     novosConjuntos: ConjuntoNode[],
     msg?: string,
-    abrirNoChave?: string,
+    abrirNos?: string[],
   ) => {
     setConjuntosState(novosConjuntos)
-    if (abrirNoChave) arvore.abrirNo(abrirNoChave)
+    if (abrirNos?.length) arvore.abrirNos(abrirNos)
     if (msg) setToast({ tipo: 'ok', texto: msg })
   }
 
@@ -321,30 +336,69 @@ export function OrganizadorDetalheApp({ initialData }: Props) {
             onLimparFiltros={filtros.limparFiltros}
           />
 
-          <ArvoreDocumental
-            os={os}
-            urls={urls}
-            usuarioAtualNome={usuario_atual_nome}
-            arvoreFiltrada={filtros.arvoreFiltrada}
-            temAlgumFiltro={filtros.temAlgumFiltro}
-            idsVisiveis={filtros.idsVisiveis}
-            docsSelecionados={selecao.docsSelecionados}
-            todosVisiveisSelecionados={selecao.todosVisiveisSelecionados}
-            meusItensAtivo={Boolean(usuario_atual_nome && filtros.respSel.has(usuario_atual_nome))}
-            menuArquivosAbertoDocId={menuArquivosAberto?.doc.id ?? null}
-            noEstaAberto={arvore.noEstaAberto}
-            onToggleNo={arvore.toggleNo}
-            onExpandirTodos={arvore.expandirTodos}
-            onFiltrarMeusItens={filtros.filtrarMeusItens}
-            onToggleSelecionarTodosVisiveis={selecao.toggleSelecionarTodosVisiveis}
-            onAbrirModalLote={() => setModalLoteAberto(true)}
-            onLimparFiltros={filtros.limparFiltros}
-            onToggleSelecaoDoc={selecao.toggleDocumento}
-            onAlternarMenuArquivos={alternarMenuArquivos}
-            onAbrirStatusModal={setStatusModalUrl}
-            onAbrirArvoreModal={setArvoreModal}
-            onAbrirProcessosModal={setProcessosModalAlvo}
-          />
+          <section className="min-w-0 space-y-4 lg:col-span-9">
+            <BarraAcoesEstrutura
+              os={os}
+              urls={urls}
+              conjuntos={conjuntosState}
+              usuarioAtualNome={usuario_atual_nome}
+              modo={visualizacao.modo}
+              ordenarPor={visualizacao.ordenarPor}
+              direcao={visualizacao.direcao}
+              idsVisiveis={filtros.idsVisiveis}
+              docsSelecionados={selecao.docsSelecionados}
+              todosVisiveisSelecionados={selecao.todosVisiveisSelecionados}
+              meusItensAtivo={Boolean(usuario_atual_nome && filtros.respSel.has(usuario_atual_nome))}
+              onChangeModo={visualizacao.setModo}
+              onChangeOrdenarPor={visualizacao.setOrdenarPor}
+              onAlternarDirecao={visualizacao.alternarDirecao}
+              onExpandirTodos={arvore.expandirTodos}
+              onFiltrarMeusItens={filtros.filtrarMeusItens}
+              onToggleSelecionarTodosVisiveis={selecao.toggleSelecionarTodosVisiveis}
+              onAbrirModalLote={() => setModalLoteAberto(true)}
+              onAbrirArvoreModal={setArvoreModal}
+            />
+
+            {visualizacao.modo === 'hierarquia' ? (
+              <ArvoreDocumental
+                os={os}
+                usuarioAtualNome={usuario_atual_nome}
+                arvoreFiltrada={filtros.arvoreFiltrada}
+                temAlgumFiltro={filtros.temAlgumFiltro}
+                docsSelecionados={selecao.docsSelecionados}
+                menuArquivosAbertoDocId={menuArquivosAberto?.doc.id ?? null}
+                noEstaAberto={arvore.noEstaAberto}
+                onToggleNo={arvore.toggleNo}
+                onLimparFiltros={filtros.limparFiltros}
+                onToggleSelecaoDoc={selecao.toggleDocumento}
+                onAlternarMenuArquivos={alternarMenuArquivos}
+                onAbrirStatusModal={setStatusModalUrl}
+                onAbrirArvoreModal={setArvoreModal}
+                onAbrirProcessosModal={setProcessosModalAlvo}
+              />
+            ) : (
+              <ListaDocumental
+                linhas={lista.linhas}
+                totalItensSemDocumentos={lista.totalItensSemDocumentos}
+                totalConjuntosSemDocumentos={lista.totalConjuntosSemDocumentos}
+                temAlgumFiltro={filtros.temAlgumFiltro}
+                usuarioAtualNome={usuario_atual_nome}
+                ordenarPor={visualizacao.ordenarPor}
+                direcao={visualizacao.direcao}
+                docsSelecionados={selecao.docsSelecionados}
+                todosVisiveisSelecionados={selecao.todosVisiveisSelecionados}
+                menuArquivosAbertoDocId={menuArquivosAberto?.doc.id ?? null}
+                onAlternarOrdenacaoColuna={visualizacao.alternarOrdenacaoColuna}
+                onToggleSelecionarTodosVisiveis={selecao.toggleSelecionarTodosVisiveis}
+                onToggleSelecaoDoc={selecao.toggleDocumento}
+                onAlternarMenuArquivos={alternarMenuArquivos}
+                onAbrirStatusModal={setStatusModalUrl}
+                onAbrirArvoreModal={setArvoreModal}
+                onLimparFiltros={filtros.limparFiltros}
+                onVerHierarquia={() => visualizacao.setModo('hierarquia')}
+              />
+            )}
+          </section>
         </div>
       </main>
 

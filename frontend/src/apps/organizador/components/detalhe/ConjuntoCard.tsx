@@ -135,7 +135,7 @@ export function ConjuntoCard({
                 osId: os.id,
                 ehModelo2,
                 numeroDoc: os.numero_doc || 'YYYY',
-                nomeOs: os.nome_os || os.descricao || 'OS',
+                nomeOs: os.titulo_documentos || os.nome_os || os.descricao || 'OS',
                 modeloDisplay: os.modelo_codigo_display || '',
                 initial: {
                   acronimo_vv: conj.acronimo_vv,

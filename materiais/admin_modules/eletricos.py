@@ -110,7 +110,7 @@ class IsolacaoAdmin(BaseMaterialAdmin):
                     ("categoria", "substrato", "classe_termica"),
                     "finalidades",
                     ("adesivado", "tipo_adesivo"),
-                    ("espessura_mm", "largura_mm", "comprimento_rolo_m"),
+                    ("espessura_mm", "largura_mm", "comprimento_rolo_m", "metros_por_kg"),
                     "tensao_maxima_kv",
                 )
             },
@@ -176,6 +176,7 @@ class TermorretratilAdmin(BaseMaterialAdmin):
         "razao_contracao",
         "diametro_fornecido_mm",
         "diametro_contraido_mm",
+        "comprimento_rolo_m",
         "cor",
         "classe_termica",
         "fornecedor_principal_col",
@@ -208,6 +209,7 @@ class TermorretratilAdmin(BaseMaterialAdmin):
             {
                 "fields": (
                     ("diametro_fornecido_mm", "diametro_contraido_mm", "espessura_parede_contraida_mm"),
+                    ("comprimento_rolo_m",),
                     ("temperatura_contracao_c", "tensao_isolacao_kv"),
                 )
             },

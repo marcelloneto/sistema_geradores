@@ -206,6 +206,7 @@ export const EtapaHierarquiaDocs: React.FC<Props> = ({
                   </label>
                   <input
                     type="text"
+                    maxLength={10}
                     value={conj.acronimo_vv}
                     onChange={(e) => atualizarConjunto(conj.uid, { acronimo_vv: e.target.value })}
                     className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-mono"
@@ -217,6 +218,7 @@ export const EtapaHierarquiaDocs: React.FC<Props> = ({
                   </label>
                   <input
                     type="text"
+                    maxLength={150}
                     value={conj.titulo_1}
                     onChange={(e) => atualizarConjunto(conj.uid, { titulo_1: e.target.value })}
                     placeholder={ehModelo2 ? 'Ex.: Estator' : 'Ex.: Estrutura'}
@@ -255,6 +257,7 @@ export const EtapaHierarquiaDocs: React.FC<Props> = ({
                         <div className="sm:col-span-2">
                           <input
                             type="text"
+                            maxLength={10}
                             value={it.acronimo_tt}
                             onChange={(e) =>
                               atualizarItemM2(conj.uid, it.uid, { acronimo_tt: e.target.value })
@@ -266,6 +269,7 @@ export const EtapaHierarquiaDocs: React.FC<Props> = ({
                         <div className="sm:col-span-9">
                           <input
                             type="text"
+                            maxLength={150}
                             value={it.titulo_3}
                             onChange={(e) =>
                               atualizarItemM2(conj.uid, it.uid, { titulo_3: e.target.value })
@@ -325,6 +329,7 @@ export const EtapaHierarquiaDocs: React.FC<Props> = ({
                         <div className="sm:col-span-2">
                           <input
                             type="text"
+                            maxLength={10}
                             value={sub.acronimo_uu}
                             onChange={(e) =>
                               atualizarSubconjunto(conj.uid, sub.uid, {
@@ -338,6 +343,7 @@ export const EtapaHierarquiaDocs: React.FC<Props> = ({
                         <div className="sm:col-span-7">
                           <input
                             type="text"
+                            maxLength={150}
                             value={sub.titulo_2}
                             onChange={(e) =>
                               atualizarSubconjunto(conj.uid, sub.uid, {
@@ -377,6 +383,7 @@ export const EtapaHierarquiaDocs: React.FC<Props> = ({
                                 <div className="sm:col-span-2">
                                   <input
                                     type="text"
+                                    maxLength={10}
                                     value={it.acronimo_tt}
                                     onChange={(e) =>
                                       atualizarItemM1(conj.uid, sub.uid, it.uid, {
@@ -390,6 +397,7 @@ export const EtapaHierarquiaDocs: React.FC<Props> = ({
                                 <div className="sm:col-span-9">
                                   <input
                                     type="text"
+                                    maxLength={150}
                                     value={it.titulo_3}
                                     onChange={(e) =>
                                       atualizarItemM1(conj.uid, sub.uid, it.uid, {

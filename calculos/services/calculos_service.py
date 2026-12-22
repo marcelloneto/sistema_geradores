@@ -1,5 +1,6 @@
 from decimal import Decimal, InvalidOperation
 from calculos.calculos.compilador import CompiladorCalculos
+from calculos.calculos.rolos_fita import POLITICA_ROLOS_PERDA_FIXA
 from materiais.models import Condutor, Fita, Isolacao, MaterialSolda, ResinaVerniz, Termorretratil
 from materiais.services.finalidades_service import (
     descrever_incompatibilidade,
@@ -73,6 +74,121 @@ class CalculosMaquinaService:
         estator = getattr(self.maquina, "dados_estator", None)
         return bool(estator and estator.tipo_bobina == "multiespiras")
 
+    def obter_definicao_lote_maquina(self) -> dict | None:
+        if not self.maquina:
+            return None
+        estator = getattr(self.maquina, "dados_estator", None)
+        if not estator:
+            return None
+        if estator.tipo_bobina == "barra_roebel":
+            return {"tipo": "roebel"}
+        if estator.tipo_bobina == "multiespiras":
+            if getattr(estator, "possui_varios_tamanhos_bobina", False):
+                ids = list(estator.variacoes_bobinas.values_list("id", flat=True))
+                return {"tipo": "variacoes", "ids": ids}
+            return {"tipo": "bobinas"}
+        return None
+
+    @staticmethod
+    def _parse_int_lote(valor) -> int | None:
+        if isinstance(valor, bool) or not isinstance(valor, int):
+            return None
+        if valor < 0 or valor > 1_000_000:
+            return None
+        return valor
+
+    def validar_lote(self, lote_raw) -> tuple[dict | None, dict[str, str]]:
+        """Valida a estrutura JSON de `lote` contra a máquina selecionada."""
+        if lote_raw is None:
+            return None, {}
+        definicao = self.obter_definicao_lote_maquina()
+        if not definicao:
+            return None, {"lote": "A OS selecionada não possui máquina com dados do estator válidos."}
+        if not isinstance(lote_raw, dict):
+            return None, {"lote": "Formato inválido para a quantidade do lote."}
+
+        tipo_esperado = definicao["tipo"]
+        tipo_enviado = lote_raw.get("tipo")
+        if tipo_enviado != tipo_esperado:
+            return None, {"lote": f"Tipo de lote incompatível com a máquina selecionada (esperado '{tipo_esperado}')."}
+
+        if tipo_esperado == "bobinas":
+            if "quantidade" not in lote_raw:
+                return None, {"lote.quantidade": "Informe a quantidade de bobinas."}
+            qtd = self._parse_int_lote(lote_raw.get("quantidade"))
+            if qtd is None or qtd < 1:
+                return None, {"lote.quantidade": "Informe um número inteiro maior ou igual a 1 para bobinas."}
+            return {"tipo": "bobinas", "quantidade": qtd}, {}
+
+        if tipo_esperado == "roebel":
+            erros: dict[str, str] = {}
+            if "fundo" not in lote_raw:
+                erros["lote.fundo"] = "Informe a quantidade de barras de fundo."
+            if "topo" not in lote_raw:
+                erros["lote.topo"] = "Informe a quantidade de barras de topo."
+            fundo = self._parse_int_lote(lote_raw.get("fundo")) if "fundo" in lote_raw else None
+            topo = self._parse_int_lote(lote_raw.get("topo")) if "topo" in lote_raw else None
+            if "fundo" in lote_raw and fundo is None:
+                erros["lote.fundo"] = "Barras de fundo deve ser um inteiro maior ou igual a zero."
+            if "topo" in lote_raw and topo is None:
+                erros["lote.topo"] = "Barras de topo deve ser um inteiro maior ou igual a zero."
+            if not erros and (fundo + topo) <= 0:
+                erros["lote"] = "Informe pelo menos uma barra entre fundo e topo."
+            if erros:
+                return None, erros
+            return {"tipo": "roebel", "fundo": fundo, "topo": topo}, {}
+
+        # tipo_esperado == "variacoes"
+        ids_maquina = list(definicao.get("ids") or [])
+        if not ids_maquina:
+            return None, {"lote": "A máquina não possui variações de bobina cadastradas."}
+        grupos_raw = lote_raw.get("grupos")
+        if not isinstance(grupos_raw, list) or not grupos_raw:
+            return None, {"lote.grupos": "Informe as quantidades de todas as variações da máquina."}
+
+        erros_g: dict[str, str] = {}
+        ids_vistos: set[int] = set()
+        grupos_norm: list[dict[str, int]] = []
+        set_maquina = set(ids_maquina)
+
+        for indice, item in enumerate(grupos_raw):
+            if not isinstance(item, dict):
+                erros_g[f"lote.grupos.{indice}"] = "Cada variação deve informar id e quantidade."
+                continue
+            if "id" not in item or "quantidade" not in item:
+                erros_g[f"lote.grupos.{indice}"] = "Informe id e quantidade para cada variação."
+                continue
+            gid = self._parse_int_lote(item.get("id"))
+            gqtd = self._parse_int_lote(item.get("quantidade"))
+            if gid is None or gid <= 0:
+                erros_g[f"lote.grupos.{indice}"] = "ID da variação inválido."
+                continue
+            if gid not in set_maquina:
+                erros_g[f"lote.grupos.{gid}"] = f"A variação {gid} não pertence à máquina desta OS."
+                continue
+            if gid in ids_vistos:
+                erros_g[f"lote.grupos.{gid}"] = f"A variação {gid} foi informada mais de uma vez."
+                continue
+            if gqtd is None:
+                erros_g[f"lote.grupos.{gid}"] = "A quantidade da variação deve ser um inteiro maior ou igual a zero."
+                continue
+            ids_vistos.add(gid)
+            grupos_norm.append({"id": gid, "quantidade": gqtd})
+
+        faltantes = set_maquina - ids_vistos
+        if faltantes:
+            erros_g["lote.grupos"] = "Envie todas as variações cadastradas na máquina, inclusive as zeradas."
+
+        if not erros_g and sum(g["quantidade"] for g in grupos_norm) <= 0:
+            erros_g["lote"] = "Informe quantidade maior que zero em pelo menos um tamanho de bobina."
+
+        if erros_g:
+            return None, erros_g
+
+        ordem_ids = {gid: pos for pos, gid in enumerate(ids_maquina)}
+        grupos_norm.sort(key=lambda g: ordem_ids.get(g["id"], 0))
+        return {"tipo": "variacoes", "grupos": grupos_norm}, {}
+
     def _spec_isolacao_secundaria(self) -> tuple[str, frozenset[str], str]:
         """
         Retorna (chave_sessao, finalidades_aceitas, nome_campo_tecnico) conforme
@@ -92,12 +208,18 @@ class CalculosMaquinaService:
         erros: dict[str, str] = {}
         chave_sec, fins_sec, campo_sec = self._spec_isolacao_secundaria()
 
-        verificacoes = [
+        verificacoes_iso = [
             ("iso_principal_id", frozenset({"principal"}), "isolacao_principal"),
             (chave_sec, fins_sec, campo_sec),
+            ("armalon_adesivado_id", frozenset({"desmolde"}), "isolacao_antiaderente"),
+            ("protecao_forma_sem_adesivo_id", frozenset({"desmolde"}), "protecao_forma_sem_adesivo"),
         ]
+        if self.eh_multiespiras():
+            verificacoes_iso.append(
+                ("iso_espiras_id", frozenset({"entre_espiras", "condutores"}), "isolacao_condutores")
+            )
 
-        for chave_post, fins_aceitas, campo_tecnico in verificacoes:
+        for chave_post, fins_aceitas, campo_tecnico in verificacoes_iso:
             if chave_post not in dados:
                 continue
             val = dados.get(chave_post)
@@ -114,6 +236,35 @@ class CalculosMaquinaService:
                 continue
             if not material_compativel_com_finalidades(iso, fins_aceitas, modelo_esperado="Isolacao"):
                 erros[chave_post] = descrever_incompatibilidade(iso, campo_tecnico)
+            elif chave_post == "protecao_forma_sem_adesivo_id" and getattr(iso, "adesivado", False):
+                erros[chave_post] = "Armalon sem adesivo: selecione um material sem adesivo."
+
+        verificacoes_fita = [
+            ("fita_condutiva_id", frozenset({"condutiva"}), "fita_condutiva"),
+            ("fita_semicondutiva_id", frozenset({"semicondutiva"}), "fita_semicondutiva"),
+            ("fita_fibra_vidro_id", frozenset({"cadarco", "acabamento"}), "cadarco_fibra_vidro"),
+        ]
+        for chave_post, fins_aceitas, campo_tecnico in verificacoes_fita:
+            if chave_post not in dados:
+                continue
+            val = dados.get(chave_post)
+            if val in ("", "-1", None):
+                continue
+            try:
+                pk = int(str(val).strip())
+            except (TypeError, ValueError):
+                erros[chave_post] = f"ID inválido para {campo_tecnico}."
+                continue
+            fita = Fita.objects.filter(pk=pk).first()
+            if fita is None:
+                erros[chave_post] = f"Fita (ID {pk}) não encontrada para {campo_tecnico}."
+                continue
+            if not material_compativel_com_finalidades(fita, fins_aceitas, modelo_esperado="Fita"):
+                erros[chave_post] = descrever_incompatibilidade(fita, campo_tecnico)
+
+        if "lote" in dados:
+            _, erros_lote = self.validar_lote(dados.get("lote"))
+            erros.update(erros_lote)
 
         return erros
 
@@ -188,23 +339,77 @@ class CalculosMaquinaService:
                 "isolacao_panqueca",
                 selecoes_legadas,
             )
-            iso_condutores = None
-        else:
-            iso_condutores = self._obter_isolacao_validada(
-                "iso_condutores_id",
+            iso_espiras = self._obter_isolacao_validada(
+                "iso_espiras_id",
                 getattr(mat, "isolacao_condutores", None),
-                frozenset({"condutores"}),
+                frozenset({"entre_espiras", "condutores"}),
                 "isolacao_condutores",
                 selecoes_legadas,
             )
+            iso_condutores = None
+        else:
+            if "iso_condutores_id" in sim:
+                iso_condutores = self._obter_isolacao_validada(
+                    "iso_condutores_id",
+                    getattr(mat, "isolacao_condutores", None),
+                    frozenset({"condutores"}),
+                    "isolacao_condutores",
+                    selecoes_legadas,
+                )
+                definir_override_iso_condutores = True
+            else:
+                mat_topo_iso = getattr(mat_topo, "isolacao_condutores", None) if mat_topo is not None else None
+                mat_fundo_iso = getattr(mat_fundo, "isolacao_condutores", None) if mat_fundo is not None else None
+                if (
+                    mat_topo_iso is not None
+                    and mat_fundo_iso is not None
+                    and getattr(mat_topo_iso, "pk", None) != getattr(mat_fundo_iso, "pk", None)
+                ):
+                    iso_condutores = self._obter_isolacao_validada(
+                        "iso_condutores_id",
+                        mat_topo_iso,
+                        frozenset({"condutores"}),
+                        "isolacao_condutores",
+                        selecoes_legadas,
+                    )
+                    # Preserva materiais distintos de fundo e topo quando não há simulação ativa
+                    definir_override_iso_condutores = False
+                else:
+                    iso_condutores = self._obter_isolacao_validada(
+                        "iso_condutores_id",
+                        getattr(mat, "isolacao_condutores", None),
+                        frozenset({"condutores"}),
+                        "isolacao_condutores",
+                        selecoes_legadas,
+                    )
+                    definir_override_iso_condutores = True
             iso_panqueca = None
+            iso_espiras = None
+
+        armalon_adesivado = self._obter_isolacao_validada(
+            "armalon_adesivado_id",
+            getattr(mat, "isolacao_antiaderente", None),
+            frozenset({"desmolde"}),
+            "isolacao_antiaderente",
+            selecoes_legadas,
+        )
+        protecao_sem_adesivo = self._obter_isolacao_validada(
+            "protecao_forma_sem_adesivo_id",
+            getattr(mat, "protecao_forma_sem_adesivo", None),
+            frozenset({"desmolde"}),
+            "protecao_forma_sem_adesivo",
+            selecoes_legadas,
+        )
 
         overrides = {
             "condutor_fundo": cond_fundo,
             "condutor_topo": cond_topo,
             "iso_panqueca": iso_panqueca,
-            "iso_condutores": iso_condutores,
+            "iso_espiras": iso_espiras,
+            **({"iso_condutores": iso_condutores} if (self.eh_multiespiras() or definir_override_iso_condutores) else {}),
             "iso_principal": iso_principal,
+            "armalon_adesivado": armalon_adesivado,
+            "protecao_forma_sem_adesivo": protecao_sem_adesivo,
             "fita_condutiva": self._obter_obj_ou_padrao(Fita, "fita_condutiva_id", getattr(mat, "fita_condutiva", None)),
             "fita_semicondutiva": self._obter_obj_ou_padrao(Fita, "fita_semicondutiva_id", getattr(mat, "fita_semicondutiva", None)),
             "fita_fibra_vidro": self._obter_obj_ou_padrao(
@@ -213,6 +418,13 @@ class CalculosMaquinaService:
                 getattr(mat, "cadarco_fibra_vidro", None) or getattr(mat, "fita_acabamento", None),
             ),
             "verniz_condutivo": self._obter_obj_ou_padrao(ResinaVerniz, "verniz_condutivo_id", getattr(mat, "verniz_condutivo", None)),
+            "consolidacao_condutores": self._obter_obj_ou_padrao(ResinaVerniz, "consolidacao_condutores_id", getattr(mat, "consolidacao_condutores", None)),
+            "resina_cy": self._obter_obj_ou_padrao(ResinaVerniz, "resina_cy_id", getattr(mat, "resina_impregnacao", None)),
+            "resina_f": self._obter_obj_ou_padrao(ResinaVerniz, "resina_f_id", getattr(mat, "resina_acabamento", None)),
+            "tinta_acabamento": self._obter_obj_ou_padrao(ResinaVerniz, "tinta_acabamento_id", getattr(mat, "tinta_acabamento", None)),
+            "massa_condutiva": self._obter_obj_ou_padrao(ResinaVerniz, "massa_condutiva_id", getattr(mat, "massa_condutiva", None)),
+            "termoretratil": self._obter_obj_ou_padrao(Termorretratil, "termoretratil_id", getattr(mat, "termorretratil", None)),
+            "silfoscoper": self._obter_obj_ou_padrao(MaterialSolda, "silfoscoper_id", getattr(mat, "material_solda", None)),
         }
 
         folga_sim = self._parse_decimal(sim.get("folga_ranhura_mm"))
@@ -221,13 +433,17 @@ class CalculosMaquinaService:
         elif geom and geom.folga_ranhura is not None:
             overrides["folga_ranhura_mm"] = geom.folga_ranhura
 
-        coef_sim = self._parse_decimal(sim.get("coeficiente_seguranca"))
-        if coef_sim is not None:
-            overrides["coeficiente_seguranca"] = coef_sim
-
-        sobrep_sim = self._parse_decimal(sim.get("sobreposicao_iso_principal_pct"))
-        if sobrep_sim is not None:
-            overrides["sobreposicao_iso_principal_pct"] = sobrep_sim
+        for chave_param in (
+            "coeficiente_seguranca",
+            "sobreposicao_iso_principal_pct",
+            "sobreposicao_iso_panqueca_pct",
+            "sobreposicao_semicondutiva_pct",
+            "comprimento_semicondutiva_cabeceira_mm",
+            "sobreposicao_fibra_vidro_pct",
+        ):
+            val_param = self._parse_decimal(sim.get(chave_param))
+            if val_param is not None:
+                overrides[chave_param] = val_param
 
         return overrides, selecoes_legadas
 
@@ -236,7 +452,14 @@ class CalculosMaquinaService:
             return None
         if overrides is None:
             overrides, _ = self._montar_overrides()
-        return CompiladorCalculos(maquina=self.maquina, overrides=overrides).executar()
+        sim = self.request.session.get("simulacao_calculos", {})
+        lote_sessao = sim.get("lote") if isinstance(sim.get("lote"), dict) else None
+        return CompiladorCalculos(
+            maquina=self.maquina,
+            overrides=overrides,
+            politica_rolos_fita=POLITICA_ROLOS_PERDA_FIXA,
+            lote=lote_sessao,
+        ).executar()
 
     def contexto_base(self) -> dict:
         overrides, selecoes_legadas = self._montar_overrides()
@@ -244,6 +467,7 @@ class CalculosMaquinaService:
         _, _, mat = self._obter_materiais_por_posicao()
 
         isolacoes_ativas = list(Isolacao.objects.filter(ativo=True).order_by("nome"))
+        fitas_ativas = list(Fita.objects.filter(ativo=True).order_by("nome"))
         opcoes_isolacao_principal = filtrar_materiais_por_campo(
             isolacoes_ativas, "isolacao_principal"
         )
@@ -251,6 +475,25 @@ class CalculosMaquinaService:
         opcoes_isolacao_secundaria = filtrar_materiais_por_finalidade(
             isolacoes_ativas, fins_sec, modelo_esperado="Isolacao"
         )
+        opcoes_isolacao_espiras = filtrar_materiais_por_finalidade(
+            isolacoes_ativas, frozenset({"entre_espiras", "condutores"}), modelo_esperado="Isolacao"
+        )
+        opcoes_armalon_adesivado = filtrar_materiais_por_campo(
+            isolacoes_ativas, "isolacao_antiaderente"
+        )
+        opcoes_armalon_sem_adesivo = [
+            iso
+            for iso in filtrar_materiais_por_campo(isolacoes_ativas, "protecao_forma_sem_adesivo")
+            if not getattr(iso, "adesivado", False)
+        ]
+        opcoes_fita_condutiva = filtrar_materiais_por_campo(fitas_ativas, "fita_condutiva")
+        opcoes_fita_semicondutiva = filtrar_materiais_por_campo(fitas_ativas, "fita_semicondutiva")
+        opcoes_fita_fibra_vidro = filtrar_materiais_por_campo(fitas_ativas, "cadarco_fibra_vidro")
+
+        sim_sessao = self.request.session.get("simulacao_calculos", {})
+        tem_simulacao_ativa = any(k != "os_numero" for k in sim_sessao.keys())
+        estator = getattr(self.maquina, "dados_estator", None) if self.maquina else None
+        barras_iguais_estator = bool(getattr(estator, "barras_topo_fundo_iguais", True))
 
         return {
             "ordens": self.ordens,
@@ -261,13 +504,25 @@ class CalculosMaquinaService:
             "overrides": overrides,
             "selecoes_legadas": selecoes_legadas,
             "eh_multiespiras": self.eh_multiespiras(),
+            "tem_simulacao_ativa": tem_simulacao_ativa,
+            "barras_iguais_estator": barras_iguais_estator,
             "coeficiente_seguranca": overrides.get("coeficiente_seguranca") or getattr(mat, "coeficiente_seguranca_bobinas", Decimal("1.10")),
             "folga_ran": overrides.get("folga_ranhura_mm", Decimal("0")),
             "sobreposicao": overrides.get("sobreposicao_iso_principal_pct") or getattr(mat, "sobreposicao_iso_principal", Decimal("50")),
+            "sobreposicao_panqueca": overrides.get("sobreposicao_iso_panqueca_pct") or getattr(mat, "sobreposicao_iso_panqueca", Decimal("50")),
+            "sobreposicao_semicondutiva": overrides.get("sobreposicao_semicondutiva_pct") or getattr(mat, "sobreposicao_semicondutiva", Decimal("50")),
+            "comp_semicondutiva_cab": overrides.get("comprimento_semicondutiva_cabeceira_mm") or getattr(mat, "comprimento_semicondutiva_cabeceira_mm", Decimal("200")),
+            "sobreposicao_fibra_vidro": overrides.get("sobreposicao_fibra_vidro_pct") or getattr(mat, "sobreposicao_fibra_vidro", Decimal("30")),
             # Catálogos para os selects de simulação (filtrados por finalidade)
             "opcoes_condutor": Condutor.objects.filter(ativo=True).order_by("nome"),
             "opcoes_isolacao_principal": opcoes_isolacao_principal,
             "opcoes_isolacao_secundaria": opcoes_isolacao_secundaria,
+            "opcoes_isolacao_espiras": opcoes_isolacao_espiras,
+            "opcoes_armalon_adesivado": opcoes_armalon_adesivado,
+            "opcoes_armalon_sem_adesivo": opcoes_armalon_sem_adesivo,
+            "opcoes_fita_condutiva": opcoes_fita_condutiva,
+            "opcoes_fita_semicondutiva": opcoes_fita_semicondutiva,
+            "opcoes_fita_fibra_vidro": opcoes_fita_fibra_vidro,
             "opcoes_vernizes": ResinaVerniz.objects.filter(ativo=True).exclude(
                 sistema_componentes=ResinaVerniz.SistemaComponentes.PARTE_SISTEMA
             ).order_by("nome"),

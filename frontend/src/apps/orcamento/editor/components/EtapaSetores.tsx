@@ -2,6 +2,7 @@ import { Check, Sparkles } from "lucide-react";
 import type { ItemCatalogo, PresetEscopo, SetorCatalogo } from "../../editorTypes";
 
 interface EtapaSetoresProps {
+  isRoebel: boolean;
   setoresCatalogo: SetorCatalogo[];
   itensCompativeis: ItemCatalogo[];
   setoresSelecionadosSet: Set<string>;
@@ -12,6 +13,7 @@ interface EtapaSetoresProps {
 }
 
 export function EtapaSetores({
+  isRoebel,
   setoresCatalogo,
   itensCompativeis,
   setoresSelecionadosSet,
@@ -89,7 +91,11 @@ export function EtapaSetores({
                     {qtdItensSetor} itens
                   </span>
                 </div>
-                <p className="mt-1 text-xs text-slate-500">{setor.descricao}</p>
+                <p className="mt-1 text-xs text-slate-500">
+                  {setor.id === "isolacao" && !isRoebel
+                    ? "Isolação principal (Mica/Prepreg), isolação da panqueca e isolação entre espiras."
+                    : setor.descricao}
+                </p>
               </div>
             </button>
           );

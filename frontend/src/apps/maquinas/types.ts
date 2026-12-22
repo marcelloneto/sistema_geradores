@@ -30,6 +30,7 @@ export interface MaquinaItem {
   tipo: string
   tipo_display: string
   potencia_kva: number | null
+  potencia_kw?: number | null
   tensao_v: number | null
   numero_polos: number | null
   rotacao_rpm: number | null

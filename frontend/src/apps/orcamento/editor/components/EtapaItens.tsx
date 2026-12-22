@@ -2,6 +2,7 @@ import { Layers } from "lucide-react";
 import type { ItemCatalogo, SetorCatalogo } from "../../editorTypes";
 
 interface EtapaItensProps {
+  isRoebel: boolean;
   itensDisponiveisPorSetor: { setor: SetorCatalogo; itens: ItemCatalogo[] }[];
   itensAtivosSet: Set<string>;
   onToggleItem: (itemId: string) => void;
@@ -9,6 +10,7 @@ interface EtapaItensProps {
 }
 
 export function EtapaItens({
+  isRoebel,
   itensDisponiveisPorSetor,
   itensAtivosSet,
   onToggleItem,
@@ -66,8 +68,22 @@ export function EtapaItens({
                           className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
                         />
                         <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2">
-                            <span className="text-xs font-bold text-slate-800">{item.nome}</span>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-xs font-bold text-slate-800">
+                              {item.id === "isolacao_condutores"
+                                ? isRoebel
+                                  ? "Isolação da transposição"
+                                  : "Isolação entre espiras"
+                                : item.nome}
+                            </span>
+                            {item.etapa_fabricacao && (
+                              <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700">
+                                Etapa {item.etapa_fabricacao} — {item.etapa_nome}
+                              </span>
+                            )}
+                            {item.grupo_processo === "ferramentas" && (
+                              <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">Ferramentas</span>
+                            )}
                             <span
                               className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
                                 item.modo_calculo === "automatico"
@@ -78,7 +94,13 @@ export function EtapaItens({
                               {item.modo_calculo === "automatico" ? "Cálculo auto" : "Qtd. manual"}
                             </span>
                           </div>
-                          <p className="mt-0.5 text-[11px] text-slate-500">{item.descricao}</p>
+                          <p className="mt-0.5 text-[11px] text-slate-500">
+                            {item.id === "isolacao_condutores"
+                              ? isRoebel
+                                ? "Material de isolação da transposição em barras Roebel."
+                                : "Separador entre espiras da bobina."
+                              : item.descricao}
+                          </p>
                         </div>
                       </label>
                     );

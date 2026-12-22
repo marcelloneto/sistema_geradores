@@ -16,6 +16,7 @@ from fotos.models import FotoOS, ServicoFotosOS
 from fotos.services.fotografos_service import aplicar_fotografo, resolver_fotografo_key
 from fotos.services.galeria_service import obter_foto, obter_servico, serializar_foto
 from fotos.services.midia_service import processar_midia
+from fotos.services.permissoes_service import usuario_pode
 from fotos.services.storage_service import (
     adicionar_foto,
     excluir_foto_com_backup,
@@ -56,6 +57,8 @@ def _data_para_foto(imagem, manual):
 @login_required
 @require_POST
 def api_upload_fotos(request, servico_id: int):
+    if not usuario_pode(request.user, "enviar_midia"):
+        return _erro("Você não tem permissão para enviar mídias.", 403)
     servico = get_object_or_404(ServicoFotosOS.objects.select_related("ordem_servico"), pk=servico_id)
     arquivos = request.FILES.getlist("arquivos[]") or request.FILES.getlist("arquivos")
     if not arquivos:
@@ -105,6 +108,8 @@ def api_upload_fotos(request, servico_id: int):
 @login_required
 @require_http_methods(["PATCH"])
 def api_foto(request, foto_id: int):
+    if not usuario_pode(request.user, "editar_midia"):
+        return _erro("Você não tem permissão para editar mídias.", 403)
     foto = obter_foto(foto_id)
     try:
         dados = ler_json(request)
@@ -128,6 +133,8 @@ def api_foto(request, foto_id: int):
 @login_required
 @require_POST
 def api_sincronizar_servico(request, servico_id: int):
+    if not usuario_pode(request.user, "enviar_midia"):
+        return _erro("Você não tem permissão para sincronizar a pasta.", 403)
     servico = obter_servico(servico_id)
     try:
         resumo = sincronizar_pasta_servico(servico, request.user)
@@ -159,13 +166,19 @@ def api_acao_lote_fotos(request):
         if dados.get("os_id") and int(dados["os_id"]) != ordem_id:
             raise ValidationError("A seleção não pertence a esta OS.")
         acao = str(dados.get("acao") or "")
+        acao_permissao = "excluir_midia" if acao == "excluir" else "editar_midia"
+        if acao in {"definir_fotografo", "definir_etapa", "marcar_destaque", "mover_servico", "excluir"}:
+            if not usuario_pode(request.user, acao_permissao):
+                return _erro("Você não tem permissão para executar esta ação.", 403)
 
+        agora = timezone.now()
         if acao == "definir_fotografo":
             pessoa = resolver_fotografo_key(dados.get("fotografo_key"))
             for foto in fotos:
                 foto.fotografo_usuario = pessoa.usuario
                 foto.fotografo_funcionario = pessoa.funcionario
                 foto.fotografo_nome = pessoa.nome
+                foto.atualizado_em = agora
             FotoOS.objects.bulk_update(
                 fotos,
                 ["fotografo_usuario", "fotografo_funcionario", "fotografo_nome", "atualizado_em"],
@@ -176,13 +189,13 @@ def api_acao_lote_fotos(request):
                 raise ValidationError("A etapa selecionada não é válida.")
             for foto in fotos:
                 foto.etapa = etapa
-                foto.atualizado_em = timezone.now()
+                foto.atualizado_em = agora
             FotoOS.objects.bulk_update(fotos, ["etapa", "atualizado_em"])
         elif acao == "marcar_destaque":
             valor = _bool(dados.get("destaque_relatorio"))
             for foto in fotos:
                 foto.destaque_relatorio = valor
-                foto.atualizado_em = timezone.now()
+                foto.atualizado_em = agora
             FotoOS.objects.bulk_update(fotos, ["destaque_relatorio", "atualizado_em"])
         elif acao == "mover_servico":
             destino = get_object_or_404(ServicoFotosOS, pk=int(dados.get("servico_destino_id")))
@@ -194,12 +207,22 @@ def api_acao_lote_fotos(request):
                 movidas += 1
             return JsonResponse({"ok": True, "movidas": movidas})
         elif acao == "excluir":
-            por_servico = defaultdict(list)
-            for foto in fotos:
-                por_servico[foto.servico].append(foto)
-            for servico, grupo in por_servico.items():
-                fazer_backup_fotos(servico, grupo)
-            FotoOS.objects.filter(pk__in=ids).delete()
+            with transaction.atomic():
+                servico_ids = sorted({foto.servico_id for foto in fotos})
+                list(ServicoFotosOS.objects.select_for_update().filter(pk__in=servico_ids).order_by("pk"))
+                fotos_lock = list(
+                    FotoOS.objects.select_for_update()
+                    .filter(pk__in=ids)
+                    .order_by("pk")
+                )
+                if len(fotos_lock) != len(ids):
+                    raise ValidationError("Uma ou mais fotos não existem mais.")
+                por_servico = defaultdict(list)
+                for foto in fotos_lock:
+                    por_servico[foto.servico].append(foto)
+                for servico, grupo in por_servico.items():
+                    fazer_backup_fotos(servico, grupo)
+                FotoOS.objects.filter(pk__in=[f.pk for f in fotos_lock]).delete()
         else:
             raise ValidationError("A ação em lote não é válida.")
     except (ValueError, TypeError, ValidationError) as exc:

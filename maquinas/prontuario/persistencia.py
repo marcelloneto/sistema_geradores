@@ -3,12 +3,35 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any
 
+from django import forms
+from django.core.exceptions import ValidationError
 from django.db import models, transaction
 
 from cadastros.models import Maquina, MateriaisBobinagemRoebel
+from cadastros.services.dados_nominais import normalizar_numero_elementos
+from calculos.calculos.perfis_ranhura import validar_salvamento_cotas_ranhura
 
+CAMPOS_GRUPO_RANHURA = frozenset({
+    "tipo_ranhura",
+    "tipo_canal",
+    "ranhura_a",
+    "ranhura_b",
+    "ranhura_c",
+    "ranhura_d",
+    "ranhura_e",
+    "ranhura_f",
+    "folga_ranhura",
+})
+
+from ..forms_modules.maquina import preparar_potencia_maquina
 from .bobinagem import calcular_bobinagem_dinamico
 from .cabos_perifericos import _salvar_cabos_perifericos, _validar_cabos_perifericos
+from .calcos_ranhura import _salvar_calcos_ranhura, _validar_calcos_ranhura
+from .variacoes_bobina import (
+    salvar_variacoes_bobina,
+    sincronizar_croqui_legado,
+    validar_variacoes_bobina,
+)
 from .comuns import (
     MATERIAIS_BOBINAGEM_POR_TIPO,
     _copiar_campos_bobinagem,
@@ -27,6 +50,10 @@ def salvar_secao_prontuario(
     posicao: str | None = None,
     copiar_topo_campos: dict[str, Any] | None = None,
 ) -> tuple[bool, dict[str, Any]]:
+    if tab_id == "fabricacao":
+        from .fabricacao import salvar_secao_fabricacao
+        return salvar_secao_fabricacao(maquina, fields_data, posicao)
+
     if tab_id == "bobinagem":
         fields_data = fields_data.copy()
         errors: dict[str, list[str]] = {}
@@ -115,10 +142,10 @@ def salvar_secao_prontuario(
                 try:
                     int_val = int(raw_val)
                 except (TypeError, ValueError):
-                    errors[fname] = ["Informe um n?mero inteiro v?lido."]
+                    errors[fname] = ["Informe um número inteiro válido."]
                     continue
                 if isinstance(model_field, models.PositiveIntegerField) and int_val < 0:
-                    errors[fname] = ["O valor n?o pode ser negativo."]
+                    errors[fname] = ["O valor não pode ser negativo."]
                     continue
                 setattr(mat_topo, fname, int_val)
                 setattr(mat_fundo, fname, int_val)
@@ -162,6 +189,64 @@ def salvar_secao_prontuario(
         if erros_cabos:
             return False, {"errors": erros_cabos, "error": next(iter(erros_cabos.values()))[0]}
 
+    variacoes_bobina_preparadas = None
+    estator_variacoes = getattr(maquina, "dados_estator", None)
+    if tab_id == "estator" and tipo_bobina == "multiespiras":
+        usa_variacoes = fields_data.get("possui_varios_tamanhos_bobina", instance.possui_varios_tamanhos_bobina)
+        editando_passos = {"variacoes_bobina", "possui_varios_tamanhos_bobina", "numero_bobinas"} & fields_data.keys()
+        if usa_variacoes and editando_passos:
+            variacoes_bobina_preparadas, erros_variacoes = validar_variacoes_bobina(
+                instance,
+                fields_data.get("variacoes_bobina"),
+                fields_data.get("numero_bobinas", instance.numero_bobinas),
+                tipo_bobinado=tipo_bobinado,
+            )
+            if erros_variacoes:
+                return False, {"errors": erros_variacoes, "error": next(iter(erros_variacoes.values()))[0]}
+
+    if tab_id == "construtivos" and estator_variacoes and estator_variacoes.possui_varios_tamanhos_bobina and "variacoes_bobina" in fields_data:
+        variacoes_bobina_preparadas, erros_variacoes = validar_variacoes_bobina(
+            estator_variacoes, fields_data["variacoes_bobina"], estator_variacoes.numero_bobinas,
+            tipo_bobinado=estator_variacoes.tipo_bobinado, exigir_medidas=True,
+        )
+        if erros_variacoes:
+            return False, {"errors": erros_variacoes, "error": next(iter(erros_variacoes.values()))[0]}
+
+    if (
+        tab_id == "construtivos"
+        and estator_variacoes
+        and estator_variacoes.tipo_bobina == "multiespiras"
+        and estator_variacoes.tipo_bobinado == "cavalete"
+        and not estator_variacoes.possui_varios_tamanhos_bobina
+        and "comprimento_cabeceira_cavalete_mm" in fields_data
+    ):
+        fields_data = fields_data.copy()
+        nome_cabeceira = "comprimento_cabeceira_cavalete_mm"
+        campo_medida = forms.DecimalField(max_digits=10, decimal_places=2, min_value=0, required=False)
+        for nome in (nome_cabeceira, "croqui_k", "raio_cabeceira_cavalete_mm", "croqui_ponta"):
+            if nome not in fields_data:
+                continue
+            try:
+                valor = fields_data[nome]
+                fields_data[nome] = campo_medida.clean(str(valor).replace(",", ".") if valor is not None else None)
+            except ValidationError as exc:
+                errors[nome] = exc.messages
+        if errors:
+            return False, {"errors": errors, "error": next(iter(errors.values()))[0]}
+        comprimento = fields_data.pop(nome_cabeceira)
+        comprimento_atual = (instance.croqui_j or 0) + (instance.croqui_l or 0)
+        if (comprimento or 0) != comprimento_atual:
+            fields_data.update(croqui_j=comprimento, croqui_l=None)
+
+    calcos_ranhura_preparados = None
+    if tab_id == "perifericos" and "calcos_ranhura" in fields_data:
+        calcos_ranhura_preparados, erros_calcos = _validar_calcos_ranhura(
+            instance,
+            fields_data["calcos_ranhura"],
+        )
+        if erros_calcos:
+            return False, {"errors": erros_calcos, "error": next(iter(erros_calcos.values()))[0]}
+
     # Validação e divisão do campo virtual 'numero_barras_total' em Estator
     if tab_id == "estator" and "numero_barras_total" in fields_data:
         raw_total = fields_data.get("numero_barras_total")
@@ -191,12 +276,33 @@ def salvar_secao_prontuario(
             except (TypeError, ValueError):
                 errors["numero_barras_total"] = ["Informe um número inteiro par válido."]
 
+    if tab_id == "dados_gerais":
+        try:
+            campos_potencia = preparar_potencia_maquina(fields_data, instance)
+        except ValidationError as exc:
+            errors.update(exc.message_dict)
+        else:
+            for nome, valor in campos_potencia.items():
+                setattr(instance, nome, valor)
+        campos_nominais = {"potencia_valor", "potencia_unidade", "potencia_kva", "potencia_kw", "fator_potencia"}
+        fields_data = {nome: valor for nome, valor in fields_data.items() if nome not in campos_nominais}
+
     for fname, raw_val in fields_data.items():
+        if tab_id == "estator" and fname == "numero_elementos":
+            try:
+                instance.numero_elementos = normalizar_numero_elementos(raw_val)
+            except ValidationError as exc:
+                errors[fname] = exc.messages
+            continue
         if fname in ("maquina", "posicao", "copiar_topo_campos", "numero_barras_total"):
+            continue
+        if tab_id == "perifericos" and fname == "calcos_ranhura":
             continue
         try:
             model_field = model_cls._meta.get_field(fname)
         except Exception:
+            continue
+        if model_field.auto_created or not model_field.concrete or model_field.many_to_many:
             continue
 
         if isinstance(model_field, models.BooleanField):
@@ -255,6 +361,22 @@ def salvar_secao_prontuario(
     if errors:
         return False, {"errors": errors, "error": next(iter(errors.values()))[0]}
 
+    if tab_id == "geometricos" and CAMPOS_GRUPO_RANHURA.intersection(fields_data):
+        erros_ranhura = validar_salvamento_cotas_ranhura(
+            instance.tipo_ranhura,
+            ranhura_a=instance.ranhura_a,
+            ranhura_b=instance.ranhura_b,
+            ranhura_c=instance.ranhura_c,
+            ranhura_d=instance.ranhura_d,
+            ranhura_e=instance.ranhura_e,
+            ranhura_f=instance.ranhura_f,
+        )
+        if erros_ranhura:
+            return False, {
+                "errors": erros_ranhura,
+                "error": next(iter(erros_ranhura.values()))[0],
+            }
+
     # Tratamento especial de copiar_topo_campos e espelhamento em Bobinagem
     if tab_id == "bobinagem":
         assert isinstance(instance, MateriaisBobinagemRoebel)
@@ -285,6 +407,15 @@ def salvar_secao_prontuario(
 
     if tab_id == "perifericos" and cabos_preparados is not None:
         _salvar_cabos_perifericos(instance, cabos_preparados)
+
+    if tab_id == "perifericos" and calcos_ranhura_preparados is not None:
+        _salvar_calcos_ranhura(instance, calcos_ranhura_preparados)
+
+    if tab_id == "estator" and variacoes_bobina_preparadas is not None:
+        salvar_variacoes_bobina(instance, variacoes_bobina_preparadas)
+    elif tab_id == "construtivos" and variacoes_bobina_preparadas is not None and estator_variacoes:
+        salvar_variacoes_bobina(estator_variacoes, variacoes_bobina_preparadas)
+        sincronizar_croqui_legado(estator_variacoes)
 
     tabs_atualizadas = [_serializar_aba(maquina, tab_id)]
     if tab_id == "estator":

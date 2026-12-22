@@ -1,5 +1,6 @@
 import { Pencil } from 'lucide-react'
 import {
+  formatDecimalPlaces,
   getFieldDisplay,
   isMultiespirasBobinado,
   splitSectionFields,
@@ -21,6 +22,26 @@ export function SecoesProntuarioView({
     <div className="space-y-5">
       {activeTab.sections.map((section) => {
         const split = splitSectionFields(section)
+        const tipoCalco = String(section.fields.find((field) => field.name === 'tipo_calco')?.value || '')
+        const selectorValue = section.image_selector_field
+          ? String(section.fields.find((field) => field.name === section.image_selector_field)?.value || '')
+          : ''
+        const dynamicHiddenFields = new Set(
+          selectorValue ? section.hidden_fields_by_selector?.[selectorValue] || [] : []
+        )
+        const filtrarCampos = (fields: typeof split.beforeBarFields) =>
+          fields.filter((field) => field.name !== 'potencia_unidade' &&
+            !dynamicHiddenFields.has(field.name) &&
+            !(section.id === 'calco_geo' && tipoCalco === 'retangular' && field.name === 'calco_c'))
+        const beforeBarFields = filtrarCampos(split.beforeBarFields).filter(
+          (field) => !(section.id === 'passos_cavalete' && section.variacoes_bobina_ativas && field.name === 'passo')
+        )
+        const afterBarFields = filtrarCampos(split.afterBarFields)
+        const passosCavalete = section.id === 'passos_cavalete'
+        const medidasCavalete = section.id === 'croqui' && section.tipo_bobinado === 'cavalete'
+        const variacoes = (passosCavalete || medidasCavalete) && section.variacoes_bobina_ativas
+          ? section.variacoes_bobina || []
+          : null
 
         return (
           <section
@@ -89,7 +110,7 @@ export function SecoesProntuarioView({
                 )}
 
                 <div className={section.image_url ? 'space-y-4 lg:col-span-8' : 'space-y-4'}>
-                  {split.beforeBarFields.length > 0 && (
+                  {beforeBarFields.length > 0 && (
                     <div
                       className={`grid grid-cols-1 gap-3 sm:grid-cols-2 ${
                         section.image_url
@@ -99,7 +120,7 @@ export function SecoesProntuarioView({
                           : 'lg:grid-cols-3'
                       }`}
                     >
-                      {split.beforeBarFields.map((field) => (
+                      {beforeBarFields.map((field) => (
                         <div
                           key={field.name}
                           className={`rounded-xl border border-slate-200/80 bg-slate-50/60 p-3 ${
@@ -119,9 +140,38 @@ export function SecoesProntuarioView({
                     </div>
                   )}
 
+                  {variacoes !== null && (
+                    variacoes.length > 0 ? (
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        {variacoes.map((item) => (
+                          <div key={item.id ?? item.ordem} className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 text-xs text-slate-700">
+                            <strong className="block text-sm text-slate-900">Bobina {item.ordem}</strong>
+                            {passosCavalete ? (
+                              <div className="mt-1.5">Passo {item.passo || '\u2014'} | {item.quantidade || '\u2014'} bobinas</div>
+                            ) : (
+                              <dl className="mt-1.5 grid grid-cols-[1fr_auto] gap-x-3 gap-y-1">
+                                {[
+                                  ['Parte reta A', item.parte_reta_mm],
+                                  ['Comprimento da cabeceira', item.cabeceira_a_mm],
+                                  ['Raio da cabeceira', item.raio_cabeceira_mm],
+                                  ['Comprimento da ponta', item.ponta_mm],
+                                ].map(([label, valor]) => (
+                                  <div key={label} className="contents">
+                                    <dt>{label}</dt>
+                                    <dd>{valor ? formatDecimalPlaces(valor) + ' mm' : '\u2014'}</dd>
+                                  </div>
+                                ))}
+                              </dl>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    ) : <p className="text-xs text-slate-500">Cadastre os passos na aba Estator.</p>
+                  )}
+
                   {split.hasDualBarGroup && (
                     <div className="rounded-xl border border-slate-200/90 bg-slate-50/40 p-3.5">
-                      {(split.beforeBarFields.length > 0 || split.afterBarFields.length > 0) && (
+                      {(beforeBarFields.length > 0 || afterBarFields.length > 0) && (
                         <h4 className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-600">
                           {split.groupTitle}
                         </h4>
@@ -183,6 +233,53 @@ export function SecoesProntuarioView({
                     </div>
                   )}
 
+                  {section.shim_groups && (
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                      {([
+                        ['fundo', 'Fundo'],
+                        ['meio', 'Meio'],
+                        ['topo', 'Topo'],
+                      ] as const).map(([posicao, titulo]) => {
+                        const itens = section.shim_groups!.filter((item) => item.posicao === posicao)
+                        return (
+                          <div key={posicao} className="rounded-xl border border-amber-200/80 bg-amber-50/50 p-3">
+                            <h4 className="mb-2 text-[11px] font-semibold text-amber-900">Calços de {titulo.toLowerCase()}</h4>
+                            {itens.length ? (
+                              <div className="space-y-2">
+                                {itens.map((item, index) => (
+                                  <div key={item.id ?? posicao + '-' + index} className="rounded-lg border border-amber-100 bg-white p-2.5 text-xs">
+                                    <strong className="text-slate-800">Registro {index + 1}</strong>
+                                    <div className="mt-1 text-slate-600">
+                                      Espessura: {item.espessura_mm} mm {'×'} Quantidade: {item.quantidade}
+                                      {item.total_mm ? <> {'→'} Total empilhado: <strong>{item.total_mm} mm</strong></> : null}
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            ) : (
+                              <span className="text-xs text-slate-400">Nenhum calço cadastrado</span>
+                            )}
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
+
+                  {section.fixacao_groups && (
+                    <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-3">
+                      {section.fixacao_groups.length ? (
+                        <div className="space-y-2">
+                          {section.fixacao_groups.map((item, index) => (
+                            <div key={item.id ?? index} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-indigo-100 bg-white p-2.5 text-xs">
+                              <strong>{item.tipo === 'porca' ? 'Porca' : 'Barra roscada'} {item.tamanho}</strong>
+                              <span className="text-slate-600">{item.comprimento_mm ? `${item.comprimento_mm} mm — ` : ''}Quantidade: {item.quantidade}</span>
+                            </div>
+                          ))}
+                        </div>
+                      ) : <p className="text-xs text-slate-500">Nenhuma fixação cadastrada.</p>}
+                    </div>
+                  )}
+
                   {section.cable_groups && (
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                       {(
@@ -223,7 +320,7 @@ export function SecoesProntuarioView({
                     </div>
                   )}
 
-                  {split.afterBarFields.length > 0 && (
+                  {afterBarFields.length > 0 && (
                     <div
                       className={`grid grid-cols-1 gap-3 sm:grid-cols-2 ${
                         section.image_url
@@ -233,7 +330,7 @@ export function SecoesProntuarioView({
                           : 'lg:grid-cols-3'
                       }`}
                     >
-                      {split.afterBarFields.map((field) => (
+                      {afterBarFields.map((field) => (
                         <div
                           key={field.name}
                           className={`rounded-xl border border-slate-200/80 bg-slate-50/60 p-3 ${

@@ -12,15 +12,19 @@ from fotos.services.storage_service import caminho_contido
 
 
 _LIMITE_MEMORIA_ZIP = 10 * 1024 * 1024
+_EXTENSOES_JA_COMPRIMIDAS = {".jpg", ".jpeg", ".png", ".webp", ".mp4"}
 
 
-def _incluir_foto(arquivo_zip: zipfile.ZipFile, foto: FotoOS, prefixo: str = "") -> None:
+def _incluir_foto(arquivo_zip: zipfile.ZipFile, foto: FotoOS, prefixo: str = "") -> bool:
     caminho = caminho_contido(foto.caminho_arquivo)
     if not Path(caminho).is_file():
-        return
+        return False
     nome = f"{prefixo}{foto.nome_arquivo}"
-    compressao = zipfile.ZIP_STORED if foto.tipo_midia == "video" else zipfile.ZIP_DEFLATED
+    extensao = Path(foto.nome_arquivo).suffix.lower()
+    sem_compressao = foto.tipo_midia == "video" or extensao in _EXTENSOES_JA_COMPRIMIDAS
+    compressao = zipfile.ZIP_STORED if sem_compressao else zipfile.ZIP_DEFLATED
     arquivo_zip.write(caminho, arcname=nome, compress_type=compressao)
+    return True
 
 
 def zip_servico(servico: ServicoFotosOS, foto_ids: list[int] | None = None):
@@ -28,9 +32,14 @@ def zip_servico(servico: ServicoFotosOS, foto_ids: list[int] | None = None):
     if foto_ids is not None:
         fotos = fotos.filter(pk__in=foto_ids)
     spool = SpooledTemporaryFile(max_size=_LIMITE_MEMORIA_ZIP, mode="w+b")
+    incluidas = 0
     with zipfile.ZipFile(spool, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as arquivo_zip:
         for foto in fotos:
-            _incluir_foto(arquivo_zip, foto)
+            if _incluir_foto(arquivo_zip, foto):
+                incluidas += 1
+    if incluidas == 0:
+        spool.close()
+        raise ValidationError("Não há mídias disponíveis neste serviço para gerar o arquivo ZIP.")
     spool.seek(0)
     if not zipfile.is_zipfile(spool):
         spool.close()
@@ -49,10 +58,15 @@ def zip_os(ordem_servico, foto_ids: list[int] | None = None):
         fotos = fotos.filter(pk__in=ids_validos)
     fotos = fotos.order_by("servico__nome_normalizado", "data_referencia", "sequencial_dia", "id")
     spool = SpooledTemporaryFile(max_size=_LIMITE_MEMORIA_ZIP, mode="w+b")
+    incluidas = 0
     with zipfile.ZipFile(spool, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as arquivo_zip:
         for foto in fotos:
             prefixo = f"{foto.servico.nome_pasta}/"
-            _incluir_foto(arquivo_zip, foto, prefixo)
+            if _incluir_foto(arquivo_zip, foto, prefixo):
+                incluidas += 1
+    if incluidas == 0:
+        spool.close()
+        raise ValidationError("Não há mídias disponíveis nesta OS para gerar o arquivo ZIP.")
     spool.seek(0)
     if not zipfile.is_zipfile(spool):
         spool.close()

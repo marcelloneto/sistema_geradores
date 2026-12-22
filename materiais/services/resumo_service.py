@@ -89,6 +89,8 @@ def gerar_resumo_tecnico(material_base) -> str:
             partes.append(f"Esp. {formatar_numero_br(obj.espessura_mm)} mm")
         if obj.comprimento_rolo_m:
             partes.append(f"Rolo {formatar_numero_br(obj.comprimento_rolo_m)} m")
+        if obj.categoria == Isolacao.Categoria.PAPEL_FILME and obj.metros_por_kg:
+            partes.append(f"{formatar_numero_br(obj.metros_por_kg)} m/kg")
         return " • ".join(partes)
 
     if isinstance(obj, Fita):
@@ -118,6 +120,8 @@ def gerar_resumo_tecnico(material_base) -> str:
             if obj.diametro_contraido_mm:
                 diam += f" → {formatar_numero_br(obj.diametro_contraido_mm)}"
             partes.append(f"{diam} mm")
+        if obj.comprimento_rolo_m and obj.comprimento_rolo_m > 0:
+            partes.append(f"Rolo {formatar_numero_br(obj.comprimento_rolo_m)} m")
         if obj.cor:
             partes.append(obj.cor)
         return " • ".join(partes)
@@ -247,7 +251,10 @@ def obter_campos_tecnicos_exibicao(material_obj) -> list[dict]:
     campos_ocultar = set()
     labels_override: dict[str, str] = {}
     valores_override: dict[str, str] = {}
-    if isinstance(obj, Condutor):
+    if isinstance(obj, Isolacao):
+        if obj.categoria != Isolacao.Categoria.PAPEL_FILME:
+            campos_ocultar.add("metros_por_kg")
+    elif isinstance(obj, Condutor):
         if obj.forma == Condutor.Forma.REDONDO:
             campos_ocultar = {
                 "largura_mm", "altura_mm", "largura_isolacao_mm", "altura_isolacao_mm",

@@ -2,6 +2,8 @@ import { AlertTriangle, Loader2, RefreshCw } from "lucide-react";
 import type {
   AbaDadosSetor,
   ItemManualConfig,
+  FixacaoCuraOrcamento,
+  FerramentasFabricacaoState,
   OpcaoMaterial,
   OrcamentoFormState,
   SelecaoLegadaMaterial,
@@ -26,11 +28,19 @@ interface EtapaDadosProps {
   errosCamposMateriais: Record<string, string>;
   parametros: OrcamentoFormState["parametros"];
   itensManuais: Record<string, ItemManualConfig>;
+  ferramentasFabricacao: FerramentasFabricacaoState;
+  quantidadePecas: number;
+  onChangeFerramenta: (campo: string, valor: string) => void;
+  onChangeFixacoes: (fixacoes: FixacaoCuraOrcamento[]) => void;
   catalogoMateriais: Record<string, OpcaoMaterial[]>;
   carregandoMateriais: boolean;
   erroMateriais: string;
   onRecarregarMateriais: () => void;
   onChangeGeometria: (campo: keyof OrcamentoFormState["geometria"], valor: string) => void;
+  onChangeVariacoes: (value: OrcamentoFormState["geometria"]["variacoes_bobinas"]) => void;
+  onToggleVariacoes: (ativo: boolean) => void;
+  quantidadeBobinas: string;
+  tipoBobinado: string;
   onCopiarFundoParaTopo: () => void;
   onChangeMaterial: (campo: string, valor: string) => void;
   onChangeParametro: (campo: keyof OrcamentoFormState["parametros"], valor: string) => void;
@@ -54,11 +64,19 @@ export function EtapaDados({
   errosCamposMateriais,
   parametros,
   itensManuais,
+  ferramentasFabricacao,
+  quantidadePecas,
+  onChangeFerramenta,
+  onChangeFixacoes,
   catalogoMateriais,
   carregandoMateriais,
   erroMateriais,
   onRecarregarMateriais,
   onChangeGeometria,
+  onChangeVariacoes,
+  onToggleVariacoes,
+  quantidadeBobinas,
+  tipoBobinado,
   onCopiarFundoParaTopo,
   onChangeMaterial,
   onChangeParametro,
@@ -134,6 +152,10 @@ export function EtapaDados({
               temCondutorNoEscopo={temCondutorNoEscopo}
               opcoesCondutores={catalogoMateriais.condutores || []}
               onChangeGeometria={onChangeGeometria}
+              onChangeVariacoes={onChangeVariacoes}
+              onToggleVariacoes={onToggleVariacoes}
+              quantidadeBobinas={quantidadeBobinas}
+              tipoBobinado={tipoBobinado}
               onCopiarFundoParaTopo={onCopiarFundoParaTopo}
             />
           )}
@@ -148,10 +170,15 @@ export function EtapaDados({
               errosCamposMateriais={errosCamposMateriais}
               parametros={parametros}
               itensManuais={itensManuais}
+              ferramentasFabricacao={ferramentasFabricacao}
+              quantidadePecas={quantidadePecas}
+              isMultiespira={isMultiespira}
               catalogoMateriais={catalogoMateriais}
               onChangeMaterial={onChangeMaterial}
               onChangeParametro={onChangeParametro}
               onChangeItemManual={onChangeItemManual}
+              onChangeFerramenta={onChangeFerramenta}
+              onChangeFixacoes={onChangeFixacoes}
             />
           )}
         </>

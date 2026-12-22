@@ -279,5 +279,5 @@ def _simular_titulo_formatado(
             if not eh_doc_geral and item_titulo.lower() not in ("geral", "item principal", "arquivos gerais"):
                 t_item = item_titulo
 
-    partes = [str(p).strip() for p in [os_obj.nome_os, t_conj, t_sub, t_item, t_tipo] if p and str(p).strip()]
+    partes = [str(p).strip() for p in [os_obj.titulo_documentos, t_conj, t_sub, t_item, t_tipo] if p and str(p).strip()]
     return " - ".join(partes).upper()

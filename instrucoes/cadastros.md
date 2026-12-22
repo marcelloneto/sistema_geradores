@@ -9,6 +9,7 @@ App Django que mantém cadastros de referência e dados técnicos usados por Ope
 - **Maquina e OrdemServico:** equipamento, dados elétricos/de identificação e escopo do serviço, que pode relacionar máquinas e usinas.
 - **UnidadeMedida:** catálogo de unidades e fatores de conversão.
 - **DadosEstator, DadosPerifericos, DadosGeometricosMaquina e DadosConstrutivosBobina:** blocos técnicos associados à máquina.
+- `DadosConstrutivosBobina.raio_cabeceira_cavalete_mm` guarda o raio opcional da cabeceira para Cavalete de tamanho único. A migração `0071_raio_cabeceira_cavalete` acrescenta o campo. Para vários tamanhos, o raio é cadastrado em cada `BobinaVariacaoEstator`.
 - **CaboPeriferico:** registros múltiplos de cabos por bloco de periféricos, separados entre barra-terminal e cabo fora da carcaça.
 - **MateriaisBobinagemRoebel:** materiais e parâmetros de bobinagem por posição (única, topo ou fundo).
 - **ResIsolamento:** dados de ensaio de resistência de isolamento.
@@ -36,3 +37,15 @@ Ao salvar DadosEstator, a troca entre bobina Roebel e multiespiras pode sincroni
 - Não há entrada cadastros em frontend/src/entries/ nem app correspondente em frontend/src/apps/; a interface administrativa é o Django Admin.
 - Antes de alterar um modelo, confira consumidores e migrações dependentes nos outros apps.
 
+## Atualização desta implementação
+- `DadosGeometricosMaquina.tipo_canal` define canal cheio (uma perna) ou duplo (duas pernas); o padrão, inclusive para registros existentes após migração, é duplo. O campo também está no admin/import-export; os rótulos de cunha no admin acompanham o formato selecionado.
+- `DadosGeometricosMaquina.tipo_calco` identifica a cunha por formato (`trapezoidal`, `hexagonal`, `retangular` ou `oblongo`). Os campos `calco_a` a `calco_c` mudam de rótulo conforme o formato; `calco_d` representa `L`, comprimento da cunha.
+- `CalcoRanhura` guarda, por máquina, registros de calços de fundo, meio e topo, com espessura, quantidade empilhada e ordem dentro da posição.
+- A migração `0067_dadosgeometricosmaquina_tipo_canal_and_more` converte os códigos antigos `calco1` a `calco4` para os nomes dos quatro formatos e cria os novos campos/tabela.
+- Regra para futuras alterações: atualize este documento uma vez ao concluir o conjunto de mudanças deste app; alterar vários arquivos do mesmo app não exige revisões repetidas, uma por arquivo.
+
+## Potência e números de elementos da máquina
+
+- `Maquina.potencia_kw` guarda a potência ativa informada. `Maquina.potencia_kva` continua representando potência aparente. Para cadastro em kW, é preenchida com `kW ÷ fator de potência` quando o fator é maior que 0 e menor ou igual a 1. Sem fator válido, fica vazia.
+- `DadosEstator.numero_elementos` guarda uma lista textual validada de inteiros, como `4, 5`. `cadastros/services/dados_nominais.py` valida a lista e normaliza os separadores. O Admin aceita números e listas também na importação do estator.
+- A migração `0072_potencia_kw_e_lista_elementos` adiciona o campo de kW, preserva potências aparentes já cadastradas e converte o número legado de elementos em um único valor textual.

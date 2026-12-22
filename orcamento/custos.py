@@ -1,5 +1,14 @@
-from decimal import Decimal, InvalidOperation, ROUND_CEILING
+from decimal import Decimal, InvalidOperation, ROUND_CEILING, ROUND_HALF_UP
+from types import SimpleNamespace
 from .escopo import ITENS_POR_ID, SETORES_CATALOGO, SETORES_POR_ID, resolver_escopo_orcamento
+from calculos.calculos.isolacao_transposicao import (
+    formatar_metros_transposicao,
+    formatar_rolos_transposicao,
+    rotulo_rolo_exibicao,
+)
+from calculos.calculos.massa_isolacao import obter_metros_por_kg_isolacao
+from calculos.calculos.quimicos import explodir_componentes_quimico
+from materiais.models import Material
 
 
 def _dec(val, default: str = "0") -> Decimal:
@@ -24,7 +33,7 @@ def fmt_num_br(val: Decimal | int | float | None, casas: int = 2) -> str:
         return "—"
     d = _dec(val)
     q = Decimal("10") ** (-casas) if casas > 0 else Decimal("1")
-    d = d.quantize(q)
+    d = d.quantize(q, rounding=ROUND_HALF_UP)
     s = f"{d:,.{casas}f}"
     return s.replace(",", "_").replace(".", ",").replace("_", ".")
 
@@ -124,21 +133,66 @@ def _montar_linha_fita_ou_manta(
     metros_calc: Decimal,
     metros_rec: Decimal,
     detalhe: str = "",
+    rolos_calc_override: int | None = None,
+    rolos_rec_override: int | None = None,
 ) -> dict:
     inst = getattr(material, "instancia_especifica", material)
     preco, un_simbolo = _obter_preco_e_unidade(inst)
     sem_preco = preco is None
     un_lower = un_simbolo.lower()
     comp_rolo = _dec(getattr(inst, "comprimento_rolo_m", None), "0")
+    metros_por_kg = obter_metros_por_kg_isolacao(inst)
 
     subtotal_calc = None
     subtotal_rec = None
     aviso = ""
+    detalhe_final = detalhe
 
-    if un_lower in ("rl", "un"):
+    if metros_por_kg is not None:
+        kg_calc = metros_calc / metros_por_kg
+        kg_rec = metros_rec / metros_por_kg
+        qtd_calc_fmt = f"{fmt_num_br(kg_calc)} kg"
+        qtd_rec_fmt = f"{fmt_num_br(kg_rec)} kg"
+        base_linear_txt = f"{fmt_num_br(metros_rec)} m ÷ {fmt_num_br(metros_por_kg)} m/kg"
+        detalhe_final = f"{detalhe} • {base_linear_txt}" if detalhe else base_linear_txt
+        if not sem_preco:
+            if un_lower == "kg":
+                subtotal_calc = kg_calc * preco
+                subtotal_rec = kg_rec * preco
+            elif un_lower == "g":
+                subtotal_calc = kg_calc * Decimal("1000") * preco
+                subtotal_rec = kg_rec * Decimal("1000") * preco
+            elif un_lower in ("rl", "un"):
+                if comp_rolo > 0:
+                    rl_calc = (
+                        int(rolos_calc_override)
+                        if rolos_calc_override is not None and int(rolos_calc_override) >= 0
+                        else _ceil_int(metros_calc / comp_rolo)
+                    )
+                    rl_rec = (
+                        int(rolos_rec_override)
+                        if rolos_rec_override is not None and int(rolos_rec_override) >= 0
+                        else _ceil_int(metros_rec / comp_rolo)
+                    )
+                    subtotal_calc = Decimal(rl_calc) * preco
+                    subtotal_rec = Decimal(rl_rec) * preco
+                else:
+                    aviso = "Cadastre o comprimento do rolo (m) para converter o preço por rolo"
+            else:
+                subtotal_calc = metros_calc * preco
+                subtotal_rec = metros_rec * preco
+    elif un_lower in ("rl", "un"):
         if comp_rolo > 0:
-            rl_calc = _ceil_int(metros_calc / comp_rolo)
-            rl_rec = _ceil_int(metros_rec / comp_rolo)
+            rl_calc = (
+                int(rolos_calc_override)
+                if rolos_calc_override is not None and int(rolos_calc_override) >= 0
+                else _ceil_int(metros_calc / comp_rolo)
+            )
+            rl_rec = (
+                int(rolos_rec_override)
+                if rolos_rec_override is not None and int(rolos_rec_override) >= 0
+                else _ceil_int(metros_rec / comp_rolo)
+            )
             qtd_calc_fmt = f"{rl_calc} {un_simbolo} ({fmt_num_br(metros_calc)} m)"
             qtd_rec_fmt = f"{rl_rec} {un_simbolo} ({fmt_num_br(metros_rec)} m)"
             if not sem_preco:
@@ -166,7 +220,122 @@ def _montar_linha_fita_ou_manta(
         "ncm": getattr(inst, "ncm", "") or "",
         "nome": getattr(inst, "nome", str(inst)),
         "fornecedor": getattr(getattr(inst, "fornecedor", None), "nome", "") or "—",
-        "detalhe": aviso or detalhe,
+        "detalhe": aviso or detalhe_final,
+        "qtd_calc_fmt": qtd_calc_fmt,
+        "qtd_rec_fmt": qtd_rec_fmt,
+        "preco_unitario": preco,
+        "unidade_preco": un_simbolo,
+        "preco_unitario_fmt": f"{fmt_moeda_br(preco)} / {un_simbolo}" if (not sem_preco and un_simbolo) else (fmt_moeda_br(preco) if not sem_preco else "—"),
+        "subtotal_calc": subtotal_calc,
+        "subtotal_rec": subtotal_rec,
+        "subtotal_calc_fmt": fmt_moeda_br(subtotal_calc),
+        "subtotal_rec_fmt": fmt_moeda_br(subtotal_rec),
+        "sem_preco": sem_preco,
+        "contabilizado": subtotal_rec is not None,
+    }
+
+
+def _montar_linha_transposicao(
+    etapa: str,
+    material,
+    metros_calc: Decimal,
+    metros_rec: Decimal,
+    rolos_eq_calc: Decimal | None,
+    rolos_eq_rec: Decimal | None,
+    rolos_disponiveis: bool,
+    comprimento_rolo_m: Decimal | None = None,
+    detalhe: str = "",
+) -> dict:
+    """
+    Monta linha financeira da isolação da transposição (exclusiva de Roebel).
+    Em cotação por metro usa a metragem consolidada; em cotação por rolo ('rl'/'un')
+    usa o equivalente fracionário exato (sem arredondamento de exibição) para o custo
+    proporcional e exibe o equivalente arredondado para até 1 casa decimal.
+    """
+    inst = getattr(material, "instancia_especifica", material)
+    preco, un_simbolo = _obter_preco_e_unidade(inst)
+    sem_preco = preco is None
+    un_lower = un_simbolo.lower()
+    comp_rolo = (
+        comprimento_rolo_m
+        if (comprimento_rolo_m is not None and comprimento_rolo_m > 0)
+        else _dec(getattr(inst, "comprimento_rolo_m", None), "0")
+    )
+    metros_por_kg = obter_metros_por_kg_isolacao(inst)
+
+    subtotal_calc = None
+    subtotal_rec = None
+    aviso = ""
+    detalhe_final = detalhe
+
+    m_calc_fmt = formatar_metros_transposicao(metros_calc)
+    m_rec_fmt = formatar_metros_transposicao(metros_rec)
+
+    if metros_por_kg is not None:
+        kg_calc = metros_calc / metros_por_kg
+        kg_rec = metros_rec / metros_por_kg
+        qtd_calc_fmt = f"{fmt_num_br(kg_calc)} kg"
+        qtd_rec_fmt = f"{fmt_num_br(kg_rec)} kg"
+        base_linear_txt = f"{m_rec_fmt} m ÷ {fmt_num_br(metros_por_kg)} m/kg"
+        detalhe_final = f"{detalhe} • {base_linear_txt}" if detalhe else base_linear_txt
+        if not sem_preco:
+            if un_lower == "kg":
+                subtotal_calc = kg_calc * preco
+                subtotal_rec = kg_rec * preco
+            elif un_lower == "g":
+                subtotal_calc = kg_calc * Decimal("1000") * preco
+                subtotal_rec = kg_rec * Decimal("1000") * preco
+            elif un_lower in ("rl", "un"):
+                if rolos_disponiveis and rolos_eq_calc is not None and rolos_eq_rec is not None:
+                    if comp_rolo > 0:
+                        subtotal_calc = (metros_calc * preco) / comp_rolo
+                        subtotal_rec = (metros_rec * preco) / comp_rolo
+                    else:
+                        subtotal_calc = rolos_eq_calc * preco
+                        subtotal_rec = rolos_eq_rec * preco
+                else:
+                    aviso = "Cadastre o comprimento do rolo (m) para converter o preço por rolo"
+            else:
+                subtotal_calc = metros_calc * preco
+                subtotal_rec = metros_rec * preco
+    elif un_lower in ("rl", "un"):
+        if rolos_disponiveis and rolos_eq_calc is not None and rolos_eq_rec is not None:
+            qtd_calc_fmt = f"{formatar_rolos_transposicao(rolos_eq_calc)} {un_simbolo} ({m_calc_fmt} m)"
+            qtd_rec_fmt = f"{formatar_rolos_transposicao(rolos_eq_rec)} {un_simbolo} ({m_rec_fmt} m)"
+            if not sem_preco:
+                if comp_rolo > 0:
+                    subtotal_calc = (metros_calc * preco) / comp_rolo
+                    subtotal_rec = (metros_rec * preco) / comp_rolo
+                else:
+                    subtotal_calc = rolos_eq_calc * preco
+                    subtotal_rec = rolos_eq_rec * preco
+        else:
+            qtd_calc_fmt = f"{m_calc_fmt} m"
+            qtd_rec_fmt = f"{m_rec_fmt} m"
+            aviso = "Cadastre o comprimento do rolo (m) para converter o preço por rolo"
+    else:
+        if rolos_disponiveis and rolos_eq_rec is not None:
+            qtd_calc_fmt = f"{m_calc_fmt} m"
+            qtd_rec_fmt = (
+                f"{m_rec_fmt} m ({formatar_rolos_transposicao(rolos_eq_rec)} "
+                f"{rotulo_rolo_exibicao(rolos_eq_rec)} eq.)"
+            )
+        else:
+            qtd_calc_fmt = f"{m_calc_fmt} m"
+            qtd_rec_fmt = f"{m_rec_fmt} m"
+            if not rolos_disponiveis and (metros_calc > 0 or metros_rec > 0):
+                aviso = "Comprimento do rolo (m) não cadastrado — rolos equivalentes indisponíveis"
+        if not sem_preco:
+            subtotal_calc = metros_calc * preco
+            subtotal_rec = metros_rec * preco
+
+    return {
+        "etapa": etapa,
+        "codigo": getattr(inst, "codigo_material", "") or "—",
+        "ncm": getattr(inst, "ncm", "") or "",
+        "nome": getattr(inst, "nome", str(inst)),
+        "fornecedor": getattr(getattr(inst, "fornecedor", None), "nome", "") or "—",
+        "detalhe": aviso or detalhe_final,
         "qtd_calc_fmt": qtd_calc_fmt,
         "qtd_rec_fmt": qtd_rec_fmt,
         "preco_unitario": preco,
@@ -189,31 +358,40 @@ def _montar_linhas_sistema_quimico(
     detalhe: str = "",
 ) -> list[dict]:
     inst = getattr(material, "instancia_especifica", material)
-    if hasattr(inst, "componentes_mistura"):
-        componentes = list(
-            inst.componentes_mistura.select_related("componente")
-            .prefetch_related(
-                "componente__precos_fornecedores__fornecedor",
-                "componente__precos_fornecedores__unidade_preco",
+    componentes = explodir_componentes_quimico(inst, kg_calc, kg_rec)
+    if not componentes:
+        return [_montar_linha_peso(etapa, inst, kg_calc, kg_rec, detalhe)]
+
+    ids = {item.get("material_id") for item in componentes if item.get("material_id")}
+    materiais = {}
+    if ids:
+        materiais = {
+            obj.pk: getattr(obj, "instancia_especifica", obj)
+            for obj in Material.objects.filter(pk__in=ids)
+        }
+
+    linhas = []
+    for componente in componentes:
+        nome = componente.get("nome") or "Componente"
+        papel = componente.get("papel") or "Componente"
+        quantidade = _dec(componente.get("kg_total"))
+        quantidade_margem = _dec(componente.get("kg_total_margem"))
+        material_componente = materiais.get(componente.get("material_id"))
+        if material_componente is None:
+            material_componente = SimpleNamespace(
+                id=None, pk=None, codigo_material=componente.get("codigo_material") or "",
+                nome=nome, preco=None, fornecedor=None, ncm="", unidade_preco=None,
             )
-            .order_by("papel", "id")
+        linhas.append(
+            _montar_linha_peso(
+                etapa=f"{etapa} — {papel}",
+                material=material_componente,
+                kg_calc=quantidade,
+                kg_rec=quantidade_margem,
+                detalhe=f"Sistema {getattr(inst, 'nome', str(inst))}",
+            )
         )
-        soma_partes = sum((_dec(c.proporcao) for c in componentes), Decimal("0"))
-        if componentes and soma_partes > 0:
-            linhas = []
-            for comp in componentes:
-                fracao = _dec(comp.proporcao) / soma_partes
-                linhas.append(
-                    _montar_linha_peso(
-                        etapa=f"{etapa} — {comp.get_papel_display()}",
-                        material=comp.componente,
-                        kg_calc=kg_calc * fracao,
-                        kg_rec=kg_rec * fracao,
-                        detalhe=f"Sistema {inst.nome} ({fmt_num_br(comp.proporcao, 0)} partes)",
-                    )
-                )
-            return linhas
-    return [_montar_linha_peso(etapa, inst, kg_calc, kg_rec, detalhe)]
+    return linhas
 
 
 def calcular_valores_orcamento(orcamento, calculos: dict | None = None) -> dict:
@@ -242,6 +420,9 @@ def calcular_valores_orcamento(orcamento, calculos: dict | None = None) -> dict:
         linha["item_id"] = item_id
         linha["setor_id"] = setor_id
         linha["setor_nome"] = setor_meta.get("nome", "Outros")
+        linha["grupo_processo"] = meta.get("grupo_processo", "bobinagem")
+        linha["etapa_fabricacao"] = meta.get("etapa_fabricacao")
+        linha["etapa_nome"] = meta.get("etapa_nome")
         return linha
 
     itens_quantificados: list[dict] = []
@@ -361,27 +542,57 @@ def calcular_valores_orcamento(orcamento, calculos: dict | None = None) -> dict:
                     )
                 )
 
-        if _item_no_escopo("isolacao_condutores") and mat.isolacao_condutores:
+        if _item_no_escopo("isolacao_condutores") and (
+            mat.isolacao_condutores
+            or (
+                orcamento.tipo_bobina != "multiespiras"
+                and (cons.get("iso_transposicao") or {}).get("calculavel")
+            )
+        ):
             campos_ja_tratados.add("isolacao_condutores")
-            resultado_iso = (
-                getattr(base, "resultado_iso_espiras", {})
-                if orc.tipo_bobina == "multiespiras"
-                else getattr(base, "resultado_iso_transposicao", {})
-            ) if base else {}
-            chave = "iso_espiras" if orc.tipo_bobina == "multiespiras" else "iso_transposicao"
-            rotulo = "Isolacao entre espiras" if orc.tipo_bobina == "multiespiras" else "Isolacao da transposicao"
-            if resultado_iso.get("calculavel"):
-                itens_quantificados.append(
-                    _tag_item(
-                        _montar_linha_fita_ou_manta(
-                            rotulo,
-                            mat.isolacao_condutores,
-                            _dec(cons.get(f"{chave}_metros_total")),
-                            _dec(cons.get(f"{chave}_metros_margem")),
-                        ),
-                        "isolacao_condutores",
+            if orcamento.tipo_bobina == "multiespiras":
+                resultado_iso = getattr(base, "resultado_iso_espiras", {}) if base else {}
+                if resultado_iso.get("calculavel") and mat.isolacao_condutores:
+                    itens_quantificados.append(
+                        _tag_item(
+                            _montar_linha_fita_ou_manta(
+                                "Isolação entre espiras",
+                                mat.isolacao_condutores,
+                                _dec(cons.get("iso_espiras_metros_total")),
+                                _dec(cons.get("iso_espiras_metros_margem")),
+                            ),
+                            "isolacao_condutores",
+                        )
                     )
-                )
+            else:
+                cons_iso = cons.get("iso_transposicao") or {}
+                if cons_iso.get("calculavel"):
+                    materiais_transp = cons_iso.get("materiais") or []
+                    for mat_item in materiais_transp:
+                        mat_obj = mat_item.get("material") or mat.isolacao_condutores
+                        if mat_obj is None:
+                            continue
+                        lados_labels = mat_item.get("lados_labels") or []
+                        if len(materiais_transp) > 1 and lados_labels:
+                            rotulo_linha = f"Isolação da transposição ({' + '.join(lados_labels)})"
+                        else:
+                            rotulo_linha = "Isolação da transposição"
+                        itens_quantificados.append(
+                            _tag_item(
+                                _montar_linha_transposicao(
+                                    rotulo_linha,
+                                    mat_obj,
+                                    _dec(mat_item.get("metros_total")),
+                                    _dec(mat_item.get("metros_total_margem")),
+                                    mat_item.get("rolos_equivalentes"),
+                                    mat_item.get("rolos_equivalentes_margem"),
+                                    bool(mat_item.get("rolos_disponiveis")),
+                                    comprimento_rolo_m=mat_item.get("comprimento_rolo_m"),
+                                    detalhe=cons_iso.get("aviso") if cons_iso.get("parcial") else "",
+                                ),
+                                "isolacao_condutores",
+                            )
+                        )
 
         # 2c. Fita Condutiva
         if _item_no_escopo("fita_condutiva") and mat.fita_condutiva:
@@ -450,8 +661,34 @@ def calcular_valores_orcamento(orcamento, calculos: dict | None = None) -> dict:
                             mat.isolacao_antiaderente,
                             _dec(cons.get("armalon_metros_total")),
                             _dec(cons.get("armalon_metros_margem")),
+                            rolos_calc_override=(
+                                int(cons.get("armalon_rolos_total"))
+                                if int(cons.get("armalon_rolos_total") or 0) > 0 else None
+                            ),
+                            rolos_rec_override=(
+                                int(cons.get("armalon_rolos_margem"))
+                                if int(cons.get("armalon_rolos_margem") or 0) > 0 else None
+                            ),
                         ),
                         "isolacao_antiaderente",
+                    )
+                )
+
+        # 5b. Armalon sem adesivo para protecao de forma na cura dos condutores.
+        if _item_no_escopo("protecao_forma_sem_adesivo") and mat.protecao_forma_sem_adesivo:
+            campos_ja_tratados.add("protecao_forma_sem_adesivo")
+            if base and getattr(base, "resultado_protecao_forma_sem_adesivo", {}).get("calculavel"):
+                itens_quantificados.append(
+                    _tag_item(
+                        _montar_linha_fita_ou_manta(
+                            "Armalon sem adesivo (proteção de forma)",
+                            mat.protecao_forma_sem_adesivo,
+                            _dec(cons.get("protecao_forma_sem_adesivo_metros_total")),
+                            _dec(cons.get("protecao_forma_sem_adesivo_metros_margem")),
+                            rolos_calc_override=(int(cons.get("protecao_forma_sem_adesivo_rolos_total") or 0) or None),
+                            rolos_rec_override=(int(cons.get("protecao_forma_sem_adesivo_rolos_margem") or 0) or None),
+                        ),
+                        "protecao_forma_sem_adesivo",
                     )
                 )
 
@@ -486,12 +723,12 @@ def calcular_valores_orcamento(orcamento, calculos: dict | None = None) -> dict:
         # 8. Consolidação de Condutores
         if _item_no_escopo("consolidacao_condutores") and mat.consolidacao_condutores:
             campos_ja_tratados.add("consolidacao_condutores")
-            if base and getattr(base, "resultado_iso_3004", {}).get("calculavel"):
+            if base and getattr(base, "resultado_resina_consolidacao", {}).get("calculavel"):
                 for l in _montar_linhas_sistema_quimico(
                     "Consolidação de Condutores",
                     mat.consolidacao_condutores,
-                    _dec(cons.get("iso_3004_kg_total")),
-                    _dec(cons.get("iso_3004_kg_margem")),
+                    _dec(cons.get("resina_consolidacao_kg_total")),
+                    _dec(cons.get("resina_consolidacao_kg_margem")),
                 ):
                     itens_quantificados.append(_tag_item(l, "consolidacao_condutores"))
 
@@ -512,12 +749,24 @@ def calcular_valores_orcamento(orcamento, calculos: dict | None = None) -> dict:
             campos_ja_tratados.add("resina_acabamento")
             if base and getattr(base, "resultado_resina_f", {}).get("calculavel"):
                 for l in _montar_linhas_sistema_quimico(
-                    "Resina / Tinta de Acabamento",
+                    "Resina de acabamento",
                     mat.resina_acabamento,
                     _dec(cons.get("resina_f_kg_total")),
                     _dec(cons.get("resina_f_kg_margem")),
                 ):
                     itens_quantificados.append(_tag_item(l, "resina_acabamento"))
+
+        # Tinta de acabamento (calculo separado da resina de acabamento).
+        if _item_no_escopo("tinta_acabamento") and mat.tinta_acabamento:
+            campos_ja_tratados.add("tinta_acabamento")
+            if base and getattr(base, "resultado_tinta", {}).get("calculavel"):
+                for linha in _montar_linhas_sistema_quimico(
+                    "Tinta",
+                    mat.tinta_acabamento,
+                    _dec(cons.get("tinta_kg_total")),
+                    _dec(cons.get("tinta_kg_margem")),
+                ):
+                    itens_quantificados.append(_tag_item(linha, "tinta_acabamento"))
 
         # 11. Massa Condutiva
         if _item_no_escopo("massa_condutiva") and mat.massa_condutiva:
@@ -582,15 +831,22 @@ def calcular_valores_orcamento(orcamento, calculos: dict | None = None) -> dict:
                     )
 
     # Demais materiais selecionados no orçamento (sem quantitativo geométrico automático)
+    rotulo_iso_cond = (
+        "Isolação entre espiras"
+        if getattr(orcamento, "tipo_bobina", "") == "multiespiras"
+        else "Isolação da transposição"
+    )
     rotulos_campos = [
         ("isolacao_panqueca", "Isolação de Panqueca"),
-        ("isolacao_condutores", "Isolação de Condutores (Transposição)"),
-        ("isolacao_entre_colunas", "Isolacao entre colunas (Roebel)"),
+        ("isolacao_condutores", rotulo_iso_cond),
+        ("isolacao_entre_colunas", "Isolação entre colunas (Roebel)"),
         ("isolacao_principal", "Isolação Principal"),
-        ("isolacao_antiaderente", "Isolação Antiaderente"),
-        ("consolidacao_condutores", "Consolidação de Condutores"),
+        ("isolacao_antiaderente", "Armalon adesivado"),
+        ("protecao_forma_sem_adesivo", "Armalon sem adesivo (proteção de forma)"),
+        ("consolidacao_condutores", "Resina para consolidação"),
         ("resina_impregnacao", "Resina de Impregnação"),
-        ("resina_acabamento", "Resina / Tinta de Acabamento"),
+        ("resina_acabamento", "Resina de acabamento"),
+        ("tinta_acabamento", "Tinta"),
         ("massa_enchimento", "Massa de Enchimento"),
         ("massa_condutiva", "Massa Condutiva"),
         ("verniz_condutivo", "Verniz Condutivo"),
@@ -598,10 +854,11 @@ def calcular_valores_orcamento(orcamento, calculos: dict | None = None) -> dict:
         ("verniz_semicondutivo", "Verniz Semicondutivo"),
         ("fita_semicondutiva", "Fita Semicondutiva"),
         ("fita_sacrificio", "Fita de Sacrifício"),
-        ("cadarco_fibra_vidro", "Cadarço / Fita Fibra de Vidro"),
+        ("cadarco_fibra_vidro", "Cadarço de fibra de vidro / Fita de acabamento"),
         ("fita_acabamento", "Fita de Acabamento"),
         ("termorretratil", "Tubo Termorretrátil"),
         ("material_solda", "Vareta de Solda / Brasagem"),
+        ("lamina_solda", "Lâmina Silfoscoper"),
         ("pavio_central", "Pavio Central"),
         ("aros_amarracao", "Aros de Amarração"),
         ("calcos_radiais", "Calços Radiais"),
@@ -688,6 +945,196 @@ def calcular_valores_orcamento(orcamento, calculos: dict | None = None) -> dict:
                         campo,
                     )
                 )
+
+    # Ferramentas automáticas da Etapa 1 (Fita crepe em todos os tipos; Escova rotativa exclusiva de Roebel em unidades)
+    insumos_corte = (calculos or {}).get("insumos_corte_condutores") or {}
+    is_multiespira_ins = bool((calculos or {}).get("is_multiespira"))
+    if isinstance(insumos_corte, dict):
+        fita_crepe = insumos_corte.get("fita_crepe")
+        if _item_no_escopo("fita_crepe") and isinstance(fita_crepe, dict):
+            if fita_crepe.get("calculavel") and fita_crepe.get("quantidade") is not None:
+                qtd_rolos = int(fita_crepe["quantidade"])
+                if qtd_rolos > 0:
+                    qtd_pecas_fita = int(fita_crepe.get("quantidade_pecas") or 0)
+                    base_plur = "bobinas" if fita_crepe.get("base_tipo") == "bobinas" else "barras"
+                    cap_fita = int(fita_crepe.get("capacidade") or 0)
+                    qtd_fmt = f"{qtd_rolos} {'rolo' if qtd_rolos == 1 else 'rolos'}"
+                    itens_complementares.append(_tag_item({
+                        "etapa": "Etapa 1 — ferramenta",
+                        "codigo": "—", "ncm": "", "nome": "Fita crepe", "fornecedor": "—",
+                        "detalhe": f"Lote consolidado: {qtd_pecas_fita} {base_plur} ({cap_fita} {base_plur}/rolo, sem margem adicional).",
+                        "qtd_calc_fmt": qtd_fmt, "qtd_rec_fmt": qtd_fmt,
+                        "preco_unitario": None, "unidade_preco": "rolo", "preco_unitario_fmt": "—",
+                        "subtotal_calc": None, "subtotal_rec": None,
+                        "subtotal_calc_fmt": "—", "subtotal_rec_fmt": "—",
+                        "sem_preco": True, "contabilizado": False,
+                    }, "fita_crepe"))
+            elif fita_crepe.get("motivo_indisponivel"):
+                itens_complementares.append(_tag_item({
+                    "etapa": "Etapa 1 — ferramenta",
+                    "codigo": "—", "ncm": "", "nome": "Fita crepe", "fornecedor": "—",
+                    "detalhe": str(fita_crepe["motivo_indisponivel"]),
+                    "qtd_calc_fmt": "—", "qtd_rec_fmt": "Indisponível",
+                    "preco_unitario": None, "unidade_preco": "rolo", "preco_unitario_fmt": "—",
+                    "subtotal_calc": None, "subtotal_rec": None,
+                    "subtotal_calc_fmt": "—", "subtotal_rec_fmt": "—",
+                    "sem_preco": True, "contabilizado": False,
+                }, "fita_crepe"))
+
+        escova_rot = insumos_corte.get("escova_rotativa")
+        if not is_multiespira_ins and _item_no_escopo("escova_rotativa") and isinstance(escova_rot, dict):
+            if escova_rot.get("calculavel") and escova_rot.get("quantidade") is not None:
+                qtd_un = int(escova_rot["quantidade"])
+                if qtd_un > 0:
+                    total_cond = int(escova_rot.get("total_condutores") or 0)
+                    cap_esc = int(escova_rot.get("capacidade") or 300)
+                    un_por_par = int(escova_rot.get("unidades_por_par") or 2)
+                    pares = int(escova_rot.get("pares") if escova_rot.get("pares") is not None else (qtd_un // un_por_par))
+                    qtd_fmt = f"{qtd_un} un."
+                    itens_complementares.append(_tag_item({
+                        "etapa": "Etapa 1 — ferramenta",
+                        "codigo": "—", "ncm": "", "nome": "Escova rotativa", "fornecedor": "—",
+                        "detalhe": (
+                            f"Lote consolidado: {total_cond} condutores físicos "
+                            f"({pares} {'par' if pares == 1 else 'pares'} × {un_por_par} un./par; "
+                            f"{cap_esc} condutores/par, sem margem adicional)."
+                        ),
+                        "qtd_calc_fmt": qtd_fmt, "qtd_rec_fmt": qtd_fmt,
+                        "preco_unitario": None, "unidade_preco": "un.", "preco_unitario_fmt": "—",
+                        "subtotal_calc": None, "subtotal_rec": None,
+                        "subtotal_calc_fmt": "—", "subtotal_rec_fmt": "—",
+                        "sem_preco": True, "contabilizado": False,
+                    }, "escova_rotativa"))
+            elif escova_rot.get("motivo_indisponivel"):
+                itens_complementares.append(_tag_item({
+                    "etapa": "Etapa 1 — ferramenta",
+                    "codigo": "—", "ncm": "", "nome": "Escova rotativa", "fornecedor": "—",
+                    "detalhe": str(escova_rot["motivo_indisponivel"]),
+                    "qtd_calc_fmt": "—", "qtd_rec_fmt": "Indisponível",
+                    "preco_unitario": None, "unidade_preco": "un.", "preco_unitario_fmt": "—",
+                    "subtotal_calc": None, "subtotal_rec": None,
+                    "subtotal_calc_fmt": "—", "subtotal_rec_fmt": "—",
+                    "sem_preco": True, "contabilizado": False,
+                }, "escova_rotativa"))
+
+    # Ferramentas ficam no resumo operacional e nao entram na soma de materiais.
+    if mat:
+        from maquinas.prontuario.fabricacao import calcular_fixacoes_cura_condutores_roebel
+
+        ferramentas = getattr(mat, "ferramentas_fabricacao", None) or {}
+        qtd_pecas = int((calculos or {}).get("quantidade_barras_considerada") or getattr(orcamento, "quantidade_barras", 0) or 0)
+        is_multiespira_ferr = bool((calculos or {}).get("is_multiespira"))
+        multiplicador_lixa = 2 if is_multiespira_ferr else 1
+        automaticas: list[tuple[str, str, int, str, int, str]] = [
+            (
+                "ferr_etiquetas",
+                "Etiquetas",
+                qtd_pecas,
+                "etiquetas_qtd_manual",
+                3,
+                f"Automático: {qtd_pecas}; quantidade manual substitui o automático quando preenchida.",
+            ),
+            (
+                "ferr_acab_condutores",
+                "Lixas (acabamento dos condutores)",
+                qtd_pecas * multiplicador_lixa,
+                "acab_cond_lixas_qtd_manual",
+                5,
+                f"Automático: {qtd_pecas * multiplicador_lixa}; quantidade manual substitui o automático quando preenchida.",
+            ),
+        ]
+        if not is_multiespira_ferr:
+            fix_roebel = calcular_fixacoes_cura_condutores_roebel(qtd_pecas)
+            automaticas.extend([
+                (
+                    "ferr_cura_condutores",
+                    'Barra roscada 1"',
+                    fix_roebel["barra_roscada_1"],
+                    "cura_cond_barra_roscada_qtd",
+                    4,
+                    (
+                        f'Automático: {fix_roebel["barra_roscada_1"]} un. '
+                        f'({fix_roebel["lotes"]} lote(s) de {fix_roebel["tamanho_lote"]} barras); '
+                        'quantidade manual substitui o automático quando preenchida.'
+                    ),
+                ),
+                (
+                    "ferr_cura_condutores",
+                    'Porca 1"',
+                    fix_roebel["porca_1"],
+                    "cura_cond_porca_qtd",
+                    4,
+                    (
+                        f'Automático: {fix_roebel["porca_1"]} un. '
+                        f'({fix_roebel["lotes"]} lote(s) de {fix_roebel["tamanho_lote"]} barras); '
+                        'quantidade manual substitui o automático quando preenchida.'
+                    ),
+                ),
+            ])
+        for item_id, rotulo, qtd_auto, campo_manual, etapa, detalhe_auto in automaticas:
+            if not _item_no_escopo(item_id):
+                continue
+            qtd = ferramentas.get(campo_manual)
+            qtd = int(qtd) if qtd not in (None, "") else qtd_auto
+            itens_complementares.append(_tag_item({
+                "etapa": f"Etapa {etapa} — ferramenta",
+                "codigo": "—", "ncm": "", "nome": rotulo, "fornecedor": "—",
+                "detalhe": detalhe_auto,
+                "qtd_calc_fmt": f"{qtd} un.", "qtd_rec_fmt": f"{qtd} un.",
+                "preco_unitario": None, "unidade_preco": "un.", "preco_unitario_fmt": "—",
+                "subtotal_calc": None, "subtotal_rec": None,
+                "subtotal_calc_fmt": "—", "subtotal_rec_fmt": "—",
+                "sem_preco": True, "contabilizado": False,
+            }, item_id))
+
+        campos_cura_cond_manuais = [("cura_cond_pote_plastico_qtd", "Pote plástico", 4)]
+        if is_multiespira_ferr:
+            campos_cura_cond_manuais.extend([
+                ("cura_cond_barra_roscada_qtd", "Barra roscada", 4),
+                ("cura_cond_porca_qtd", "Porca", 4),
+            ])
+        campos_cura_cond_manuais.append(("cura_cond_formas_qtd", "Formas", 4))
+
+        for item_id, campos in {
+            "ferr_cura_condutores": campos_cura_cond_manuais,
+            "ferr_acab_condutores": [("acab_cond_gabarito_qtd", "Gabarito pós-cura de condutores", 5)],
+            "ferr_conf_cura_cond": [("conf_cura_cond_gabarito_qtd", "Gabarito de conferência pós-cura de condutores", 6)],
+            "ferr_conf_cura_iso": [("conf_cura_iso_gabarito_qtd", "Gabarito de conferência pós-cura de isolação", 11)],
+            "ferr_acab_iso_lixa": [("acab_iso_lixa_qtd", "Lixa de acabamento pós-cura da isolação", 12)],
+        }.items():
+            if not _item_no_escopo(item_id):
+                continue
+            for campo, rotulo, etapa in campos:
+                qtd = ferramentas.get(campo)
+                if qtd in (None, "", 0, "0"):
+                    continue
+                itens_complementares.append(_tag_item({
+                    "etapa": f"Etapa {etapa} — ferramenta", "codigo": "—", "ncm": "",
+                    "nome": rotulo, "fornecedor": "—", "detalhe": "Quantidade manual; referência operacional, sem preço cadastrado.",
+                    "qtd_calc_fmt": f"{qtd} un.", "qtd_rec_fmt": f"{qtd} un.",
+                    "preco_unitario": None, "unidade_preco": "un.", "preco_unitario_fmt": "—",
+                    "subtotal_calc": None, "subtotal_rec": None,
+                    "subtotal_calc_fmt": "—", "subtotal_rec_fmt": "—",
+                    "sem_preco": True, "contabilizado": False,
+                }, item_id))
+
+        if _item_no_escopo("ferr_fixacoes_cura_iso"):
+            for fixacao in ferramentas.get("fixacoes_cura_isolacao", []):
+                tipo = "Barra roscada" if fixacao.get("tipo") == "barra_roscada" else "Porca"
+                comprimento = fixacao.get("comprimento_mm")
+                dimensao = f"{fixacao.get('tamanho')}" + (f" × {fmt_num_br(_dec(comprimento))} mm" if comprimento else "")
+                qtd = int(fixacao.get("quantidade") or 0)
+                if qtd <= 0:
+                    continue
+                itens_complementares.append(_tag_item({
+                    "etapa": "Etapa 10 — fixação da cura da isolação", "codigo": "—", "ncm": "",
+                    "nome": tipo, "fornecedor": "—", "detalhe": dimensao,
+                    "qtd_calc_fmt": f"{qtd} un.", "qtd_rec_fmt": f"{qtd} un.",
+                    "preco_unitario": None, "unidade_preco": "un.", "preco_unitario_fmt": "—",
+                    "subtotal_calc": None, "subtotal_rec": None,
+                    "subtotal_calc_fmt": "—", "subtotal_rec_fmt": "—",
+                    "sem_preco": True, "contabilizado": False,
+                }, "ferr_fixacoes_cura_iso"))
 
     total_calc = sum(
         (item["subtotal_calc"] for item in itens_quantificados if item["subtotal_calc"] is not None),

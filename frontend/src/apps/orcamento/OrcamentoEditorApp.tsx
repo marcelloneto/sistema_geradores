@@ -49,6 +49,7 @@ export function OrcamentoEditorApp({ initialData }: { initialData: OrcamentoEdit
               dadosGerais={editor.form.dados_gerais}
               isMultiespira={editor.isMultiespira}
               clientes={initialData.clientes}
+              maquinas={initialData.maquinas}
               usinas={initialData.usinas}
               tiposPlanta={initialData.tipos_planta}
               tiposAcionamento={initialData.tipos_acionamento}
@@ -56,12 +57,16 @@ export function OrcamentoEditorApp({ initialData }: { initialData: OrcamentoEdit
               tiposBobinado={initialData.tipos_bobinado}
               statusChoices={initialData.status_choices}
               onChange={editor.setDadosGerais}
+              onImportarMateriais={editor.importarMateriaisDaMaquina}
+              importandoMaquina={editor.importandoMaquina}
+              mensagemImportacaoMaquina={editor.mensagemImportacaoMaquina}
             />
           )}
 
           <Suspense fallback={<CarregandoEtapa />}>
             {editor.etapa === "setores" && (
               <EtapaSetores
+                isRoebel={editor.isRoebel}
                 setoresCatalogo={editor.setoresCatalogo}
                 itensCompativeis={editor.itensCompativeis}
                 setoresSelecionadosSet={editor.setoresSelecionadosSet}
@@ -74,6 +79,7 @@ export function OrcamentoEditorApp({ initialData }: { initialData: OrcamentoEdit
 
             {editor.etapa === "itens" && (
               <EtapaItens
+                isRoebel={editor.isRoebel}
                 itensDisponiveisPorSetor={editor.itensDisponiveisPorSetor}
                 itensAtivosSet={editor.itensAtivosSet}
                 onToggleItem={editor.toggleItem}
@@ -99,15 +105,23 @@ export function OrcamentoEditorApp({ initialData }: { initialData: OrcamentoEdit
                 errosCamposMateriais={editor.errosCamposMateriais}
                 parametros={editor.form.parametros}
                 itensManuais={editor.form.itens_manuais}
+                ferramentasFabricacao={editor.form.ferramentas_fabricacao}
+                quantidadePecas={Math.max(0, Number(editor.form.dados_gerais.quantidade_barras || 0) + Number(editor.form.dados_gerais.sobressalente_bobinas || 0))}
                 catalogoMateriais={editor.materiaisCache}
                 carregandoMateriais={editor.carregandoMateriais}
                 erroMateriais={editor.erroMateriais}
                 onRecarregarMateriais={() => void editor.recarregarMateriais()}
                 onChangeGeometria={editor.setGeometria}
+                onChangeVariacoes={editor.setVariacoesBobina}
+                onToggleVariacoes={editor.setPossuiVariosTamanhosBobina}
+                quantidadeBobinas={editor.form.dados_gerais.quantidade_barras}
+                tipoBobinado={editor.form.dados_gerais.tipo_bobinado}
                 onCopiarFundoParaTopo={editor.copiarFundoParaTopo}
                 onChangeMaterial={editor.setMaterial}
                 onChangeParametro={editor.setParametro}
                 onChangeItemManual={editor.setItemManual}
+                onChangeFerramenta={editor.setFerramenta}
+                onChangeFixacoes={editor.setFixacoesCura}
               />
             )}
 

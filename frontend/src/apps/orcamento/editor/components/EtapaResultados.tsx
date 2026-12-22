@@ -55,6 +55,42 @@ export function EtapaResultados({
       {simulacao && (
         <div className="space-y-6">
           <BobinagemSecaoSvg visualizacao={simulacao.visualizacao} />
+          {simulacao.variacoes_bobinas && simulacao.variacoes_bobinas.length > 0 && (
+            <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+              <div className="border-b border-slate-200 bg-slate-50 px-4 py-3">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">Resumo por tamanho de bobina</h3>
+                <p className="mt-1 text-xs text-slate-500">As sobressalentes foram inclu?das no grupo de maior comprimento.</p>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50/60 text-[10px] uppercase text-slate-500">
+                    <tr>
+                      <th className="px-3 py-2">Bobina / Passo</th>
+                      <th className="px-3 py-2">Qtd.</th>
+                      <th className="px-3 py-2">Parte reta</th>
+                      <th className="px-3 py-2">Cabeceira A</th>
+                      <th className="px-3 py-2">Cabeceira B</th>
+                      <th className="px-3 py-2">Espira m?dia</th>
+                      <th className="px-3 py-2 text-right">Cobre total</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {simulacao.variacoes_bobinas.map((item) => (
+                      <tr key={item.ordem}>
+                        <td className="px-3 py-2 font-semibold text-slate-800">{item.nome} ? {item.passo}</td>
+                        <td className="px-3 py-2 text-slate-700">{item.quantidade + item.quantidade_sobressalentes}</td>
+                        <td className="px-3 py-2 text-slate-700">{formatarMedida(item.parte_reta_mm)} mm</td>
+                        <td className="px-3 py-2 text-slate-700">{formatarMedida(item.cabeceira_a_mm)} mm</td>
+                        <td className="px-3 py-2 text-slate-700">{formatarMedida(item.cabeceira_b_mm)} mm</td>
+                        <td className="px-3 py-2 text-slate-700">{formatarMedida(item.comprimento_espira_media_mm)} mm</td>
+                        <td className="px-3 py-2 text-right font-semibold text-slate-800">{formatarMedida(item.peso_cobre_total_kg)} kg</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
           {/* KPIs Financeiros */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
@@ -125,7 +161,11 @@ export function EtapaResultados({
                     key={`${card.setor_id}-${card.item_id}`}
                     className="rounded-xl border border-slate-200 bg-white p-4"
                   >
-                    <div className="text-xs font-semibold text-slate-500">{card.titulo}</div>
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-slate-500">
+                      <span>{card.titulo}</span>
+                      {card.etapa_fabricacao && <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[9px] font-bold text-blue-700">Etapa {card.etapa_fabricacao}</span>}
+                      {card.grupo_processo === "ferramentas" && <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-bold text-slate-600">Ferramentas</span>}
+                    </div>
                     <div className="mt-1 text-lg font-bold text-slate-900">{card.valor_principal}</div>
                     <div className="mt-1.5 space-y-0.5">
                       {card.detalhes.map((d, i) => (
@@ -189,7 +229,10 @@ export function EtapaResultados({
                           {todasLinhas.map((linha, idx) => (
                             <tr key={idx} className="hover:bg-slate-50/60">
                               <td className="px-4 py-2.5">
-                                <div className="font-semibold text-slate-800">{linha.etapa}</div>
+                                <div className="flex flex-wrap items-center gap-1.5 font-semibold text-slate-800">
+                                  <span>{linha.etapa}</span>
+                                  {linha.grupo_processo && <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-slate-500">{linha.grupo_processo === "bobinagem" ? "Bobinagem" : linha.grupo_processo === "ferramentas" ? "Ferramentas" : "Fabrica\u00e7\u00e3o"}</span>}
+                                </div>
                                 <div className="text-[11px] text-slate-500">
                                   {linha.codigo} • {linha.nome}
                                   {linha.detalhe ? ` (${linha.detalhe})` : ""}
@@ -218,3 +261,8 @@ export function EtapaResultados({
 }
 
 export default EtapaResultados;
+
+function formatarMedida(valor: number | string | null | undefined): string {
+  const numero = Number(valor ?? 0);
+  return Number.isFinite(numero) ? numero.toLocaleString("pt-BR", { maximumFractionDigits: 2 }) : "0";
+}

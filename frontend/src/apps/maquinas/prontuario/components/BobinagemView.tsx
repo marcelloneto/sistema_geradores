@@ -132,7 +132,7 @@ export function BobinagemView({
                             <option value="">
                               {field.divergente && !val
                                 ? '— Valores divergentes (selecione o valor comum) —'
-                                : '— Selecione um material —'}
+                                : '— Nenhum (não preencher) —'}
                             </option>
                             {field.selecao_legada && val === field.selecao_legada.value && (
                               <option value={field.selecao_legada.value}>

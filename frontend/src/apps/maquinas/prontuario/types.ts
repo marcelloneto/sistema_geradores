@@ -51,6 +51,42 @@ export interface PerifericoCable {
   quantidade: string
 }
 
+export interface PerifericoShim {
+  id?: number
+  posicao: 'fundo' | 'meio' | 'topo'
+  espessura_mm: string
+  quantidade: string
+  ordem?: number
+  total_mm?: string
+}
+
+export interface BobinaVariacao {
+  id?: number | null
+  ordem: number
+  passo: string
+  quantidade: string
+  parte_reta_mm: string
+  cabeceira_a_mm: string
+  cabeceira_b_mm: string
+  raio_cabeceira_mm: string
+  ponta_mm: string
+}
+
+export interface FixacaoCura {
+  id?: number
+  tipo: 'barra_roscada' | 'porca'
+  tamanho: string
+  comprimento_mm: string
+  quantidade: string | number
+  ordem?: number
+}
+
+export interface FabricacaoPositionData {
+  posicao: 'unica' | 'topo' | 'fundo' | 'compartilhada'
+  title: string
+  sections: ProntuarioSection[]
+}
+
 export interface ProntuarioSection {
   id: string
   title: string
@@ -59,8 +95,17 @@ export interface ProntuarioSection {
   image_alt?: string
   image_selector_field?: string
   image_map?: Record<string, string>
+  field_labels_by_selector?: Record<string, Record<string, string>>
+  hidden_fields_by_selector?: Record<string, string[]>
   fields: ProntuarioField[]
   cable_groups?: Record<CableGroupKey, PerifericoCable[]>
+  shim_groups?: PerifericoShim[]
+  fixacao_groups?: FixacaoCura[]
+  variacoes_bobina?: BobinaVariacao[]
+  variacoes_bobina_ativas?: boolean
+  total_bobinas?: string
+  tipo_bobinado?: string
+  posicao?: string
   barras_toggle?: BarrasToggleConfig
 }
 
@@ -78,6 +123,8 @@ export interface ProntuarioTab {
   barras_topo_fundo_iguais?: boolean
   bobinagem_mode?: 'unica' | 'iguais' | 'separadas'
   bobinagem_positions?: BobinagemPositionData[]
+  fabricacao_positions?: FabricacaoPositionData[]
+  ferramentas_sections?: ProntuarioSection[]
   sections: ProntuarioSection[]
 }
 

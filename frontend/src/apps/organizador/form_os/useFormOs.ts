@@ -6,6 +6,7 @@ import {
   pertenceAoEscopo,
   proximoCodigo,
   serializarHierarquiaPayload,
+  validarHierarquiaLocal,
 } from './hierarquiaUtils'
 import type {
   ConjuntoNode,
@@ -445,6 +446,14 @@ export function useFormOs(initialData: FormOsInitialData) {
       setEtapa(1)
       return
     }
+    if (destino > 2) {
+      const erroHierarquia = validarHierarquiaLocal(hierarquia, ehModelo2)
+      if (erroHierarquia) {
+        setErroLocal(erroHierarquia)
+        setEtapa(2)
+        return
+      }
+    }
     setErroLocal(null)
     setEtapa(destino)
   }
@@ -467,6 +476,13 @@ export function useFormOs(initialData: FormOsInitialData) {
       e.preventDefault()
       setErroLocal('Selecione uma Ordem de Serviço Oficial.')
       setEtapa(1)
+      return
+    }
+    const erroHierarquia = validarHierarquiaLocal(hierarquia, ehModelo2)
+    if (erroHierarquia) {
+      e.preventDefault()
+      setErroLocal(erroHierarquia)
+      setEtapa(2)
       return
     }
     setSubmitting(true)

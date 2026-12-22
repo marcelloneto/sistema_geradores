@@ -2,7 +2,7 @@ from datetime import timedelta
 from decimal import Decimal
 from django.db import models
 from django.utils import timezone
-from cadastros.models import Cliente, TipoAcionamento, TipoPlanta, Usinas
+from cadastros.models import Cliente, Maquina, TipoAcionamento, TipoPlanta, Usinas
 from materiais.models import (
     Condutor,
     Fita,
@@ -47,6 +47,15 @@ class Orcamento(models.Model):
         on_delete=models.PROTECT,
         related_name="orcamentos",
         verbose_name="Cliente"
+    )
+
+    maquina = models.ForeignKey(
+        Maquina,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="orcamentos",
+        verbose_name="M?quina associada",
     )
 
     tipo_planta = models.CharField(
@@ -220,6 +229,12 @@ class DadosGeometricosRoebel(models.Model):
         verbose_name="Condutor - Barra de Topo"
     )
 
+    tipo_canal = models.CharField(
+        "Configuracao do canal", max_length=10,
+        choices=[("cheia", "Ranhura cheia - uma perna"), ("duplo", "Canal duplo - duas pernas")],
+        default="duplo",
+    )
+
     # --- MEDIDAS DA RANHURA (mm) ---
     ranhura_a = models.DecimalField("Ranhura - altura total A (mm)", max_digits=10, decimal_places=2, null=True, blank=True)
     ranhura_b = models.DecimalField("Ranhura - largura B (mm)", max_digits=10, decimal_places=2, null=True, blank=True)
@@ -240,8 +255,10 @@ class DadosGeometricosRoebel(models.Model):
     croqui_k = models.DecimalField("Multiespira - Parte reta K (mm)", max_digits=10, decimal_places=2, null=True, blank=True)
     croqui_l = models.DecimalField("Multiespira - Cabeceira lado oposto L (mm)", max_digits=10, decimal_places=2, null=True, blank=True)
     croqui_ponta = models.DecimalField("Multiespira - Pontas (mm)", max_digits=10, decimal_places=2, null=True, blank=True)
+    passo = models.CharField("Passo", max_length=30, blank=True)
     numero_espiras = models.PositiveIntegerField("Multiespira - Nº de espiras por bobina", null=True, blank=True)
-    condutores_por_espira = models.PositiveIntegerField("Multiespira - Nº de condutores por espira", null=True, blank=True)
+    condutores_por_espira = models.PositiveIntegerField("Multiespira - Numero de condutores por espira", null=True, blank=True)
+    possui_varios_tamanhos_bobina = models.BooleanField("Possui varios tamanhos de bobina?", default=False)
 
     # --- SEÇÃO MANUAL DO FEIXE (MODO SEM CONDUTOR / REISOLAÇÃO) ---
     feixe_largura_mm = models.DecimalField("Largura do feixe nu (mm)", max_digits=10, decimal_places=2, null=True, blank=True)
@@ -253,6 +270,25 @@ class DadosGeometricosRoebel(models.Model):
 
     def __str__(self):
         return f"Geometria Roebel - {self.orcamento}"
+
+
+class BobinaVariacaoOrcamento(models.Model):
+    dados_roebel = models.ForeignKey(DadosGeometricosRoebel, on_delete=models.CASCADE, related_name="variacoes_bobinas")
+    ordem = models.PositiveSmallIntegerField("Ordem", default=1)
+    passo = models.CharField("Passo", max_length=30, blank=True)
+    quantidade = models.PositiveIntegerField("Quantidade de bobinas", default=1)
+    parte_reta_mm = models.DecimalField("Parte reta (mm)", max_digits=10, decimal_places=2, null=True, blank=True)
+    cabeceira_a_mm = models.DecimalField("Cabeceira A (mm)", max_digits=10, decimal_places=2, null=True, blank=True)
+    cabeceira_b_mm = models.DecimalField("Cabeceira B (mm)", max_digits=10, decimal_places=2, null=True, blank=True)
+    raio_cabeceira_mm = models.DecimalField("Raio da cabeceira (mm)", max_digits=10, decimal_places=2, null=True, blank=True)
+    ponta_mm = models.DecimalField("Pontas (mm)", max_digits=10, decimal_places=2, null=True, blank=True)
+
+    class Meta:
+        ordering = ("ordem", "id")
+        constraints = [models.UniqueConstraint(fields=("dados_roebel", "ordem"), name="uniq_variacao_bobina_orcamento_ordem")]
+
+    def __str__(self):
+        return f"Bobina {self.ordem} - {self.dados_roebel.orcamento}"
 
 
 class MateriaisOrcamentoRoebel(models.Model):
@@ -276,7 +312,12 @@ class MateriaisOrcamentoRoebel(models.Model):
         null=True,
         blank=True,
         related_name="+",
-        verbose_name="Isolação / Manta Antiaderente (ex.: Armalon)"
+        verbose_name="Armalon adesivado"
+    )
+
+    protecao_forma_sem_adesivo = models.ForeignKey(
+        Isolacao, on_delete=models.PROTECT, null=True, blank=True, related_name="+",
+        verbose_name="Armalon sem adesivo (prote\u00e7\u00e3o de forma)",
     )
 
     # --- CONSOLIDAÇÃO, RESINAS E MASSAS ---
@@ -296,6 +337,10 @@ class MateriaisOrcamentoRoebel(models.Model):
         blank=True,
         related_name="+",
         verbose_name="Resina / Tinta de Acabamento (ex.: Resina F)"
+    )
+    tinta_acabamento = models.ForeignKey(
+        ResinaVerniz, on_delete=models.PROTECT, null=True, blank=True, related_name="+",
+        verbose_name="Tinta",
     )
     massa_enchimento = models.ForeignKey(ResinaVerniz, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
     massa_condutiva = models.ForeignKey(
@@ -337,6 +382,10 @@ class MateriaisOrcamentoRoebel(models.Model):
         related_name="+",
         verbose_name="Vareta de Solda / Brasagem"
     )
+    lamina_solda = models.ForeignKey(
+        MaterialSolda, on_delete=models.PROTECT, null=True, blank=True, related_name="+",
+        verbose_name="L\u00e2mina Silfoscoper",
+    )
     calcos_radiais = models.ForeignKey(Material, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
     calcos_tangenciais = models.ForeignKey(Material, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
     conexoes = models.ForeignKey(Material, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
@@ -363,6 +412,10 @@ class MateriaisOrcamentoRoebel(models.Model):
         default=dict,
         blank=True,
     )
+
+    # Schema: campos de ferramentas por etapa e lista fixacoes_cura_isolacao
+    # com objetos {tipo, tamanho, comprimento_mm, quantidade, ordem}.
+    ferramentas_fabricacao = models.JSONField("Ferramentas de fabrica\u00e7\u00e3o", default=dict, blank=True)
 
     class Meta:
         verbose_name = "Materiais Orçamento Roebel"

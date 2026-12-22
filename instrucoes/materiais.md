@@ -52,8 +52,8 @@ Prefixo global: /materiais/.
 - **materiais/services/config_service.py:** leitura/cache de configurações técnicas (densidades, normas, bitolas, regras e opções); signals limpam o cache quando a configuração muda.
 - **materiais/services/resumo_service.py:** formata o resumo técnico e os campos de especificação do drawer.
 - **materiais/services/cadastro_rapido_service.py:** valida e cria material estrutural/fixador/transmissão via payload JSON.
-- **materiais/services/finalidades_service.py:** serviço compartilhado (fonte única da verdade) para filtragem e validação por finalidade de `Isolacao` e `Fita`. Define o mapa `MAPA_FINALIDADES_CAMPO_TECNICO` para os 9 campos técnicos (`isolacao_principal`, `isolacao_panqueca`, `isolacao_condutores`, `isolacao_antiaderente`, `fita_condutiva`, `fita_semicondutiva`, `fita_sacrificio`, `fita_acabamento`, `cadarco_fibra_vidro`), os mapas por lista (`FINALIDADES_POR_LISTA_ISOLACAO`, `FINALIDADES_POR_LISTA_FITA`) e helpers compatíveis com SQLite e PostgreSQL (`obter_finalidades_efetivas`, `material_compativel_com_finalidades`, `material_compativel_com_campo`, `filtrar_materiais_por_finalidade`, `filtrar_materiais_por_campo`, `ids_compativeis_para_campo`, `descrever_incompatibilidade`).
-- **materiais/migrations/:** histórico 0001–0023 do esquema; inclui criação/expansão de materiais e tabelas de configuração, dados iniciais de opções/bitolas e migração de preços para cotações por fornecedor. Não reescreva migrações aplicadas.
+- **materiais/services/finalidades_service.py:** serviço compartilhado (fonte única da verdade) para filtragem e validação por finalidade de `Isolacao` e `Fita`. Define `MAPA_FINALIDADES_CAMPO_TECNICO`, os mapas por lista e helpers (`obter_spec_campo_tecnico`, `material_compativel_com_campo`, `filtrar_materiais_por_campo`, `ids_compativeis_para_campo`, `descrever_incompatibilidade`) com suporte opcional a `posicao` para diferenciar `isolacao_condutores` entre Roebel (`condutores`) e Multiespiras (`entre_espiras`). Isolação da panqueca e entre colunas compartilham as finalidades `panqueca` e `entre_colunas`, tanto na apresentação como na validação.
+- **materiais/migrations/:** histórico 0001–0026 do esquema; inclui criação/expansão de materiais e tabelas de configuração, dados iniciais de opções/bitolas, migração de preços para cotações por fornecedor e o campo `Isolacao.metros_por_kg` (`0026_isolacao_metros_por_kg.py`). Não reescreva migrações aplicadas.
 - **materiais/tests.py:** testes automatizados cobrindo o serviço compartilhado de finalidades (`FinalidadesServiceTests`: precedência de `finalidades` sobre campo legado singular, rejeição de valores vazios/desconhecidos, ausência de inferência por categoria/substrato e filtragem por campo técnico).
 
 ### Templates, scripts e React
@@ -78,4 +78,24 @@ Prefixo global: /materiais/.
 - Usa cadastros.Fornecedor e cadastros.UnidadeMedida para fornecedores e unidades comerciais.
 - Materiais tipados são consumidos por Máquinas, Cálculos, Organizador e Orçamento. Preserve tipo, IDs, campos técnicos e serialização compatíveis com esses leitores.
 - Em `Isolacao` e `Fita`, os seletores técnicos de Orçamento, Cálculos, Máquinas (Prontuário) e Cadastros (Admin e importação) filtram e validam materiais exclusivamente pelo serviço compartilhado `materiais/services/finalidades_service.py`: quando `finalidades` não está vazio, ele prevalece exclusivamente; o campo legado singular (`Isolacao.aplicacao` / `Fita.finalidade`) só é usado se `finalidades` estiver vazio e o valor for conhecido, sem nunca inferir finalidade por `categoria`, `substrato`, `nome` ou `codigo_material`. Os formulários de cadastro do próprio app Materiais e a busca genérica do Organizador permanecem sem esse filtro.
+
+## Comprimento do rolo de termorretrátil
+- `Termorretratil.comprimento_rolo_m` é um campo decimal opcional, editável no drawer de materiais e no Django Admin.
+- O valor aparece no resumo técnico do catálogo e informa o comprimento comercial de cada rolo, em metros.
+- Cadastros existentes continuam válidos sem comprimento informado; os cálculos que convertem metros em rolos devem sinalizar a ausência do dado.
+- Assim, alterar dez arquivos do mesmo app não gera dez atualizações: gera uma revisão da documentação ao concluir o conjunto.
+
+## Finalidades para materiais de fabricação
+- `materiais/services/finalidades_service.py` centraliza compatibilidade entre tipo técnico e finalidade. Campos no prontuário, lista de materiais e editor de orçamentos devem usar essa regra, sem filtros locais divergentes.
+- `protecao_forma_sem_adesivo` aceita Armalon sem adesivo; materiais marcados como adesivados são excluídos, enquanto cadastros antigos sem classificação continuam selecionáveis.
+- `cadarco_fibra_vidro` aceita conjuntamente as finalidades de cadarço e acabamento; a opção antiga `fita_acabamento` serve apenas para leitura de dados existentes.
+- `tinta_acabamento` usa a lista de `ResinaVerniz` de acabamento/consolidação; `lamina_solda` segue o cadastro `MaterialSolda`, sem impor uma taxonomia inexistente.
+- O identificador técnico canônico da proteção de forma sem adesivo é `protecao_forma_sem_adesivo`.
+- `Isolacao.Aplicacao` e a migração `0025_completar_finalidades_isolacao_fita.py` alinham `OpcaoTecnicaMaterial` às finalidades canônicas usadas pelos módulos de engenharia: `condutores` (**Isolação da Transposição (Roebel)**) e `entre_colunas` (**Isolação Entre Colunas (Roebel)**) em `finalidade_isolacao` (separando visualmente de `entre_espiras` e `panqueca` para Multiespiras), além das opções faltantes em `finalidade_fita` (`cadarco`, `sacrificio`, `prepreg`, `vpi`, `cabeceira`, `espiras`) e `finalidade_resina` (`consolidacao`, `catalise`). `listar_opcoes_tecnicas` também inclui automaticamente opções canônicas do `fallback` ainda não cadastradas no banco, respeitando opções explicitamente desativadas (`ativo=False`).
+- Após concluir um conjunto de alterações deste app, atualize este documento uma vez para o conjunto, não uma vez por arquivo.
+
+## Rendimento linear (`metros_por_kg`) em Papel / Filme Isolante
+- `Isolacao.metros_por_kg` (`materiais/models/eletricos_parts/isolacoes.py`, migração `0026_isolacao_metros_por_kg.py`) é um `DecimalField` opcional (`max_digits=10, decimal_places=4`) destinado exclusivamente à categoria `papel_filme` (**Papel / Filme Isolante**), informando quantos metros lineares do material correspondem a 1 kg (`m/kg`).
+- `Isolacao.clean()` e `Isolacao.save()` rejeitam valores `<= 0` quando `categoria == "papel_filme"` e limpam automaticamente `metros_por_kg = None` para qualquer outra categoria.
+- O drawer (`usePainelMaterial.ts`) e a tela CRUD tradicional (`material_form.html`) exibem o campo dinamicamente apenas quando `#id_categoria == "papel_filme"`, ocultando e limpando o input ao trocar de categoria. `resumo_service.py` também exibe `m/kg` no resumo técnico e na grade de especificações somente para `papel_filme`.
 

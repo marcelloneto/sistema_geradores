@@ -37,12 +37,8 @@ export function useArvoreExpandida(
     setNosAbertos((prev) => toggleSetValue(prev, chave))
   }
 
-  function abrirNo(chave: string) {
-    setNosAbertos((prev) => {
-      const next = new Set(prev)
-      next.add(chave)
-      return next
-    })
+  function abrirNos(chaves: string[]) {
+    setNosAbertos((prev) => new Set([...prev, ...chaves]))
   }
 
   function expandirTodos(abrir: boolean) {
@@ -66,7 +62,7 @@ export function useArvoreExpandida(
   return {
     nosAbertos,
     toggleNo,
-    abrirNo,
+    abrirNos,
     expandirTodos,
     noEstaAberto,
   }

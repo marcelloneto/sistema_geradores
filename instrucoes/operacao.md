@@ -4,6 +4,11 @@
 
 App Django para abrir, editar e excluir Ordens de Serviço e associar a OS a clientes, usinas, máquinas, tipos de serviço e componentes. Não tem modelos próprios nem interface React: opera sobre cadastros.OrdemServico e usa templates Django com JavaScript.
 
+## Referências visuais de ranhura
+
+- `operacao/static/operacao/img/ranhura_1.png` e `ranhura_2.png` são os croquis com cotas usados nos dados geométricos do Prontuário. O croqui Tipo 1 identifica a largura F do encaixe.
+- Os arquivos em `operacao/static/operacao/dxf/` são referências de geometria. O motor de Cálculos monta o SVG e o DXF exportável com as medidas de cada máquina.
+
 ## Funcionalidades principais
 
 - Lista/seleção de OS e edição dos dados da OS.

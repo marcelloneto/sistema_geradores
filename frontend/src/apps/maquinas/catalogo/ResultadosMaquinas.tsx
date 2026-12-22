@@ -26,6 +26,12 @@ interface ResultadosMaquinasProps {
   onSolicitarExclusao: (m: MaquinaItem) => void
 }
 
+function formatarPotencia(maquina: MaquinaItem): string {
+  if (maquina.potencia_kw != null) return `${formatNumber(maquina.potencia_kw)} kW`
+  if (maquina.potencia_kva != null) return `${formatNumber(maquina.potencia_kva)} kVA`
+  return '—'
+}
+
 export function ResultadosMaquinas({
   maquinasFiltradas,
   viewMode,
@@ -112,7 +118,7 @@ export function ResultadosMaquinas({
                     onClick={() => onSort('potencia_kva')}
                     className="inline-flex items-center gap-1.5 hover:text-slate-900"
                   >
-                    Potência [kVA] {renderSortIcon('potencia_kva')}
+                    Potência {renderSortIcon('potencia_kva')}
                   </button>
                 </th>
                 <th className="px-4 py-3.5 text-right">
@@ -215,7 +221,7 @@ export function ResultadosMaquinas({
                     )}
                   </td>
                   <td className="whitespace-nowrap px-4 py-3.5 text-right font-mono text-slate-700">
-                    {formatNumber(m.potencia_kva)}
+                    {formatarPotencia(m)}
                   </td>
                   <td className="whitespace-nowrap px-4 py-3.5 text-right font-mono text-slate-700">
                     {formatNumber(m.numero_polos)}
@@ -326,7 +332,7 @@ export function ResultadosMaquinas({
               <div>
                 <div className="text-[11px] font-medium text-slate-400">Potência</div>
                 <div className="font-mono text-xs font-bold text-slate-800">
-                  {m.potencia_kva !== null ? `${formatNumber(m.potencia_kva)} kVA` : '—'}
+                  {formatarPotencia(m)}
                 </div>
               </div>
               <div>

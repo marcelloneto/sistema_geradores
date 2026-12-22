@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from django.core.exceptions import ValidationError
+from django.db import IntegrityError, transaction
 from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -21,6 +22,7 @@ from ..models import (
     Subconjunto,
     TIPO_DOCUMENTO_CHOICES,
     TIPOS_DOCUMENTO_GERAIS,
+    garantir_pasta,
     obter_choices_usuarios,
 )
 from .os_payload import (
@@ -52,72 +54,130 @@ def _salvar_os_com_hierarquia(
     disciplinas_docs: dict[str, str],
     usuario_logado: str,
 ) -> OrdemServico:
-    os_obj = form.save()
-    criador_padrao = os_obj.criado_por or usuario_logado or CRIADOR_CHOICES[0][0]
+    docs_unicos = list(dict.fromkeys(docs_selecionados or []))
     mapa_resp = responsaveis_docs or {}
     mapa_disc = disciplinas_docs or {}
 
-    if hierarquia:
-        itens_criados: list[tuple[Item, str, list[str]]] = []
-        algum_item_com_docs_proprios = False
-        for conj_data in hierarquia:
-            conj = Conjunto(
-                os=os_obj,
-                acronimo_vv=conj_data["acronimo_vv"],
-                titulo_1=conj_data["titulo_1"] or None,
-                disciplina=conj_data["disciplina"],
-                criado_por=criador_padrao,
-            )
-            conj.save()
-            if os_obj.eh_modelo_2:
-                sub_000, _ = Subconjunto.objects.get_or_create(
-                    conjunto=conj,
-                    acronimo_uu="000",
-                    defaults={"titulo_2": "", "criado_por": criador_padrao},
+    with transaction.atomic():
+        os_obj = form.save(commit=False)
+        os_obj._skip_fs_sync = True
+        os_obj.save()
+        criador_padrao = os_obj.criado_por or usuario_logado or CRIADOR_CHOICES[0][0]
+
+        if hierarquia:
+            itens_criados: list[tuple[Item, str, list[str]]] = []
+            algum_item_com_docs_proprios = False
+            for conj_data in hierarquia:
+                conj = Conjunto(
+                    os=os_obj,
+                    acronimo_vv=conj_data["acronimo_vv"],
+                    titulo_1=conj_data["titulo_1"] or None,
+                    disciplina=conj_data["disciplina"],
+                    criado_por=criador_padrao,
                 )
-                for it_data in conj_data.get("itens", []):
-                    it = Item(
-                        subconjunto=sub_000,
-                        acronimo_tt=it_data["acronimo_tt"],
-                        titulo_3=it_data["titulo_3"] or None,
-                        criado_por=criador_padrao,
-                    )
-                    it.save()
-                    tipos_it = it_data.get("tipos_doc") or []
-                    if tipos_it:
-                        algum_item_com_docs_proprios = True
-                    itens_criados.append((it, f"{conj.acronimo_vv}|000|{it.acronimo_tt}", tipos_it))
-            else:
-                for sub_data in conj_data.get("subconjuntos", []):
-                    sub = Subconjunto(
+                conj.save()
+                if os_obj.eh_modelo_2:
+                    sub_000, _ = Subconjunto.objects.get_or_create(
                         conjunto=conj,
-                        acronimo_uu=sub_data["acronimo_uu"],
-                        titulo_2=sub_data["titulo_2"] or None,
-                        criado_por=criador_padrao,
+                        acronimo_uu="000",
+                        defaults={"titulo_2": "", "criado_por": criador_padrao},
                     )
-                    sub.save()
-                    for it_data in sub_data.get("itens", []):
+                    for it_data in conj_data.get("itens", []):
                         it = Item(
-                            subconjunto=sub,
+                            subconjunto=sub_000,
                             acronimo_tt=it_data["acronimo_tt"],
                             titulo_3=it_data["titulo_3"] or None,
                             criado_por=criador_padrao,
                         )
                         it.save()
-                        tipos_it = it_data.get("tipos_doc") or []
+                        tipos_it = list(dict.fromkeys(it_data.get("tipos_doc") or []))
                         if tipos_it:
                             algum_item_com_docs_proprios = True
-                        itens_criados.append((it, f"{conj.acronimo_vv}|{sub.acronimo_uu}|{it.acronimo_tt}", tipos_it))
+                        itens_criados.append((it, f"{conj.acronimo_vv}|000|{it.acronimo_tt}", tipos_it))
+                else:
+                    for sub_data in conj_data.get("subconjuntos", []):
+                        sub = Subconjunto(
+                            conjunto=conj,
+                            acronimo_uu=sub_data["acronimo_uu"],
+                            titulo_2=sub_data["titulo_2"] or None,
+                            criado_por=criador_padrao,
+                        )
+                        sub.save()
+                        for it_data in sub_data.get("itens", []):
+                            it = Item(
+                                subconjunto=sub,
+                                acronimo_tt=it_data["acronimo_tt"],
+                                titulo_3=it_data["titulo_3"] or None,
+                                criado_por=criador_padrao,
+                            )
+                            it.save()
+                            tipos_it = list(dict.fromkeys(it_data.get("tipos_doc") or []))
+                            if tipos_it:
+                                algum_item_com_docs_proprios = True
+                            itens_criados.append((it, f"{conj.acronimo_vv}|{sub.acronimo_uu}|{it.acronimo_tt}", tipos_it))
 
-        for it, item_key, tipos_it in itens_criados:
-            tipos_a_criar = tipos_it if algum_item_com_docs_proprios else list(docs_selecionados or [])
-            for tipo in tipos_a_criar:
+            for it, item_key, tipos_it in itens_criados:
+                tipos_a_criar = tipos_it if algum_item_com_docs_proprios else docs_unicos
+                for tipo in tipos_a_criar:
+                    eh_geral = tipo in TIPOS_DOCUMENTO_GERAIS
+                    chave_doc = f"{item_key}::{tipo}"
+                    resp_doc = mapa_resp.get(chave_doc) or None
+                    disc_doc = mapa_disc.get(chave_doc) or "MEC"
+                    doc = DocumentoItem(
+                        item=it,
+                        tipo_documento=tipo,
+                        disciplina=disc_doc,
+                        responsavel=resp_doc,
+                        esconder_titulo_2=eh_geral,
+                        esconder_titulo_3=eh_geral,
+                        criado_por=criador_padrao,
+                    )
+                    doc.save()
+        elif docs_unicos:
+            if os_obj.eh_modelo_2:
+                conjunto_padrao = Conjunto.objects.create(
+                    os=os_obj,
+                    acronimo_vv="001",
+                    titulo_1="",
+                    disciplina="MEC",
+                    criado_por=criador_padrao,
+                )
+                subconjunto_padrao = conjunto_padrao.subconjuntos.get(acronimo_uu="000")
+                item_padrao = Item.objects.create(
+                    subconjunto=subconjunto_padrao,
+                    acronimo_tt="001",
+                    titulo_3="",
+                    criado_por=criador_padrao,
+                )
+                item_key_padrao = "001|000|001"
+            else:
+                conjunto_padrao = Conjunto.objects.create(
+                    os=os_obj,
+                    acronimo_vv="01",
+                    titulo_1="",
+                    disciplina="MEC",
+                    criado_por=criador_padrao,
+                )
+                subconjunto_padrao = Subconjunto.objects.create(
+                    conjunto=conjunto_padrao,
+                    acronimo_uu="01",
+                    titulo_2="",
+                    criado_por=criador_padrao,
+                )
+                item_padrao = Item.objects.create(
+                    subconjunto=subconjunto_padrao,
+                    acronimo_tt="01",
+                    titulo_3="",
+                    criado_por=criador_padrao,
+                )
+                item_key_padrao = "01|01|01"
+            for tipo in docs_unicos:
                 eh_geral = tipo in TIPOS_DOCUMENTO_GERAIS
-                chave_doc = f"{item_key}::{tipo}"
+                chave_doc = f"{item_key_padrao}::{tipo}"
                 resp_doc = mapa_resp.get(chave_doc) or None
                 disc_doc = mapa_disc.get(chave_doc) or "MEC"
                 doc = DocumentoItem(
-                    item=it,
+                    item=item_padrao,
                     tipo_documento=tipo,
                     disciplina=disc_doc,
                     responsavel=resp_doc,
@@ -125,63 +185,10 @@ def _salvar_os_com_hierarquia(
                     esconder_titulo_3=eh_geral,
                     criado_por=criador_padrao,
                 )
-                doc.full_clean()
                 doc.save()
-    elif docs_selecionados:
-        if os_obj.eh_modelo_2:
-            conjunto_padrao = Conjunto.objects.create(
-                os=os_obj,
-                acronimo_vv="001",
-                titulo_1="",
-                disciplina="MEC",
-                criado_por=criador_padrao,
-            )
-            subconjunto_padrao = conjunto_padrao.subconjuntos.get(acronimo_uu="000")
-            item_padrao = Item.objects.create(
-                subconjunto=subconjunto_padrao,
-                acronimo_tt="001",
-                titulo_3="",
-                criado_por=criador_padrao,
-            )
-            item_key_padrao = "001|000|001"
-        else:
-            conjunto_padrao = Conjunto.objects.create(
-                os=os_obj,
-                acronimo_vv="01",
-                titulo_1="",
-                disciplina="MEC",
-                criado_por=criador_padrao,
-            )
-            subconjunto_padrao = Subconjunto.objects.create(
-                conjunto=conjunto_padrao,
-                acronimo_uu="01",
-                titulo_2="",
-                criado_por=criador_padrao,
-            )
-            item_padrao = Item.objects.create(
-                subconjunto=subconjunto_padrao,
-                acronimo_tt="01",
-                titulo_3="",
-                criado_por=criador_padrao,
-            )
-            item_key_padrao = "01|01|01"
-        for tipo in docs_selecionados:
-            eh_geral = tipo in TIPOS_DOCUMENTO_GERAIS
-            chave_doc = f"{item_key_padrao}::{tipo}"
-            resp_doc = mapa_resp.get(chave_doc) or None
-            disc_doc = mapa_disc.get(chave_doc) or "MEC"
-            doc = DocumentoItem(
-                item=item_padrao,
-                tipo_documento=tipo,
-                disciplina=disc_doc,
-                responsavel=resp_doc,
-                esconder_titulo_2=eh_geral,
-                esconder_titulo_3=eh_geral,
-                criado_por=criador_padrao,
-            )
-            doc.full_clean()
-            doc.save()
 
+    garantir_pasta(os_obj.caminho_projetos)
+    garantir_pasta(os_obj.caminho_backups)
     return os_obj
 
 
@@ -223,8 +230,16 @@ def cadastrar_os(request):
                 )
                 return redirect("organizador:detalhe_os", os_id=os_obj.id)
             except ValidationError as exc:
+                form.instance.pk = None
                 for msg in _formatar_validation_error(exc):
                     form.add_error(None, msg)
+            except IntegrityError:
+                form.instance.pk = None
+                form.add_error(
+                    None,
+                    "Não foi possível concluir o cadastro da OS por conflito de integridade nos dados. "
+                    "Nenhuma alteração parcial foi salva; revise os códigos informados e tente novamente.",
+                )
 
     responsaveis_choices = [
         {"value": v, "label": l}

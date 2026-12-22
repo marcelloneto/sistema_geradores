@@ -3,13 +3,14 @@ import type {
   AbaDadosSetor,
   EtapaDefinicao,
   EtapaId,
+  FixacaoCuraOrcamento,
   OrcamentoEditorInitialData,
   OrcamentoEditorPayload,
   OrcamentoFormState,
   PresetEscopo,
   SimulacaoOrcamentoResult,
 } from "../../editorTypes";
-import { salvarOrcamentoApi, simularOrcamentoApi } from "../services/orcamentoEditorApi";
+import { importarMateriaisMaquinaApi, salvarOrcamentoApi, simularOrcamentoApi } from "../services/orcamentoEditorApi";
 import { useMateriaisEditor } from "./useMateriaisEditor";
 
 export const ETAPAS: EtapaDefinicao[] = [
@@ -32,6 +33,8 @@ export function useOrcamentoEditor(initialData: OrcamentoEditorInitialData) {
   const [salvando, setSalvando] = useState(false);
   const [erroSalvar, setErroSalvar] = useState("");
   const [errosCamposMateriais, setErrosCamposMateriais] = useState<Record<string, string>>({});
+  const [importandoMaquina, setImportandoMaquina] = useState(false);
+  const [mensagemImportacaoMaquina, setMensagemImportacaoMaquina] = useState("");
 
   const tipoBobina = form.dados_gerais.tipo_bobina || "barra_roebel";
   const isRoebel = tipoBobina === "barra_roebel";
@@ -43,7 +46,7 @@ export function useOrcamentoEditor(initialData: OrcamentoEditorInitialData) {
 
   // Itens compatíveis com o tipo construtivo selecionado (Roebel ou Multiespira)
   const itensCompativeis = useMemo(
-    () => itensCatalogo.filter((item) => item.tipos_bobina.includes(tipoBobina)),
+    () => itensCatalogo.filter((item) => !item.oculto && item.tipos_bobina.includes(tipoBobina)),
     [itensCatalogo, tipoBobina]
   );
 
@@ -106,17 +109,19 @@ export function useOrcamentoEditor(initialData: OrcamentoEditorInitialData) {
     if (precisaBlocoGeometria) {
       abas.push({ id: "geometria", nome: "Geometria & Medidas", itens: [] });
     }
-    for (const s of setoresCatalogo) {
-      if (s.id === "condutor") continue;
-      const itensSetor = itensCompativeis.filter(
-        (i) => i.setor === s.id && itensAtivosSet.has(i.id)
-      );
-      if (itensSetor.length > 0) {
-        abas.push({ id: s.id, nome: s.nome, itens: itensSetor });
-      }
+    const grupos = [
+      { id: "fabricacao", nome: "Fabrica\u00e7\u00e3o", processo: "fabricacao" },
+      { id: "ferramentas", nome: "Ferramentas", processo: "ferramentas" },
+      { id: "bobinagem", nome: "Bobinagem", processo: "bobinagem" },
+    ] as const;
+    for (const grupo of grupos) {
+      const itensGrupo = itensCompativeis
+        .filter((item) => itensAtivosSet.has(item.id) && item.grupo_processo === grupo.processo && item.setor !== "condutor")
+        .sort((a, b) => (a.etapa_fabricacao ?? 99) - (b.etapa_fabricacao ?? 99));
+      if (itensGrupo.length) abas.push({ id: grupo.id, nome: grupo.nome, itens: itensGrupo });
     }
     return abas;
-  }, [precisaBlocoGeometria, setoresCatalogo, itensCompativeis, itensAtivosSet]);
+  }, [precisaBlocoGeometria, itensCompativeis, itensAtivosSet]);
 
   // Garante que subAbaDados sempre aponte para uma aba válida na Etapa 4
   useEffect(() => {
@@ -164,10 +169,55 @@ export function useOrcamentoEditor(initialData: OrcamentoEditorInitialData) {
     }));
   };
 
+  const importarMateriaisDaMaquina = useCallback(async () => {
+    const maquinaId = form.dados_gerais.maquina;
+    if (!maquinaId) {
+      setMensagemImportacaoMaquina("Selecione uma máquina antes de importar.");
+      return;
+    }
+    if (!window.confirm("Importar dados do prontuário? Materiais, parâmetros e ferramentas correspondentes substituirão os valores atuais.")) return;
+    setImportandoMaquina(true);
+    setMensagemImportacaoMaquina("");
+    const resposta = await importarMateriaisMaquinaApi(
+      initialData.urls.importar_maquina,
+      maquinaId,
+      form.dados_gerais.cliente
+    );
+    if (resposta.ok) {
+      setForm((prev) => ({
+        ...prev,
+        materiais: { ...prev.materiais, ...resposta.data.materiais },
+        parametros: { ...prev.parametros, ...resposta.data.parametros },
+        dados_gerais: { ...prev.dados_gerais, ...resposta.data.dados_gerais },
+        ferramentas_fabricacao: resposta.data.ferramentas_fabricacao,
+      }));
+      setMensagemImportacaoMaquina(resposta.data.avisos.length
+        ? `Importado com ressalvas: ${resposta.data.avisos.join(" ")}`
+        : "Materiais e ferramentas importados do prontuário.");
+    } else {
+      setMensagemImportacaoMaquina(resposta.erro);
+    }
+    setImportandoMaquina(false);
+  }, [form.dados_gerais.maquina, form.dados_gerais.cliente, initialData.urls.importar_maquina]);
+
   const setGeometria = (campo: keyof OrcamentoFormState["geometria"], valor: string) => {
     setForm((prev) => ({
       ...prev,
       geometria: { ...prev.geometria, [campo]: valor },
+    }));
+  };
+
+  const setVariacoesBobina = (variacoes: OrcamentoFormState["geometria"]["variacoes_bobinas"]) => {
+    setForm((prev) => ({
+      ...prev,
+      geometria: { ...prev.geometria, variacoes_bobinas: variacoes },
+    }));
+  };
+
+  const setPossuiVariosTamanhosBobina = (ativo: boolean) => {
+    setForm((prev) => ({
+      ...prev,
+      geometria: { ...prev.geometria, possui_varios_tamanhos_bobina: ativo },
     }));
   };
 
@@ -230,6 +280,20 @@ export function useOrcamentoEditor(initialData: OrcamentoEditorInitialData) {
         },
       };
     });
+  };
+
+  const setFerramenta = (campo: string, valor: string) => {
+    setForm((prev) => ({
+      ...prev,
+      ferramentas_fabricacao: { ...prev.ferramentas_fabricacao, [campo]: valor },
+    }));
+  };
+
+  const setFixacoesCura = (fixacoes: FixacaoCuraOrcamento[]) => {
+    setForm((prev) => ({
+      ...prev,
+      ferramentas_fabricacao: { ...prev.ferramentas_fabricacao, fixacoes_cura_isolacao: fixacoes || [] },
+    }));
   };
 
   const toggleSetor = (setorId: string) => {
@@ -305,6 +369,7 @@ export function useOrcamentoEditor(initialData: OrcamentoEditorInitialData) {
       materiais: form.materiais,
       parametros: form.parametros,
       itens_manuais: form.itens_manuais,
+      ferramentas_fabricacao: form.ferramentas_fabricacao,
     };
   }, [form, itensAtivos]);
 
@@ -389,6 +454,8 @@ export function useOrcamentoEditor(initialData: OrcamentoEditorInitialData) {
     salvando,
     erroSalvar,
     errosCamposMateriais,
+    importandoMaquina,
+    mensagemImportacaoMaquina,
     isRoebel,
     isMultiespira,
     setoresCatalogo,
@@ -408,11 +475,16 @@ export function useOrcamentoEditor(initialData: OrcamentoEditorInitialData) {
     recarregarMateriais,
     podeAvancar,
     setDadosGerais,
+    importarMateriaisDaMaquina,
     setGeometria,
+    setVariacoesBobina,
+    setPossuiVariosTamanhosBobina,
     copiarFundoParaTopo,
     setMaterial,
     setParametro,
     setItemManual,
+    setFerramenta,
+    setFixacoesCura,
     toggleSetor,
     limparEscopo,
     toggleItem,

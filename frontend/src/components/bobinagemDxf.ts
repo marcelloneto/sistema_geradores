@@ -1,4 +1,4 @@
-import type { BobinagemVisualSecao } from "./BobinagemSecaoSvg";
+import type { BobinagemVisualSecao, EnchimentoRanhura } from "./BobinagemSecaoSvg";
 
 const RAIO_CANTO_MM = 0.25;
 const COR_DXF = {
@@ -183,6 +183,134 @@ export function baixarDxfBobinagem(secao: BobinagemVisualSecao): void {
   const link = document.createElement("a");
   link.href = url;
   link.download = nomeArquivo(secao);
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+
+function deslocarEntidades(entidades: string, dx: number, dy: number): string {
+  const linhas = entidades.split(/\r?\n/);
+  for (let i = 0; i + 1 < linhas.length; i += 2) {
+    const codigo = linhas[i].trim();
+    const valor = Number(linhas[i + 1]);
+    if (!Number.isFinite(valor)) continue;
+    if (codigo === "10" || codigo === "11") linhas[i + 1] = numeroDxf(valor + dx);
+    if (codigo === "20" || codigo === "21") linhas[i + 1] = numeroDxf(valor + dy);
+  }
+  return linhas.join("\r\n");
+}
+
+function retanguloDxf(x: number, y: number, w: number, h: number, cor: number): string {
+  return linha(x, y, x + w, y, cor)
+    + linha(x + w, y, x + w, y + h, cor)
+    + linha(x + w, y + h, x, y + h, cor)
+    + linha(x, y + h, x, y, cor);
+}
+
+function espelharVerticalDxf(entidades: string, altura: number): string {
+  const linhas = entidades.split(/\r?\n/);
+  let anguloInicio: number | null = null;
+  let indiceInicio = -1;
+  for (let i = 0; i + 1 < linhas.length; i += 2) {
+    const codigo = linhas[i].trim();
+    const valor = Number(linhas[i + 1]);
+    if (!Number.isFinite(valor)) continue;
+    if (codigo === "20" || codigo === "21") linhas[i + 1] = numeroDxf(altura - valor);
+    if (codigo === "50") { anguloInicio = valor; indiceInicio = i + 1; }
+    if (codigo === "51" && anguloInicio !== null) {
+      const normalizar = (n: number) => ((n % 360) + 360) % 360;
+      const fimOriginal = valor;
+      linhas[indiceInicio] = numeroDxf(normalizar(360 - fimOriginal));
+      linhas[i + 1] = numeroDxf(normalizar(360 - anguloInicio));
+      anguloInicio = null;
+      indiceInicio = -1;
+    }
+  }
+  return linhas.join("\r\n");
+}
+
+function gerarEntidadesEnchimento(dados: EnchimentoRanhura): string {
+  if (!dados.valido || !dados.cunha || !dados.componentes) {
+    throw new Error(dados.aviso || "O enchimento nao possui geometria valida.");
+  }
+  const entidades: string[] = [];
+  const largura = dados.largura_mm || 0;
+  const altura = dados.altura_total_mm || 0;
+  const contorno = dados.contorno_ranhura || [];
+  if (contorno.length > 1) {
+    for (let i = 0; i < contorno.length - 1; i++) {
+      const atual = contorno[i];
+      const proximo = contorno[i + 1];
+      entidades.push(linha(atual.x, atual.y, proximo.x, proximo.y, 8));
+    }
+  } else {
+    entidades.push(linha(0, 0, 0, altura, 8));
+    entidades.push(linha(0, altura, largura, altura, 8));
+    entidades.push(linha(largura, altura, largura, 0, 8));
+  }
+
+  const cunha = dados.cunha;
+  if (cunha.tipo === "oblongo") {
+    entidades.push(contornoArredondado(cunha.x_mm, cunha.y_mm, cunha.largura_mm, cunha.altura_mm, cunha.raio_mm, 6));
+  } else {
+    if (cunha.pontos.length < 3) throw new Error("A forma da cunha esta incompleta.");
+    for (let i = 0; i < cunha.pontos.length; i++) {
+      const atual = cunha.pontos[i];
+      const proximo = cunha.pontos[(i + 1) % cunha.pontos.length];
+      entidades.push(linha(atual.x, atual.y, proximo.x, proximo.y, 6));
+    }
+  }
+
+  for (const componente of dados.componentes) {
+    if (componente.tipo === "calco") {
+      entidades.push(retanguloDxf(componente.x_mm, componente.y_mm, componente.largura_mm, componente.altura_desenho_mm, 2));
+    } else if (componente.secao) {
+      entidades.push(deslocarEntidades(gerarEntidades(componente.secao), componente.x_mm, componente.y_mm));
+    }
+  }
+  return espelharVerticalDxf(entidades.join(""), altura);
+}
+
+export function gerarDxfEnchimentoRanhura(dados: EnchimentoRanhura): string {
+  const tabelas = [
+    "0", "SECTION", "2", "TABLES",
+    "0", "TABLE", "2", "LTYPE", "70", "1",
+    "0", "LTYPE", "2", "CONTINUOUS", "70", "0", "3", "Solid line", "72", "65", "73", "0", "40", "0",
+    "0", "ENDTAB",
+    "0", "TABLE", "2", "LAYER", "70", "1",
+    "0", "LAYER", "2", "0", "70", "0", "62", "7", "6", "CONTINUOUS",
+    "0", "ENDTAB", "0", "ENDSEC",
+  ].join("\r\n") + "\r\n";
+  return [
+    "0", "SECTION", "2", "HEADER", "9", "$ACADVER", "1", "AC1009", "0", "ENDSEC", "",
+    tabelas,
+    "0\r\nSECTION\r\n2\r\nENTITIES\r\n",
+    gerarEntidadesEnchimento(dados),
+    "0\r\nENDSEC\r\n0\r\nEOF\r\n",
+  ].join("");
+}
+
+export function nomeArquivoEnchimentoRanhura(dados: EnchimentoRanhura, agora: Date = new Date()): string {
+  const ano = agora.getFullYear();
+  const mes = String(agora.getMonth() + 1).padStart(2, "0");
+  const dia = String(agora.getDate()).padStart(2, "0");
+  const data = `${ano}-${mes}-${dia}`;
+  const maquinaBruta = String(dados.maquina_nome || "").trim();
+  const maquinaLimpa = maquinaBruta
+    .replace(/[\\/:*?"<>|]+/g, "-")
+    .replace(/\s+/g, " ")
+    .trim();
+  return maquinaLimpa
+    ? `enchimento de ranhura - ${maquinaLimpa} - ${data}.dxf`
+    : `enchimento de ranhura - ${data}.dxf`;
+}
+
+export function baixarDxfEnchimentoRanhura(dados: EnchimentoRanhura): void {
+  const arquivo = new Blob([gerarDxfEnchimentoRanhura(dados)], { type: "application/dxf;charset=utf-8" });
+  const url = URL.createObjectURL(arquivo);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = nomeArquivoEnchimentoRanhura(dados);
   link.click();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

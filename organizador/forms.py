@@ -111,6 +111,11 @@ class OrdemServicoForm(forms.ModelForm):
                     "Define o padrão de codificação de toda a OS. Após criar o primeiro item, não poderá mais ser alterado."
                 )
         if 'descricao' in self.fields:
+            self.fields['descricao'].label = 'Título nos Documentos / Complemento (opcional)'
+            self.fields['descricao'].help_text = (
+                'Se preenchido, substitui o Nome da OS nos títulos dos documentos '
+                '(sem alterar o nome da pasta). Deixe vazio para usar o Nome da OS oficial.'
+            )
             self.fields['descricao'].widget.attrs.setdefault(
                 'placeholder', 'Opcional (padrão: usa o Nome da OS oficial)'
             )
@@ -164,22 +169,45 @@ class ConjuntoForm(forms.ModelForm):
         _configurar_campo_usuario(self, 'criado_por', obrigatorio=True)
 
 
+def rotulo_conjunto(conjunto):
+    return f"{conjunto.acronimo_vv} - {conjunto.titulo_1 or 'Geral'}"
+
+
+def queryset_subconjuntos_os(os_pai):
+    if os_pai is None:
+        return Subconjunto.objects.none()
+    qs = Subconjunto.objects.filter(conjunto__os=os_pai).select_related("conjunto__os")
+    if os_pai.eh_modelo_2:
+        return qs.filter(acronimo_uu="000").order_by("conjunto__acronimo_vv")
+    return qs.exclude(acronimo_uu="000").order_by("conjunto__acronimo_vv", "acronimo_uu")
+
+
+def garantir_subconjuntos_internos(os_pai):
+    if os_pai is None or not os_pai.eh_modelo_2:
+        return
+    existentes = queryset_subconjuntos_os(os_pai).values("conjunto_id")
+    for componente in os_pai.conjuntos.exclude(pk__in=existentes):
+        Subconjunto.objects.get_or_create(
+            conjunto=componente, acronimo_uu="000", defaults={"criado_por": componente.criado_por},
+        )
+
+
 class SubconjuntoForm(forms.ModelForm):
     class Meta:
         model = Subconjunto
         fields = ['conjunto', 'acronimo_uu', 'titulo_2', 'criado_por']
 
-    def __init__(self, *args, **kwargs):
-        conjunto_pai = kwargs.pop('conjunto_pai', None)
+    def __init__(self, *args, os_pai=None, conjunto_pai=None, **kwargs):
         super().__init__(*args, **kwargs)
+        ref = conjunto_pai or (self.instance.conjunto if self.instance.conjunto_id else None)
+        os_alvo = os_pai or (ref.os if ref else None)
+        campo = self.fields['conjunto']
+        campo.queryset = Conjunto.objects.filter(os=os_alvo).order_by('acronimo_vv') if os_alvo else Conjunto.objects.none()
+        campo.label_from_instance = rotulo_conjunto
         if conjunto_pai:
-            self.fields['conjunto'].queryset = Conjunto.objects.filter(pk=conjunto_pai.pk)
-            self.fields['conjunto'].empty_label = None
-            self.fields['conjunto'].initial = conjunto_pai
-            if not (self.instance and self.instance.pk) and not self.is_bound:
-                proximo = conjunto_pai.proximo_codigo_subconjunto()
-                self.initial.setdefault('acronimo_uu', proximo)
-                self.fields['acronimo_uu'].initial = self.initial['acronimo_uu']
+            self.initial.setdefault('conjunto', conjunto_pai.pk)
+            if not self.instance.pk and not self.is_bound:
+                self.initial.setdefault('acronimo_uu', conjunto_pai.proximo_codigo_subconjunto())
         self.fields['acronimo_uu'].widget.attrs.setdefault('placeholder', 'Ex.: 01, 02...')
         _configurar_campo_usuario(self, 'criado_por', obrigatorio=True)
 
@@ -189,56 +217,28 @@ class ItemForm(forms.ModelForm):
         model = Item
         fields = ['subconjunto', 'acronimo_tt', 'titulo_3', 'criado_por']
 
-    def __init__(self, *args, **kwargs):
-        subconjunto_pai = kwargs.pop('subconjunto_pai', None)
+    def __init__(self, *args, os_pai=None, subconjunto_pai=None, **kwargs):
         super().__init__(*args, **kwargs)
-        sub_ref = subconjunto_pai or (
-            self.instance.subconjunto if getattr(self.instance, 'subconjunto_id', None) else None
-        )
-        if sub_ref:
-            os_alvo = sub_ref.conjunto.os
-            if sub_ref.conjunto.eh_modelo_2:
-                # Garante que todos os componentes desta OS possuam o subconjunto interno '000'
-                for conj in os_alvo.conjuntos.all():
-                    Subconjunto.objects.get_or_create(
-                        conjunto=conj,
-                        acronimo_uu='000',
-                        defaults={'titulo_2': '', 'criado_por': conj.criado_por or ''},
-                    )
-                self.fields['subconjunto'].queryset = (
-                    Subconjunto.objects.filter(conjunto__os=os_alvo, acronimo_uu='000')
-                    .select_related('conjunto')
-                    .order_by('conjunto__acronimo_vv')
-                )
-                self.fields['subconjunto'].empty_label = None
-                self.fields['subconjunto'].label = 'Componente'
-                self.fields['subconjunto'].label_from_instance = (
-                    lambda s: f"{s.conjunto.acronimo_vv} - {s.conjunto.titulo_1}"
-                    if s.conjunto.titulo_1
-                    else f"{s.conjunto.acronimo_vv} - Geral"
-                )
-                self.fields['acronimo_tt'].label = 'Nº do Item (TTT)'
-                self.fields['acronimo_tt'].widget.attrs['placeholder'] = 'Ex.: 001, 002...'
-                self.fields['titulo_3'].label = 'Nome do Item'
-                self.fields['titulo_3'].widget.attrs['placeholder'] = 'Ex.: Enrolamento do Estator / Montagem'
-            else:
-                self.fields['subconjunto'].queryset = (
-                    Subconjunto.objects.filter(conjunto=sub_ref.conjunto)
-                    .exclude(acronimo_uu='000')
-                    .select_related('conjunto')
-                    .order_by('acronimo_uu')
-                )
-                self.fields['subconjunto'].empty_label = None
-                self.fields['acronimo_tt'].widget.attrs.setdefault('placeholder', 'Ex.: 01, 02...')
-
-            if subconjunto_pai:
-                self.fields['subconjunto'].initial = subconjunto_pai
-                if not (self.instance and self.instance.pk) and not self.is_bound:
-                    proximo = subconjunto_pai.proximo_codigo_item()
-                    self.initial.setdefault('acronimo_tt', proximo)
-                    self.fields['acronimo_tt'].initial = self.initial['acronimo_tt']
+        ref = subconjunto_pai or (self.instance.subconjunto if self.instance.subconjunto_id else None)
+        os_alvo = os_pai or (ref.conjunto.os if ref else None)
+        garantir_subconjuntos_internos(os_alvo)
+        campo = self.fields['subconjunto']
+        campo.queryset = queryset_subconjuntos_os(os_alvo)
+        if os_alvo and os_alvo.eh_modelo_2:
+            campo.label = 'Componente'
+            campo.label_from_instance = lambda sub: rotulo_conjunto(sub.conjunto)
+            self.fields['acronimo_tt'].label = 'Nº do Item (TTT)'
+            self.fields['acronimo_tt'].widget.attrs['placeholder'] = 'Ex.: 001, 002...'
+            self.fields['titulo_3'].label = 'Nome do Item'
+            self.fields['titulo_3'].widget.attrs['placeholder'] = 'Ex.: Enrolamento do Estator / Montagem'
         else:
+            campo.label_from_instance = lambda sub: f"{sub.conjunto.acronimo_vv} / {sub.acronimo_uu} - {sub.titulo_2 or 'Geral'}"
             self.fields['acronimo_tt'].widget.attrs.setdefault('placeholder', 'Ex.: 01, 02...')
+
+        if subconjunto_pai:
+            self.initial.setdefault('subconjunto', subconjunto_pai.pk)
+            if not self.instance.pk and not self.is_bound:
+                self.initial.setdefault('acronimo_tt', subconjunto_pai.proximo_codigo_item())
         _configurar_campo_usuario(self, 'criado_por', obrigatorio=True)
 
 
@@ -263,15 +263,30 @@ class DocumentoItemForm(forms.ModelForm):
             'data_emissao_final': forms.DateInput(attrs={'type': 'date'}),
         }
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, os_pai=None, **kwargs):
         super().__init__(*args, **kwargs)
-        item_obj = None
-        if self.instance and self.instance.pk:
-            item_obj = self.instance.item
-        elif self.initial.get('item'):
-            item_obj = self.initial.get('item')
+        item_obj = self.instance.item if self.instance.item_id else self.initial.get('item')
+        if item_obj and not isinstance(item_obj, Item):
+            try:
+                item_obj = Item.objects.select_related('subconjunto__conjunto__os').filter(pk=item_obj).first()
+            except (ValueError, TypeError):
+                item_obj = None
+        os_alvo = os_pai or (item_obj.subconjunto.conjunto.os if item_obj else None)
+        self.fields['item'].queryset = (
+            Item.objects.filter(subconjunto__conjunto__os=os_alvo)
+            .select_related('subconjunto__conjunto')
+            .order_by('subconjunto__conjunto__acronimo_vv', 'subconjunto__acronimo_uu', 'acronimo_tt')
+            if os_alvo else Item.objects.none()
+        )
+        if os_alvo:
+            def rotulo_item(item):
+                sub = item.subconjunto
+                prefixo = sub.conjunto.acronimo_vv if os_alvo.eh_modelo_2 else f"{sub.conjunto.acronimo_vv} / {sub.acronimo_uu}"
+                return f"{prefixo} / {item.acronimo_tt} - {item.titulo_3 or 'Geral'}"
 
-        if item_obj and item_obj.subconjunto.conjunto.eh_modelo_2:
+            self.fields['item'].label_from_instance = rotulo_item
+
+        if os_alvo and os_alvo.eh_modelo_2:
             self.fields['esconder_titulo_2'].label = 'Ocultar nome do Componente'
             self.fields['esconder_titulo_3'].label = 'Ocultar nome do Item'
             self.fields['titulo_2_custom'].label = 'Componente customizado (Opcional)'

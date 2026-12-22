@@ -79,7 +79,7 @@ def gerar_modelo_planilha_excel(os_obj: OrdemServico, modelo: str = Conjunto.MOD
         c.border = thin
 
     yyyy = os_obj.numero_doc
-    nome_os_up = os_obj.nome_os.upper()
+    nome_os_up = os_obj.titulo_documentos.upper()
     if modelo == Conjunto.MODELO_1:
         exemplos = [
             ["0001", "Ativo", "INSIGHT", "ELÉTRICA", nome_os_up, "", "", "CRONOGRAMA", "CRO", yyyy, "01", "01", "01", f"CRO.{yyyy}.01.01.01", "R00", "Não iniciado", os_obj.criado_por or "", "", ""],

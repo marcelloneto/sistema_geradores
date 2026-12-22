@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+from urllib.parse import unquote
+
 from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
@@ -20,6 +23,42 @@ from .os_serializacao import (
     _obter_opcoes_responsaveis,
     _serializar_conjuntos_os,
 )
+
+MODOS_VISUALIZACAO_VALIDOS = ("hierarquia", "lista")
+CAMPOS_ORDENACAO_VALIDOS = ("codigo", "titulo", "responsavel", "data")
+DIRECOES_ORDENACAO_VALIDAS = ("asc", "desc")
+
+
+def _chave_cookie_visualizacao(user) -> str:
+    if user and getattr(user, "is_authenticated", False) and getattr(user, "pk", None):
+        return f"organizador_vis_u{user.pk}"
+    return "organizador_vis_anon"
+
+
+def _ler_preferencias_visualizacao(request) -> dict[str, str]:
+    padrao = {"modo": "hierarquia", "ordenar_por": "codigo", "direcao": "asc"}
+    chave = _chave_cookie_visualizacao(getattr(request, "user", None))
+    bruto = request.COOKIES.get(chave)
+    if not bruto:
+        return padrao
+    try:
+        dados = json.loads(unquote(bruto))
+    except (TypeError, ValueError):
+        return padrao
+    if not isinstance(dados, dict):
+        return padrao
+    modo = dados.get("modo") if dados.get("modo") in MODOS_VISUALIZACAO_VALIDOS else padrao["modo"]
+    ordenar_por = (
+        dados.get("ordenar_por")
+        if dados.get("ordenar_por") in CAMPOS_ORDENACAO_VALIDOS
+        else padrao["ordenar_por"]
+    )
+    direcao = (
+        dados.get("direcao")
+        if dados.get("direcao") in DIRECOES_ORDENACAO_VALIDAS
+        else padrao["direcao"]
+    )
+    return {"modo": modo, "ordenar_por": ordenar_por, "direcao": direcao}
 
 
 def detalhe_os_view(request, os_id):
@@ -46,6 +85,7 @@ def detalhe_os_view(request, os_id):
             "numero_os": os_obj.numero_os,
             "numero_doc": os_obj.numero_doc,
             "nome_os": os_obj.nome_os,
+            "titulo_documentos": os_obj.titulo_documentos,
             "descricao": os_obj.descricao or os_obj.nome_os or "",
             "cliente": (
                 oc.cliente.nome
@@ -77,7 +117,10 @@ def detalhe_os_view(request, os_id):
             "responsaveis": _obter_opcoes_responsaveis(os_obj),
             "componentes_sugeridos": _componentes_sugeridos_para_os(os_obj),
         },
+        "usuario_atual_id": request.user.pk if request.user.is_authenticated else None,
         "usuario_atual_nome": usuario_atual_nome,
+        "cookie_visualizacao_nome": _chave_cookie_visualizacao(request.user),
+        "preferencias_visualizacao": _ler_preferencias_visualizacao(request),
         "filtros_iniciais": {
             "q": request.GET.get("q", "").strip(),
             "conjuntos": request.GET.getlist("conjunto"),
@@ -90,6 +133,9 @@ def detalhe_os_view(request, os_id):
             "lista_os": reverse("organizador:lista_os"),
             "portal_home": reverse("portal:home"),
             "novo_conjunto": reverse("organizador:cadastrar_conjunto", args=[os_obj.id]),
+            "novo_subconjunto": reverse("organizador:cadastrar_subconjunto_os", args=[os_obj.id]),
+            "novo_item": reverse("organizador:cadastrar_item_os", args=[os_obj.id]),
+            "novo_documento": reverse("organizador:cadastrar_documento_os", args=[os_obj.id]),
             "editar_os": reverse("organizador:editar_os", args=[os_obj.id]),
             "exportar_excel": reverse("organizador:exportar_relatorio_excel", args=[os_obj.id]),
             "importar_excel": reverse("organizador:importar_excel", args=[os_obj.id]),

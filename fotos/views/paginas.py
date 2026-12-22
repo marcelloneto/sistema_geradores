@@ -11,6 +11,7 @@ from cadastros.models import OrdemServico
 def lista_os(request):
     initial_data = {
         "api_os": reverse("fotos:api_os"),
+        "portal_home": reverse("portal:home"),
         "hoje": timezone.localdate().isoformat(),
         "csrf_token": get_token(request),
     }

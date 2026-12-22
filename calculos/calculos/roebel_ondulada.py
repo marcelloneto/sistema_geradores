@@ -1,6 +1,17 @@
 from decimal import Decimal, ROUND_CEILING
 import math
 
+from .armalon import calcular_manta_antiaderente
+from .isolacao_entre_colunas import calcular_isolacao_entre_colunas
+from .isolacao_transposicao import calcular_isolacao_transposicao
+from .massa_isolacao import anexar_massa_isolacao, obter_metros_por_kg_isolacao
+from .quimicos import explodir_componentes_quimico
+from .rolos_fita import (
+    POLITICA_ROLOS_PADRAO,
+    POLITICA_ROLOS_PERDA_FIXA,
+    calcular_rolos_fita_com_perda,
+)
+
 
 class BarraRoebelOndulada:
     """
@@ -19,7 +30,8 @@ class BarraRoebelOndulada:
         condutor,
         iso_condutores=None,
         iso_principal=None,
-        consolidacao_condutores=None,  # Ex.: Iso 3004 A/B (ResinaVerniz)
+        consolidacao_condutores=None,  # Ex.: ResinaVerniz
+        fita_condutiva=None,
         fita_semicondutiva=None,
         fita_fibra_vidro=None,
         armalon_adesivado=None,
@@ -31,14 +43,20 @@ class BarraRoebelOndulada:
         massa_condutiva=None,
         isolacao_entre_colunas=None,
         tipo_construcao: str = "simples",
-        comprimento_transposicao_mm=40,
+        comprimento_transposicao_mm=None,
         n_transposicao=None,
         parametros: dict | None = None,
+        protecao_forma_sem_adesivo=None,
+        tinta_acabamento=None,
+        lamina_solda=None,
+        altura_feixe_entre_colunas_mm=None,
+        fonte_altura_entre_colunas: str = "geometria_roebel",
     ):
         self.dados_estator = dados_estator or {}
         self.dados_geometricos = dados_geometricos or {}
         self.dados_croqui = dados_croqui or {}
         self.parametros = parametros or {}
+        self.politica_rolos_fita = str(self.parametros.get("politica_rolos_fita") or POLITICA_ROLOS_PADRAO)
 
         # Lista estruturada de alertas/pendências para exibição na tela
         self.pendencias: list[dict] = []
@@ -47,14 +65,23 @@ class BarraRoebelOndulada:
         self.condutor = condutor
         self.iso_condutores = iso_condutores
         self.iso_entre_colunas = isolacao_entre_colunas
+        self._altura_feixe_entre_colunas_override = altura_feixe_entre_colunas_mm
+        self._fonte_altura_entre_colunas = fonte_altura_entre_colunas or "geometria_roebel"
         self.tipo_construcao = tipo_construcao or "simples"
-        self.comprimento_transposicao_mm = self._dec(comprimento_transposicao_mm)
-        self.n_transposicao = n_transposicao
+        self._comprimento_transposicao_mm_origem = comprimento_transposicao_mm
+        self._n_transposicao_origem = n_transposicao
+        self.comprimento_transposicao_mm = None
+        self.n_transposicao = None
+        self._transposicao_valida = True
         self.iso_principal = iso_principal
         self.consolidacao_condutores = consolidacao_condutores
+        self.fita_condutiva = fita_condutiva
         self.fita_semicondutiva = fita_semicondutiva
         self.fita_fibra_vidro = fita_fibra_vidro
         self.armalon_adesivado = armalon_adesivado
+        self.protecao_forma_sem_adesivo = protecao_forma_sem_adesivo
+        self.tinta_acabamento = tinta_acabamento
+        self.lamina_solda = lamina_solda
         self.termoretratil = termoretratil
         self.verniz_condutivo = verniz_condutivo
         self.resina_cy = resina_cy
@@ -76,23 +103,6 @@ class BarraRoebelOndulada:
         self.ranhura_largura_mm = self._dec(self.dados_geometricos.get("ranhura_b"))
         self.ranhura_altura_mm = self._dec(self.dados_geometricos.get("ranhura_c"))
         self.folga_ranhura_mm = self._dec(self.parametros.get("folga_ranhura_mm", "0"))
-        try:
-            transposicoes = self.n_transposicao if self.n_transposicao is not None else self.n_condutores * 2
-            transposicoes_decimal = Decimal(str(transposicoes))
-            self._transposicao_valida = (
-                transposicoes_decimal >= 0
-                and transposicoes_decimal == transposicoes_decimal.to_integral_value()
-            )
-            self.n_transposicao = int(transposicoes_decimal) if self._transposicao_valida else 0
-        except Exception:
-            self._transposicao_valida = False
-            self.n_transposicao = 0
-        if not self._transposicao_valida:
-            self._registrar_pendencia(
-                "Isola??o da transposi??o",
-                "A quantidade de transposi??es deve ser um inteiro n?o negativo.",
-                tipo="erro",
-            )
 
         margem_pct = self._dec(self.parametros.get("margem_seguranca_pct", "10"))
         self.fator_margem = Decimal("1") + (margem_pct / Decimal("100"))
@@ -112,11 +122,14 @@ class BarraRoebelOndulada:
         # Executa todos os cálculos com verificação de dependências
         self._calcular_cobre()
         self._calcular_geometria_barra()
+        self._calcular_isolacao_entre_colunas()
         self._calcular_isolacao_transposicao()
         self._calcular_isolacao_principal()
+        self._calcular_fita_condutiva()
         self._calcular_fita_semicondutiva()
         self._calcular_fita_fibra_vidro()
         self._calcular_armalon()
+        self._calcular_protecao_forma_sem_adesivo()
         self._calcular_termoretratil()
         self._calcular_quimicos_e_solda()
 
@@ -207,31 +220,7 @@ class BarraRoebelOndulada:
         return True, None
 
     def _explodir_sistema_componentes(self, material_quimico, kg_total: Decimal, kg_total_margem: Decimal) -> list[dict]:
-        if material_quimico is None or isinstance(material_quimico, dict):
-            return []
-        if not hasattr(material_quimico, "componentes_mistura"):
-            return []
-
-        itens = list(material_quimico.componentes_mistura.select_related("componente").all())
-        if not itens:
-            return []
-
-        soma_partes = sum((self._dec(item.proporcao) for item in itens), Decimal("0"))
-        if soma_partes <= 0:
-            return []
-
-        resultado = []
-        for item in itens:
-            fracao = self._dec(item.proporcao) / soma_partes
-            resultado.append({
-                "papel": item.get_papel_display(),
-                "codigo_material": item.componente.codigo_material,
-                "nome": item.componente.nome,
-                "proporcao": item.proporcao,
-                "kg_total": kg_total * fracao,
-                "kg_total_margem": kg_total_margem * fracao,
-            })
-        return resultado
+        return explodir_componentes_quimico(material_quimico, kg_total, kg_total_margem)
 
     # ==========================================================================
     # 1. COBRE (Área, Comprimento e Peso)
@@ -350,7 +339,7 @@ class BarraRoebelOndulada:
             if distribuicao_invalida:
                 self.motivo_geometria_invalida = "A distribuicao Roebel exige N par; a variante dupla exige N >= 4."
             elif transposicao_sem_espessura:
-                self.motivo_geometria_invalida = "O material de transposi??o selecionado precisa ter espessura positiva cadastrada."
+                self.motivo_geometria_invalida = "O material de transposição selecionado precisa ter espessura positiva cadastrada."
             elif colunas_sem_espessura:
                 self.motivo_geometria_invalida = "O material entre colunas selecionado precisa ter espessura positiva cadastrada."
             if valido_cond:
@@ -471,11 +460,12 @@ class BarraRoebelOndulada:
         if exigir_espessura:
             campos_req.append(("espessura_mm", "Espessura (mm)"))
 
+        usa_massa_kg = obter_metros_por_kg_isolacao(fita) is not None
         valido, erro = self._validar_material_e_campos(
             nome_item,
             fita,
             campos_obrigatorios=campos_req,
-            campos_opcionais_aviso=[("comprimento_rolo_m", "Comprimento do rolo (m)")],
+            campos_opcionais_aviso=None if usa_massa_kg else [("comprimento_rolo_m", "Comprimento do rolo (m)")],
         )
         if not valido:
             return self._resultado_fita_indisponivel(erro)
@@ -512,13 +502,58 @@ class BarraRoebelOndulada:
         else:
             rolos_barra = rolos_barra_margem = rolos_total = rolos_total_margem = 0
 
-        return {
+        campos_politica: dict = {}
+        if self.politica_rolos_fita == POLITICA_ROLOS_PERDA_FIXA:
+            calc_rolos = calcular_rolos_fita_com_perda(
+                metros_total=metros_total,
+                metros_total_margem=metros_total_margem,
+                quantidade_pecas=self.n_barras,
+                comprimento_rolo_m=comprimento_rolo_m,
+            )
+            rolos_total = calc_rolos["rolos_total"]
+            rolos_total_margem = calc_rolos["rolos_total_margem"]
+            campos_politica = {
+                "politica_rolos": calc_rolos["politica_rolos"],
+                "perda_por_peca_m": calc_rolos["perda_por_peca_m"],
+                "quantidade_pecas": calc_rolos["quantidade_pecas"],
+                "perda_metros": calc_rolos["perda_metros"],
+                "rolos_disponiveis": calc_rolos["rolos_disponiveis"],
+                "rolos_equivalentes_consumo": calc_rolos["rolos_equivalentes_consumo"],
+                "rolos_equivalentes_consumo_margem": calc_rolos["rolos_equivalentes_consumo_margem"],
+                "rolos_extras_perda": calc_rolos["rolos_extras_perda"],
+                "rolos_equivalentes_total": calc_rolos["rolos_equivalentes_total"],
+                "rolos_equivalentes_total_margem": calc_rolos["rolos_equivalentes_total_margem"],
+            }
+
+        aviso_rolo = (
+            "Comprimento do rolo (m) não cadastrado no material — quantidade de rolos não calculada."
+            if comprimento_rolo_m <= 0 and metros_total_margem > 0 and not usa_massa_kg
+            else None
+        )
+        return anexar_massa_isolacao({
             "calculavel": True,
             "motivo_indisponivel": None,
+            "aviso": aviso_rolo,
             "material": fita,
+            "comprimento_rolo_m": comprimento_rolo_m,
             "voltas_barra": self._ceil_int(voltas_totais_exact),
             "camadas": n_camadas,
             "sobreposicao_pct": sobreposicao_pct,
+            "base_calculo": {
+                "largura_fita_mm": largura_fita_mm,
+                "espessura_fita_mm": self._dec(self._get_attr(fita, "espessura_mm")),
+                "comprimento_rolo_m": comprimento_rolo_m,
+                "sobreposicao_pct": sobreposicao_pct,
+                "passo_fita_mm": passo_mm,
+                "camadas": n_camadas,
+                "espessura_parede_mm": self.parede_isolacao_mm,
+                "voltas_calculadas": voltas_totais_exact,
+                "n_barras": self.n_barras,
+                "trechos": [
+                    {"comprimento_mm": comp_trecho_mm, "perimetro_mm": perimetro_mm}
+                    for comp_trecho_mm, perimetro_mm in trechos
+                ],
+            },
             "metros_barra": metros_barra,
             "metros_barra_margem": metros_barra_margem,
             "metros_total": metros_total,
@@ -527,40 +562,72 @@ class BarraRoebelOndulada:
             "rolos_barra_margem": rolos_barra_margem,
             "rolos_total": rolos_total,
             "rolos_total_margem": rolos_total_margem,
-        }
+            **campos_politica,
+        }, fita)
 
     # ==========================================================================
-    # 3. FITA ISOLANTE PRINCIPAL (PREPREG)
+    # 3. ISOLAÇÃO ENTRE COLUNAS E TRANSPOSIÇÃO / FITA ISOLANTE PRINCIPAL
     # ==========================================================================
-    def _calcular_isolacao_transposicao(self):
-        material = self.iso_condutores
-        metros_barra = (
-            self.comprimento_transposicao_mm * Decimal(self.n_transposicao) / Decimal("1000")
-        )
-        metros_total = metros_barra * Decimal(self.n_barras)
-        metros_total_margem = self._com_margem(metros_total)
-        comprimento_rolo = self._dec(self._get_attr(material, "comprimento_rolo_m"))
-        if not self._transposicao_valida:
-            motivo = "A quantidade de transposi??es deve ser um inteiro n?o negativo."
-        elif material is None:
-            motivo = "Material de isola??o da transposi??o n?o selecionado."
-        elif self.comprimento_transposicao_mm <= 0:
-            motivo = "O comprimento por transposi??o deve ser positivo."
+    def _calcular_isolacao_entre_colunas(self):
+        if self._altura_feixe_entre_colunas_override is not None:
+            altura_feixe = self._altura_feixe_entre_colunas_override
+            fonte_altura = self._fonte_altura_entre_colunas
+            motivo_alt = None
+        elif self.geometria_valida:
+            altura_feixe = self.altura_feixe_reta_mm
+            fonte_altura = "geometria_roebel"
+            motivo_alt = None
         else:
-            motivo = None
+            altura_feixe = None
+            fonte_altura = "geometria_roebel"
+            motivo_alt = (
+                f"Altura interna do feixe na parte reta indisponível: {self.motivo_geometria_invalida}"
+                if self.motivo_geometria_invalida
+                else None
+            )
 
-        self.resultado_iso_transposicao = {
-            "calculavel": motivo is None,
-            "motivo_indisponivel": motivo,
-            "material": material,
-            "comprimento_transposicao_mm": self.comprimento_transposicao_mm,
-            "n_transposicao": self.n_transposicao,
-            "metros_barra": metros_barra,
-            "metros_barra_margem": self._com_margem(metros_barra),
-            "metros_total": metros_total,
-            "metros_total_margem": metros_total_margem,
-            "rolos_total_margem": self._ceil_int(metros_total_margem / comprimento_rolo) if comprimento_rolo > 0 else 0,
-        }
+        resultado = calcular_isolacao_entre_colunas(
+            material=self.iso_entre_colunas,
+            altura_feixe_reta_mm=altura_feixe,
+            comprimento_total_barra_mm=self.comprimento_total_cobre_mm,
+            n_barras=self.n_barras,
+            fator_margem=self.fator_margem,
+            fonte_altura=fonte_altura,
+            cotas_comprimento={
+                "L": self.L,
+                "A": self.A,
+                "B": self.B,
+                "C": self.C,
+                "D": self.D,
+            },
+            motivo_altura_indisponivel=motivo_alt,
+        )
+        for pendencia in resultado.get("pendencias") or []:
+            self._registrar_pendencia(
+                pendencia["item"],
+                pendencia["motivo"],
+                tipo=pendencia.get("tipo", "erro"),
+            )
+        self.resultado_iso_entre_colunas = resultado
+
+    def _calcular_isolacao_transposicao(self):
+        resultado = calcular_isolacao_transposicao(
+            material=self.iso_condutores,
+            comprimento_transposicao_mm=self._comprimento_transposicao_mm_origem,
+            n_transposicao=self._n_transposicao_origem,
+            n_barras=self.n_barras,
+            fator_margem=self.fator_margem,
+        )
+        self.comprimento_transposicao_mm = resultado["comprimento_transposicao_mm"]
+        self.n_transposicao = resultado["n_transposicao"]
+        self._transposicao_valida = resultado["calculavel"] or resultado["n_transposicao"] is not None
+        for pendencia in resultado.get("pendencias") or []:
+            self._registrar_pendencia(
+                pendencia["item"],
+                pendencia["motivo"],
+                tipo=pendencia.get("tipo", "erro"),
+            )
+        self.resultado_iso_transposicao = resultado
 
     def _calcular_isolacao_principal(self):
         sobreposicao_pct = self._dec(self.parametros.get("sobreposicao_iso_principal_pct", "50"))
@@ -588,8 +655,23 @@ class BarraRoebelOndulada:
         )
 
     # ==========================================================================
-    # 4. FITA SEMICONDUTIVA
+    # 4. FITA CONDUTIVA E SEMICONDUTIVA
     # ==========================================================================
+    def _calcular_fita_condutiva(self):
+        sobreposicao_pct = self._dec(self.parametros.get("sobreposicao_fita_condutiva_pct", "50"))
+        camadas = self._dec(self.parametros.get("camadas_condutiva", "1"))
+        trechos = [
+            (self.comprimento_parte_reta_mm, self.perimetro_ext_reta_mm),
+        ]
+        self.resultado_fita_condutiva = self._calcular_aplicacao_fita(
+            nome_item="Fita Condutiva",
+            fita=self.fita_condutiva,
+            sobreposicao_pct=sobreposicao_pct,
+            n_camadas=camadas,
+            trechos=trechos,
+            exigir_espessura=False,
+        )
+
     def _calcular_fita_semicondutiva(self):
         sobreposicao_pct = self._dec(self.parametros.get("sobreposicao_semicondutiva_pct", "50"))
         camadas = self._dec(self.parametros.get("camadas_semicondutiva", "1"))
@@ -633,58 +715,103 @@ class BarraRoebelOndulada:
     # 6. ARMALON ADESIVADO
     # ==========================================================================
     def _calcular_armalon(self):
+        folga = self._dec(self.parametros.get("folga_tira_armalon_mm", "0"))
         if not self.geometria_valida:
-            msg = f"Não é possível calcular Armalon Adesivado: {self.motivo_geometria_invalida}"
-            self.resultado_armalon = {"calculavel": False, "motivo_indisponivel": msg}
+            resultado = calcular_manta_antiaderente(
+                material=self.armalon_adesivado,
+                largura_rolo_mm=self._get_attr(self.armalon_adesivado, "largura_mm"),
+                comprimento_rolo_m=self._get_attr(self.armalon_adesivado, "comprimento_rolo_m"),
+                largura_secao_mm=0,
+                altura_secao_mm=0,
+                comprimento_tira_mm=0,
+                n_pernas=1,
+                n_pecas=self.n_barras,
+                fator_margem=self.fator_margem,
+                folga_tira_mm=folga,
+            )
+            resultado["motivo_indisponivel"] = (
+                f"N\u00e3o \u00e9 poss\u00edvel calcular Armalon Adesivado: {self.motivo_geometria_invalida}"
+            )
+            self.resultado_armalon = resultado
             return
 
+        usa_massa_armalon = obter_metros_por_kg_isolacao(self.armalon_adesivado) is not None
         valido, erro = self._validar_material_e_campos(
-            "Isolação Antiaderente (Armalon)",
+            "Isola\u00e7\u00e3o Antiaderente (Armalon)",
             self.armalon_adesivado,
             campos_obrigatorios=[("largura_mm", "Largura do rolo/manta (mm)")],
-            campos_opcionais_aviso=[("comprimento_rolo_m", "Comprimento do rolo (m)")],
+            campos_opcionais_aviso=None if usa_massa_armalon else [("comprimento_rolo_m", "Comprimento do rolo (m)")],
         )
+        resultado = calcular_manta_antiaderente(
+            material=self.armalon_adesivado,
+            largura_rolo_mm=self._get_attr(self.armalon_adesivado, "largura_mm"),
+            comprimento_rolo_m=self._get_attr(self.armalon_adesivado, "comprimento_rolo_m"),
+            largura_secao_mm=self.largura_barra_isolada_mm,
+            altura_secao_mm=self.altura_barra_isolada_reta_mm,
+            comprimento_tira_mm=self.comprimento_isolado_mm,
+            n_pernas=1,
+            n_pecas=self.n_barras,
+            fator_margem=self.fator_margem,
+            folga_tira_mm=folga,
+        )
+        resultado["base_calculo"] = {
+            "formula_comprimento_tira": "parte reta + cabeceira A + cabeceira B",
+            "parte_reta_mm": self.L,
+            "cabeceira_a_mm": self.A,
+            "cabeceira_b_mm": self.B,
+            "comprimento_tira_mm": self.comprimento_isolado_mm,
+        }
         if not valido:
-            self.resultado_armalon = {"calculavel": False, "motivo_indisponivel": erro}
+            resultado["calculavel"] = False
+            resultado["motivo_indisponivel"] = erro
+        elif not resultado["calculavel"]:
+            self._registrar_pendencia(
+                "Isola\u00e7\u00e3o Antiaderente (Armalon)",
+                resultado["motivo_indisponivel"],
+                tipo="erro",
+            )
+        self.resultado_armalon = anexar_massa_isolacao(resultado, self.armalon_adesivado)
+
+    def _calcular_protecao_forma_sem_adesivo(self):
+        material = self.protecao_forma_sem_adesivo
+        if not self.geometria_valida:
+            resultado = calcular_manta_antiaderente(
+                material=material,
+                largura_rolo_mm=self._get_attr(material, "largura_mm"),
+                comprimento_rolo_m=self._get_attr(material, "comprimento_rolo_m"),
+                largura_secao_mm=0,
+                altura_secao_mm=0,
+                comprimento_tira_mm=0,
+                n_pernas=1,
+                n_pecas=self.n_barras,
+                fator_margem=self.fator_margem,
+            )
+            resultado["motivo_indisponivel"] = "Geometria nua indisponivel para protecao de forma."
+            self.resultado_protecao_forma_sem_adesivo = resultado
             return
 
-        largura_rolo_mm = self._dec(self._get_attr(self.armalon_adesivado, "largura_mm"))
-        comprimento_rolo_m = self._dec(self._get_attr(self.armalon_adesivado, "comprimento_rolo_m"))
+        usa_massa_prot = obter_metros_por_kg_isolacao(material) is not None
+        valido, erro = self._validar_material_e_campos(
+            "Protecao de forma sem adesivo", material,
+            campos_obrigatorios=[("largura_mm", "Largura do rolo/manta (mm)")],
+            campos_opcionais_aviso=None if usa_massa_prot else [("comprimento_rolo_m", "Comprimento do rolo (m)")],
+        )
+        resultado = calcular_manta_antiaderente(
+            material=material,
+            largura_rolo_mm=self._get_attr(material, "largura_mm"),
+            comprimento_rolo_m=self._get_attr(material, "comprimento_rolo_m"),
+            largura_secao_mm=self.largura_feixe_mm,
+            altura_secao_mm=self.altura_feixe_reta_mm,
+            comprimento_tira_mm=self.comprimento_isolado_mm,
+            n_pernas=1,
+            n_pecas=self.n_barras,
+            fator_margem=self.fator_margem,
+        )
+        if not valido:
+            resultado["calculavel"] = False
+            resultado["motivo_indisponivel"] = erro
+        self.resultado_protecao_forma_sem_adesivo = anexar_massa_isolacao(resultado, material)
 
-        perimetro_corte_mm = self.perimetro_ext_reta_mm
-        n_faixas_barra = self._ceil_int(self.comprimento_isolado_mm / largura_rolo_mm) if self.comprimento_isolado_mm > 0 else 0
-
-        comprimento_consumido_barra_mm = Decimal(n_faixas_barra) * perimetro_corte_mm
-        metros_barra = comprimento_consumido_barra_mm / Decimal("1000")
-        metros_barra_margem = self._com_margem(metros_barra)
-
-        metros_total = metros_barra * Decimal(self.n_barras)
-        metros_total_margem = self._com_margem(metros_total)
-
-        if comprimento_rolo_m > 0:
-            rolos_barra = self._ceil_int(metros_barra / comprimento_rolo_m)
-            rolos_total = self._ceil_int(metros_total / comprimento_rolo_m)
-            rolos_total_margem = self._ceil_int(metros_total_margem / comprimento_rolo_m)
-        else:
-            rolos_barra = rolos_total = rolos_total_margem = 0
-
-        self.resultado_armalon = {
-            "calculavel": True,
-            "motivo_indisponivel": None,
-            "material": self.armalon_adesivado,
-            "n_faixas_barra": n_faixas_barra,
-            "metros_barra": metros_barra,
-            "metros_barra_margem": metros_barra_margem,
-            "metros_total": metros_total,
-            "metros_total_margem": metros_total_margem,
-            "rolos_barra": rolos_barra,
-            "rolos_total": rolos_total,
-            "rolos_total_margem": rolos_total_margem,
-        }
-
-    # ==========================================================================
-    # 7. TERMORRETRÁTIL
-    # ==========================================================================
     def _calcular_termoretratil(self):
         valido, erro = self._validar_material_e_campos(
             "Tubo Termorretrátil",
@@ -720,6 +847,11 @@ class BarraRoebelOndulada:
             "metros_total_margem": metros_total_margem,
             "rolos_total": rolos_total,
             "rolos_total_margem": rolos_total_margem,
+            "base_calculo": {
+                "metros_por_barra": metros_por_barra,
+                "n_barras": self.n_barras,
+                "comprimento_rolo_m": comprimento_rolo_m,
+            },
         }
 
     # ==========================================================================
@@ -735,7 +867,7 @@ class BarraRoebelOndulada:
         if not valido_verniz:
             self.resultado_verniz_condutivo = {"calculavel": False, "motivo_indisponivel": erro_verniz}
         else:
-            verniz_g_barra = Decimal("30") if self.comprimento_parte_reta_mm <= Decimal("1000") else Decimal("50")
+            verniz_g_barra = Decimal("40") if self.comprimento_parte_reta_mm <= Decimal("1000") else Decimal("50")
             verniz_kg_barra = verniz_g_barra / Decimal("1000")
             verniz_kg_total = verniz_kg_barra * n_barras_dec
             verniz_kg_total_margem = self._com_margem(verniz_kg_total)
@@ -752,41 +884,41 @@ class BarraRoebelOndulada:
                 ),
             }
 
-        # 8.2 Consolidação Condutores (Iso 3004 A/B)
-        valido_3004, erro_3004 = self._validar_material_e_campos(
-            "Consolidação de Condutores (Iso 3004 A/B)",
+        # 8.2 Resina para consolidação
+        resina_valida, erro_resina = self._validar_material_e_campos(
+            "Resina para consolidação",
             self.consolidacao_condutores,
             campos_obrigatorios=[],
             campos_opcionais_aviso=[("quantidade_embalagem", "Peso/Volume por embalagem")],
         )
-        if not valido_3004:
-            self.resultado_iso_3004 = {"calculavel": False, "motivo_indisponivel": erro_3004}
+        if not resina_valida:
+            self.resultado_resina_consolidacao = {"calculavel": False, "motivo_indisponivel": erro_resina}
         else:
-            iso3004_g_barra = self._dec(self.parametros.get("iso3004_gramas_barra", "30"))
-            embalagem_iso3004_kg = self._dec(
+            gramas_por_barra = self._dec(self.parametros.get("resina_consolidacao_gramas_barra", "40"))
+            embalagem_kg = self._dec(
                 self._get_attr(self.consolidacao_condutores, "quantidade_embalagem")
-                or self.parametros.get("iso3004_embalagem_kg", "5")
+                or self.parametros.get("resina_consolidacao_embalagem_kg", "5")
             )
-            iso3004_kg_total = (iso3004_g_barra / Decimal("1000")) * n_barras_dec
-            iso3004_kg_total_margem = self._com_margem(iso3004_kg_total)
-            self.resultado_iso_3004 = {
+            kg_total = (gramas_por_barra / Decimal("1000")) * n_barras_dec
+            kg_total_margem = self._com_margem(kg_total)
+            self.resultado_resina_consolidacao = {
                 "calculavel": True,
                 "motivo_indisponivel": None,
                 "material": self.consolidacao_condutores,
-                "gramas_barra": iso3004_g_barra,
-                "kg_total": iso3004_kg_total,
-                "kg_total_margem": iso3004_kg_total_margem,
-                "embalagem_kg": embalagem_iso3004_kg,
+                "gramas_barra": gramas_por_barra,
+                "kg_total": kg_total,
+                "kg_total_margem": kg_total_margem,
+                "embalagem_kg": embalagem_kg,
                 "embalagens_total": (
-                    self._ceil_int(iso3004_kg_total / embalagem_iso3004_kg)
-                    if embalagem_iso3004_kg > 0 else 0
+                    self._ceil_int(kg_total / embalagem_kg)
+                    if embalagem_kg > 0 else 0
                 ),
                 "embalagens_total_margem": (
-                    self._ceil_int(iso3004_kg_total_margem / embalagem_iso3004_kg)
-                    if embalagem_iso3004_kg > 0 else 0
+                    self._ceil_int(kg_total_margem / embalagem_kg)
+                    if embalagem_kg > 0 else 0
                 ),
                 "componentes": self._explodir_sistema_componentes(
-                    self.consolidacao_condutores, iso3004_kg_total, iso3004_kg_total_margem
+                    self.consolidacao_condutores, kg_total, kg_total_margem
                 ),
             }
 
@@ -832,6 +964,26 @@ class BarraRoebelOndulada:
                 ),
             }
 
+        valido_tinta, erro_tinta = self._validar_material_e_campos(
+            "Tinta", self.tinta_acabamento, campos_obrigatorios=[],
+            campos_opcionais_aviso=[("quantidade_embalagem", "Peso por embalagem")],
+        )
+        if not valido_tinta:
+            self.resultado_tinta = {"calculavel": False, "motivo_indisponivel": erro_tinta}
+        else:
+            gramas_tinta = self._dec(self.parametros.get("tinta_gramas_barra", "70"))
+            tinta_kg = (gramas_tinta / Decimal("1000")) * n_barras_dec
+            tinta_margem = self._com_margem(tinta_kg)
+            embalagem = self._dec(self._get_attr(self.tinta_acabamento, "quantidade_embalagem") or 0)
+            self.resultado_tinta = {
+                "calculavel": True, "motivo_indisponivel": None, "material": self.tinta_acabamento,
+                "gramas_barra": gramas_tinta, "kg_total": tinta_kg, "kg_total_margem": tinta_margem,
+                "embalagem_kg": embalagem,
+                "embalagens_total": self._ceil_int(tinta_kg / embalagem) if embalagem > 0 else 0,
+                "embalagens_total_margem": self._ceil_int(tinta_margem / embalagem) if embalagem > 0 else 0,
+                "componentes": self._explodir_sistema_componentes(self.tinta_acabamento, tinta_kg, tinta_margem),
+            }
+
         # 8.5 Vareta de Solda / Brasagem (Silfoscoper)
         valido_solda, erro_solda = self._validar_material_e_campos(
             "Vareta de Solda / Brasagem", self.silfoscoper, campos_obrigatorios=[]
@@ -864,42 +1016,29 @@ class BarraRoebelOndulada:
         if not valido_massa:
             self.resultado_massa_condutiva = {"calculavel": False, "motivo_indisponivel": erro_massa}
         else:
-            massa_a_kg_total = (Decimal("1.0") / Decimal("10")) * n_barras_dec
-            massa_b_kg_total = (Decimal("0.4") / Decimal("10")) * n_barras_dec
-            massa_total_kg = massa_a_kg_total + massa_b_kg_total
+            massa_total_kg = (Decimal("1.4") / Decimal("10")) * n_barras_dec
             massa_total_kg_margem = self._com_margem(massa_total_kg)
-
             componentes_massa = self._explodir_sistema_componentes(
                 self.massa_condutiva, massa_total_kg, massa_total_kg_margem
             )
             if not componentes_massa:
-                componentes_massa = [
-                    {
-                        "papel": "Componente A (Base)",
-                        "codigo_material": None,
-                        "nome": "Massa Condutiva - Parte A",
-                        "proporcao": Decimal("100"),
-                        "kg_total": massa_a_kg_total,
-                        "kg_total_margem": self._com_margem(massa_a_kg_total),
-                    },
-                    {
-                        "papel": "Componente B (Endurecedor)",
-                        "codigo_material": None,
-                        "nome": "Massa Condutiva - Parte B",
-                        "proporcao": Decimal("40"),
-                        "kg_total": massa_b_kg_total,
-                        "kg_total_margem": self._com_margem(massa_b_kg_total),
-                    },
-                ]
-
+                componentes_massa = self._explodir_sistema_componentes(
+                    {"nome": "Massa Condutiva", "proporcao_mistura": "100:40"},
+                    massa_total_kg,
+                    massa_total_kg_margem,
+                )
+            comp_a = componentes_massa[0] if componentes_massa else {}
+            comp_b = componentes_massa[1] if len(componentes_massa) > 1 else {}
+            massa_a_kg_total = Decimal(str(comp_a.get("kg_total", 0) or 0))
+            massa_b_kg_total = Decimal(str(comp_b.get("kg_total", 0) or 0))
             self.resultado_massa_condutiva = {
                 "calculavel": True,
                 "motivo_indisponivel": None,
                 "material": self.massa_condutiva,
                 "comp_a_kg_total": massa_a_kg_total,
-                "comp_a_kg_total_margem": self._com_margem(massa_a_kg_total),
+                "comp_a_kg_total_margem": Decimal(str(comp_a.get("kg_total_margem", 0) or 0)),
                 "comp_b_kg_total": massa_b_kg_total,
-                "comp_b_kg_total_margem": self._com_margem(massa_b_kg_total),
+                "comp_b_kg_total_margem": Decimal(str(comp_b.get("kg_total_margem", 0) or 0)),
                 "total_kg": massa_total_kg,
                 "total_kg_margem": massa_total_kg_margem,
                 "conjuntos_10_barras": self._ceil_int(n_barras_dec / Decimal("10")),

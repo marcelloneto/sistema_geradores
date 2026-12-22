@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   AlertTriangle,
   ArrowLeft,
@@ -62,11 +62,18 @@ export function MaquinasApp({ initialData }: Props) {
 
   const csrfToken = getCookie('csrftoken') || initialData.csrf_token
 
+  const fecharNovaMaquina = useCallback(() => {
+    if (salvandoNovo) return
+    const alterado = JSON.stringify(formNovo) !== JSON.stringify(FORM_VAZIO)
+    if (alterado && !window.confirm('Descartar os dados preenchidos para a nova máquina?')) return
+    setModalNovoAberto(false)
+  }, [formNovo, salvandoNovo])
+
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key === 'Escape') {
         if (modalClienteAberto || modalInstalacaoAberto) return
-        if (modalNovoAberto && !salvandoNovo) setModalNovoAberto(false)
+        if (modalNovoAberto) fecharNovaMaquina()
         if (maquinaParaExcluir && !excluindo) setMaquinaParaExcluir(null)
       }
       if (
@@ -89,7 +96,7 @@ export function MaquinasApp({ initialData }: Props) {
     modalNovoAberto,
     modalClienteAberto,
     modalInstalacaoAberto,
-    salvandoNovo,
+    fecharNovaMaquina,
     maquinaParaExcluir,
     excluindo,
   ])
@@ -313,7 +320,7 @@ export function MaquinasApp({ initialData }: Props) {
         usinas={usinas}
         tiposPlanta={initialData.tipos_planta}
         tiposAcionamento={initialData.tipos_acionamento}
-        onFechar={() => setModalNovoAberto(false)}
+        onFechar={fecharNovaMaquina}
         onSubmit={salvarNovaMaquina}
         onAbrirNovoCliente={() => setModalClienteAberto(true)}
         onAbrirNovaInstalacao={() => setModalInstalacaoAberto(true)}
