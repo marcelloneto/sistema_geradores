@@ -1,10 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
-  ArrowDown,
-  ArrowLeft,
-  ArrowUp,
-  ArrowUpDown,
   Building2,
   Check,
   CheckCircle2,
@@ -21,6 +17,9 @@ import {
   X,
   Zap,
 } from 'lucide-react'
+import { CabecalhoListagem } from '../../components/CabecalhoListagem'
+import { ColunaOrdenavel } from '../../components/ColunaOrdenavel'
+import { useOrdenacaoTabela } from '../../utils/useOrdenacaoTabela'
 import type { ClienteOption, UsinaDetalhe, UsinaResumo, UsinasInitialData } from './types'
 import { UsinaDrawer, type DrawerMode } from './UsinaDrawer'
 
@@ -33,8 +32,6 @@ type SortField =
   | 'unidades'
   | 'potencia_total'
   | 'capacidade_ponte_rolante_t'
-
-type SortDirection = 'asc' | 'desc'
 
 interface ToastMessage {
   type: 'success' | 'error'
@@ -97,8 +94,10 @@ export function UsinasApp({ initialData }: Props) {
     initialData.filtros_iniciais.operadora || ''
   )
 
-  const [sortField, setSortField] = useState<SortField>('nome')
-  const [sortDir, setSortDir] = useState<SortDirection>('asc')
+  const { sortField, sortDir, handleSort } = useOrdenacaoTabela<SortField>({
+    campoInicial: 'nome',
+    direcaoInicial: 'asc',
+  })
 
   const [pageSize, setPageSize] = useState<number>(25)
   const [paginaAtual, setPaginaAtual] = useState<number>(1)
@@ -295,26 +294,6 @@ export function UsinasApp({ initialData }: Props) {
 
   const temFiltroAtivo = Boolean(busca.trim() || tipoFiltro || estadoFiltro || operadoraFiltro)
 
-  function handleSort(field: SortField) {
-    if (sortField === field) {
-      setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'))
-    } else {
-      setSortField(field)
-      setSortDir('asc')
-    }
-  }
-
-  function renderSortIcon(field: SortField) {
-    if (sortField !== field) {
-      return <ArrowUpDown className="h-3.5 w-3.5 text-slate-400" />
-    }
-    return sortDir === 'asc' ? (
-      <ArrowUp className="h-3.5 w-3.5 text-teal-600" />
-    ) : (
-      <ArrowDown className="h-3.5 w-3.5 text-teal-600" />
-    )
-  }
-
   function limparFiltros() {
     setBusca('')
     setTipoFiltro('')
@@ -373,48 +352,27 @@ export function UsinasApp({ initialData }: Props) {
 
   return (
     <div className="min-h-screen bg-slate-100 text-slate-900">
-      {/* Cabeçalho Hero */}
-      <header className="relative overflow-hidden bg-gradient-to-br from-slate-900 via-slate-800 to-teal-950 text-white">
-        <div className="pointer-events-none absolute -right-20 -top-20 h-72 w-72 rounded-full border-[32px] border-teal-400/10" />
-        <div className="mx-auto max-w-[1440px] px-4 pb-16 pt-7 sm:px-6 lg:px-8">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-teal-400/30 bg-teal-500/15 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-teal-300">
-                <span className="h-2 w-2 rounded-full bg-teal-400 shadow-[0_0_8px_#2dd4bf]" />
-                Usinas Geradoras &amp; Instalações Industriais • React
-              </div>
-              <h1 className="flex items-center gap-3 text-2xl font-bold tracking-tight sm:text-3xl">
-                <Factory className="h-7 w-7 text-teal-400" />
-                Usinas &amp; Instalações
-              </h1>
-              <p className="mt-1 text-sm text-slate-300">
-                Gerencie usinas (UHE, PCH, CGH, UTE) e instalações industriais / plantas fabris, operadoras, potência, ponte rolante e unidades.
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                onClick={abrirCriarUsina}
-                className="inline-flex items-center gap-2 rounded-xl bg-teal-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-500"
-              >
-                <Plus className="h-4 w-4" />
-                Nova Instalação
-              </button>
-              <a
-                href={initialData.urls.portal_home}
-                className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-white/15"
-              >
-                <ArrowLeft className="h-4 w-4" />
-                Voltar ao Portal
-              </a>
-            </div>
-          </div>
-        </div>
-      </header>
+      <CabecalhoListagem
+        titulo="Usinas & Instalações"
+        descricao="Gerencie usinas (UHE, PCH, CGH, UTE) e instalações industriais / plantas fabris, operadoras, potência, ponte rolante e unidades."
+        icone={<Factory className="h-7 w-7" />}
+        voltarHref={initialData.urls.portal_home}
+        variante="teal"
+        largura="larga"
+        acoes={
+          <button
+            type="button"
+            onClick={abrirCriarUsina}
+            className="inline-flex items-center gap-2 rounded-xl bg-teal-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/90 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900"
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            Nova Instalação
+          </button>
+        }
+      />
 
       {/* Conteúdo Principal */}
-      <main className="relative z-10 mx-auto -mt-10 max-w-[1440px] px-4 pb-12 sm:px-6 lg:px-8">
+      <main className="mx-auto mt-4 max-w-[1440px] px-4 pb-12 sm:mt-6 sm:px-6 lg:px-8">
         {/* KPIs Dinâmicos */}
         <section className="mb-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
           <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm">
@@ -765,79 +723,60 @@ export function UsinasApp({ initialData }: Props) {
                     <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
                       <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
                         <tr>
-                          <th className="px-4 py-3.5">
-                            <button
-                              type="button"
-                              onClick={() => handleSort('codigo_ceg')}
-                              className="inline-flex items-center gap-1 hover:text-slate-900"
-                            >
-                              Código CEG / Ref. {renderSortIcon('codigo_ceg')}
-                            </button>
+                          <ColunaOrdenavel
+                            rotulo="Código CEG / Ref."
+                            direcao={sortField === 'codigo_ceg' ? sortDir : null}
+                            onOrdenar={() => handleSort('codigo_ceg')}
+                            variante="teal"
+                          />
+                          <ColunaOrdenavel
+                            rotulo="Usina / Instalação"
+                            direcao={sortField === 'nome' ? sortDir : null}
+                            onOrdenar={() => handleSort('nome')}
+                            variante="teal"
+                          />
+                          <ColunaOrdenavel
+                            rotulo="Tipo"
+                            direcao={sortField === 'tipo' ? sortDir : null}
+                            onOrdenar={() => handleSort('tipo')}
+                            variante="teal"
+                          />
+                          <ColunaOrdenavel
+                            rotulo="Localização / UF"
+                            direcao={sortField === 'estado' ? sortDir : null}
+                            onOrdenar={() => handleSort('estado')}
+                            variante="teal"
+                          />
+                          <ColunaOrdenavel
+                            rotulo="Operadora / Cliente"
+                            direcao={sortField === 'operadora_nome' ? sortDir : null}
+                            onOrdenar={() => handleSort('operadora_nome')}
+                            variante="teal"
+                          />
+                          <ColunaOrdenavel
+                            rotulo="Unidades"
+                            direcao={sortField === 'unidades' ? sortDir : null}
+                            onOrdenar={() => handleSort('unidades')}
+                            alinhamento="center"
+                            variante="teal"
+                          />
+                          <ColunaOrdenavel
+                            rotulo="Potência Total"
+                            direcao={sortField === 'potencia_total' ? sortDir : null}
+                            onOrdenar={() => handleSort('potencia_total')}
+                            alinhamento="right"
+                            variante="teal"
+                          />
+                          <ColunaOrdenavel
+                            rotulo="Ponte Rolante"
+                            direcao={sortField === 'capacidade_ponte_rolante_t' ? sortDir : null}
+                            onOrdenar={() => handleSort('capacidade_ponte_rolante_t')}
+                            alinhamento="right"
+                            variante="teal"
+                          />
+                          <th scope="col" className="px-4 py-3.5 text-right">
+                            Ações
                           </th>
-                          <th className="px-4 py-3.5">
-                            <button
-                              type="button"
-                              onClick={() => handleSort('nome')}
-                              className="inline-flex items-center gap-1 hover:text-slate-900"
-                            >
-                              Usina / Instalação {renderSortIcon('nome')}
-                            </button>
-                          </th>
-                          <th className="px-4 py-3.5">
-                            <button
-                              type="button"
-                              onClick={() => handleSort('tipo')}
-                              className="inline-flex items-center gap-1 hover:text-slate-900"
-                            >
-                              Tipo {renderSortIcon('tipo')}
-                            </button>
-                          </th>
-                          <th className="px-4 py-3.5">
-                            <button
-                              type="button"
-                              onClick={() => handleSort('estado')}
-                              className="inline-flex items-center gap-1 hover:text-slate-900"
-                            >
-                              Localização / UF {renderSortIcon('estado')}
-                            </button>
-                          </th>
-                          <th className="px-4 py-3.5">
-                            <button
-                              type="button"
-                              onClick={() => handleSort('operadora_nome')}
-                              className="inline-flex items-center gap-1 hover:text-slate-900"
-                            >
-                              Operadora / Cliente {renderSortIcon('operadora_nome')}
-                            </button>
-                          </th>
-                          <th className="px-4 py-3.5 text-center">
-                            <button
-                              type="button"
-                              onClick={() => handleSort('unidades')}
-                              className="inline-flex items-center gap-1 hover:text-slate-900"
-                            >
-                              Unidades {renderSortIcon('unidades')}
-                            </button>
-                          </th>
-                          <th className="px-4 py-3.5 text-right">
-                            <button
-                              type="button"
-                              onClick={() => handleSort('potencia_total')}
-                              className="inline-flex items-center gap-1 hover:text-slate-900"
-                            >
-                              Potência Total {renderSortIcon('potencia_total')}
-                            </button>
-                          </th>
-                          <th className="px-4 py-3.5 text-right">
-                            <button
-                              type="button"
-                              onClick={() => handleSort('capacidade_ponte_rolante_t')}
-                              className="inline-flex items-center gap-1 hover:text-slate-900"
-                            >
-                              Ponte Rolante {renderSortIcon('capacidade_ponte_rolante_t')}
-                            </button>
-                          </th>
-                          <th className="px-4 py-3.5 text-right">Ações</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 bg-white">

@@ -5,19 +5,21 @@ from django.contrib import messages
 from django.http import JsonResponse
 from django.middleware.csrf import get_token
 from django.shortcuts import render
-from django.urls import reverse, reverse_lazy
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import ensure_csrf_cookie
 
 from cadastros.models import Maquina, OrdemServico
+from .navegacao import ativar_navegacao_ensaio, url_ensaio, url_lista_ensaios
 from .models import RegistroEnsaio, DadosTensaoAplicada, DadosSurgeTest, DadosBumpTest, TipoEnsaio
 from .forms import RegistroEnsaioForm, DadosTensaoAplicadaForm, DadosSurgeTestForm, DadosBumpTestForm, DadosLoopTestForm
 
 
 @method_decorator(ensure_csrf_cookie, name="dispatch")
 class EnsaioListView(View):
-    def get(self, request):
+    def get(self, request, projeto_ordem=None):
+        modo_projeto = bool(getattr(request, "navegacao_projeto", None))
         ensaios_qs = (
             RegistroEnsaio.objects.select_related(
                 "maquina",
@@ -28,8 +30,12 @@ class EnsaioListView(View):
             .order_by("-data_realizacao")
         )
 
+        if projeto_ordem:
+            ensaios_qs = ensaios_qs.filter(ordem_servico_id=projeto_ordem.pk)
+
         ensaios_data = []
         for e in ensaios_qs:
+            escopo = e.ordem_servico if modo_projeto else None
             dt_local = timezone.localtime(e.data_realizacao) if e.data_realizacao else None
             resp_nome = ""
             if e.responsavel:
@@ -54,9 +60,9 @@ class EnsaioListView(View):
                     "resultado_display": e.get_resultado_geral_display(),
                     "observacoes": e.observacoes or "",
                     "laudo_url": e.laudo_anexo.url if e.laudo_anexo else None,
-                    "detalhe_url": reverse("ensaios:detalhe", args=[e.id]),
-                    "editar_url": reverse("ensaios:editar", args=[e.id]),
-                    "excluir_url": reverse("ensaios:excluir", args=[e.id]),
+                    "detalhe_url": url_ensaio("ensaios:detalhe", escopo, [e.id]),
+                    "editar_url": url_ensaio("ensaios:editar", escopo, [e.id]),
+                    "excluir_url": url_ensaio("ensaios:excluir", escopo, [e.id]),
                 }
             )
 
@@ -67,6 +73,7 @@ class EnsaioListView(View):
 
         initial_data = {
             "ensaios": ensaios_data,
+            "projeto_os_numero": projeto_ordem.numero if projeto_ordem else "",
             "resultados_choices": [
                 {"value": cod, "label": label}
                 for cod, label in RegistroEnsaio.RESULTADO_CHOICES
@@ -81,7 +88,7 @@ class EnsaioListView(View):
             },
             "urls": {
                 "portal_home": reverse("portal:home"),
-                "novo_ensaio": reverse("ensaios:novo"),
+                "novo_ensaio": url_ensaio("ensaios:novo", projeto_ordem),
             },
             "mensagens": mensagens_flash,
             "csrf_token": get_token(request),
@@ -95,9 +102,19 @@ class EnsaioDetailView(DetailView):
     template_name = 'ensaios/detalhe.html'
     context_object_name = 'ensaio'
 
+    def get_context_data(self, **kwargs):
+        contexto = super().get_context_data(**kwargs)
+        ordem = ativar_navegacao_ensaio(self.request, self.object)
+        contexto["lista_ensaios_url"] = url_lista_ensaios(ordem)
+        contexto["editar_ensaio_url"] = url_ensaio("ensaios:editar", ordem, [self.object.pk])
+        return contexto
+
+
 class EnsaioFormMixin:
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        context["lista_ensaios_url"] = url_lista_ensaios(self.ordem_projeto)
+        context["ordem_projeto_ensaio"] = self.ordem_projeto
         if self.request.POST:
             context['form_tensao'] = DadosTensaoAplicadaForm(self.request.POST, instance=getattr(self.object, 'dados_tensao_aplicada', None))
             context['form_surge'] = DadosSurgeTestForm(self.request.POST, instance=getattr(self.object, 'dados_surge_test', None))
@@ -111,6 +128,9 @@ class EnsaioFormMixin:
             # Novo form do Loop Test
             context['form_loop'] = DadosLoopTestForm(instance=getattr(self.object, 'dados_loop_test', None))
         return context
+
+    def get_success_url(self):
+        return url_lista_ensaios(self.ordem_projeto)
 
     def form_valid(self, form):
         context = self.get_context_data()
@@ -142,8 +162,21 @@ class EnsaioCreateView(EnsaioFormMixin, CreateView):
     model = RegistroEnsaio
     form_class = RegistroEnsaioForm
     template_name = 'ensaios/form.html'
-    success_url = reverse_lazy('ensaios:lista')
     
+    def get_form(self, form_class=None):
+        self.ordem_projeto = ativar_navegacao_ensaio(self.request)
+        form = super().get_form(form_class)
+        ordem = self.ordem_projeto
+        if ordem:
+            maquinas = ordem.maquinas_escopo
+            form.fields["maquina"].queryset = Maquina.objects.filter(pk__in=[maquina.pk for maquina in maquinas])
+            form.fields["ordem_servico"].queryset = OrdemServico.objects.filter(pk=ordem.pk)
+            form.initial["ordem_servico"] = ordem.pk
+            form.fields["ordem_servico"].disabled = True
+            if ordem.maquina_id or len(maquinas) == 1:
+                form.initial["maquina"] = ordem.maquina_id or maquinas[0].pk
+        return form
+
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context['titulo'] = "Novo Registro de Ensaio"
@@ -154,15 +187,14 @@ class EnsaioUpdateView(EnsaioFormMixin, UpdateView):
     model = RegistroEnsaio
     form_class = RegistroEnsaioForm
     template_name = 'ensaios/form.html'
-    success_url = reverse_lazy('ensaios:lista')
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context['titulo'] = f"Editando Ensaio: {self.object.tipo_ensaio.nome}"
         return context
 
-    # --- ADICIONE ESTE MÉTODO ---
     def get_form(self, form_class=None):
+        self.ordem_projeto = ativar_navegacao_ensaio(self.request, self.object)
         form = super().get_form(form_class)
         # Desabilita os campos base na página de edição para evitar inconsistências
         form.fields['maquina'].disabled = True
@@ -174,8 +206,20 @@ class EnsaioUpdateView(EnsaioFormMixin, UpdateView):
 class EnsaioDeleteView(DeleteView):
     model = RegistroEnsaio
     template_name = 'ensaios/confirmar_exclusao.html'
-    success_url = reverse_lazy('ensaios:lista')
     
+    def get_object(self, queryset=None):
+        ensaio = super().get_object(queryset)
+        self.ordem_projeto = ativar_navegacao_ensaio(self.request, ensaio)
+        return ensaio
+
+    def get_context_data(self, **kwargs):
+        contexto = super().get_context_data(**kwargs)
+        contexto["lista_ensaios_url"] = url_lista_ensaios(self.ordem_projeto)
+        return contexto
+
+    def get_success_url(self):
+        return url_lista_ensaios(self.ordem_projeto)
+
     def form_valid(self, form):
         messages.success(self.request, "Ensaio excluído com sucesso.")
         return super().form_valid(form)

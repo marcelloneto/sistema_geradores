@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useAvisoSaida } from '../../../../utils/useAvisoSaida'
 import type { GerenciarDocumentoInitialData } from '../../gerenciar/types'
 import type { ConjuntoNode } from '../../types'
 import type { AbaModal, ExplorerCadState, NovoAdendoRow, VisaoLm } from './types'
@@ -37,6 +38,12 @@ export function useStatusArquivos({
   const [editavelFile, setEditavelFile] = useState<File | null>(null)
   const [novosAdendos, setNovosAdendos] = useState<NovoAdendoRow[]>([])
   const adendoSeqRef = useRef(1)
+  useAvisoSaida(Boolean(gerenciarUrl && data && (
+    salvando || desanexandoEditavel || desanexandoPdf || pdfFile || editavelFile ||
+    novosAdendos.some((adendo) => adendo.arquivo) || status !== data.doc.status ||
+    responsavel !== data.doc.responsavel || revisao !== data.doc.revisao ||
+    caminhoModelo3d !== data.doc.caminho_modelo_3d || caminhoDetalhamento2d !== data.doc.caminho_detalhamento_2d
+  )))
 
   const [lmModalAberto, setLmModalAberto] = useState(false)
   const [lmExecutarAoAbrir, setLmExecutarAoAbrir] = useState(false)

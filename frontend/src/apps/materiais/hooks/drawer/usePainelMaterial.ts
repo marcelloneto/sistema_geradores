@@ -9,6 +9,7 @@ import type { ToastMessage } from '../catalogo/useMateriaisCatalogo'
 declare global {
   interface Window {
     initMultiFinalidades?: (container: HTMLElement) => void
+    initSeletoresMaterialSelect?: (container: HTMLElement) => (() => void)
   }
 }
 
@@ -84,8 +85,8 @@ function atualizarCamposIsolacao(container: HTMLElement) {
   }
 }
 
-function sincronizarWidgetsPainel(container: HTMLElement | null) {
-  if (!container) return
+function sincronizarWidgetsPainel(container: HTMLElement | null): (() => void) | undefined {
+  if (!container) return undefined
   atualizarCamposCondutor(container)
   atualizarCamposIsolacao(container)
   atualizarBlocoMistura(container)
@@ -94,6 +95,10 @@ function sincronizarWidgetsPainel(container: HTMLElement | null) {
   if (window.initMultiFinalidades) {
     window.initMultiFinalidades(container)
   }
+  if (window.initSeletoresMaterialSelect) {
+    return window.initSeletoresMaterialSelect(container)
+  }
+  return undefined
 }
 
 interface UsePainelMaterialParams {
@@ -150,7 +155,17 @@ export function usePainelMaterial({
 
   useEffect(() => {
     if (!drawerHtml || !drawerContentRef.current) return
-    sincronizarWidgetsPainel(drawerContentRef.current)
+    const cleanupSeletores = sincronizarWidgetsPainel(drawerContentRef.current)
+    const observer = new MutationObserver(() => {
+      if (drawerContentRef.current && window.initSeletoresMaterialSelect) {
+        window.initSeletoresMaterialSelect(drawerContentRef.current)
+      }
+    })
+    observer.observe(drawerContentRef.current, { childList: true, subtree: true })
+    return () => {
+      observer.disconnect()
+      cleanupSeletores?.()
+    }
   }, [drawerHtml])
 
   useEffect(() => {

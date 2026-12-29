@@ -1,5 +1,5 @@
 from collections import OrderedDict
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from io import BytesIO
 
 from openpyxl import Workbook
@@ -8,7 +8,13 @@ from openpyxl.utils import get_column_letter
 
 from calculos.calculos.rolos_fita import (
     POLITICA_ROLOS_PERDA_FIXA,
+    ceil_div_decimal,
     consolidar_rolos_fitas,
+)
+from calculos.services.unidades_exportacao import (
+    decimal_finito as _decimal,
+    obter_cadastro_comercial,
+    quantidades_comerciais,
 )
 
 # Cada especificação aponta para o material e resultado já calculados pelo compilador.
@@ -18,6 +24,7 @@ ESPECIFICACOES = (
     {"designacao": "Isolação entre espiras", "familia": "isolacao", "material": "iso_espiras", "resultado": "resultado_iso_espiras", "calculado": "metros_total", "margem": "metros_total_margem", "unidade": "m", "fita_perda": True},
     {"designacao": "Isolação da panqueca", "familia": "isolacao", "material": "iso_panqueca", "resultado": "resultado_iso_panqueca", "calculado": "metros_total", "margem": "metros_total_margem", "unidade": "m", "fita_perda": True},
     {"designacao": "Isolação principal", "familia": "isolacao", "material": "iso_principal", "resultado": "resultado_iso_principal", "calculado": "metros_total", "margem": "metros_total_margem", "unidade": "m", "fita_perda": True},
+    {"designacao": "Isolação principal — Cabeceiras", "familia": "isolacao", "material": "iso_principal_cabeceira", "resultado": "resultado_iso_principal_cabeceira", "calculado": "metros_total", "margem": "metros_total_margem", "unidade": "m", "fita_perda": True},
     {"designacao": "Fita condutiva", "familia": "fita", "material": "fita_condutiva", "resultado": "resultado_fita_condutiva", "calculado": "metros_total", "margem": "metros_total_margem", "unidade": "m", "fita_perda": True},
     {"designacao": "Fita semicondutiva", "familia": "fita", "material": "fita_semicondutiva", "resultado": "resultado_fita_semicondutiva", "calculado": "metros_total", "margem": "metros_total_margem", "unidade": "m", "fita_perda": True},
     {"designacao": "Fibra de vidro / acabamento", "familia": "fita", "material": "fita_fibra_vidro", "resultado": "resultado_fita_fibra_vidro", "calculado": "metros_total", "margem": "metros_total_margem", "unidade": "m", "fita_perda": True},
@@ -34,14 +41,33 @@ ESPECIFICACOES = (
 )
 
 
-def _decimal(valor):
-    if valor is None or valor == "":
-        return None
-    try:
-        numero = Decimal(str(valor))
-    except (InvalidOperation, TypeError, ValueError):
-        return None
-    return numero if numero.is_finite() else None
+def _material_id(material):
+    return material.get("id") if isinstance(material, dict) else getattr(material, "pk", None)
+
+
+def _rolos_inteiros(resultados, quantidade, recomendada):
+    if not resultados:
+        return None, None
+
+    # Mantas compartilham o rendimento de corte. Aproveita as frações antes de arredondar.
+    if any("fracao_rolos_total" in resultado for resultado in resultados):
+        fracoes = [
+            (_decimal(resultado.get("fracao_rolos_total")), _decimal(resultado.get("fracao_rolos_margem")))
+            for resultado in resultados
+        ]
+        if all(calculada and recomendada for calculada, recomendada in fracoes):
+            return tuple(ceil_div_decimal(sum(valores), Decimal(1)) for valores in zip(*fracoes))
+        return None, None
+
+    comprimentos = {
+        _decimal(r.get("comprimento_rolo_m") or (r.get("base_calculo") or {}).get("comprimento_rolo_m"))
+        for r in resultados
+    }
+    if len(comprimentos) == 1:
+        (comprimento,) = comprimentos
+        if comprimento and comprimento > 0:
+            return ceil_div_decimal(quantidade, comprimento), ceil_div_decimal(recomendada, comprimento)
+    return None, None
 
 
 def _material_nome(material):
@@ -52,7 +78,7 @@ def _material_nome(material):
     return str(material).strip()
 
 
-def _descrever_lote_cabecalho(calculos: dict) -> str:
+def descrever_lote_exportacao(calculos: dict) -> str:
     lote = calculos.get("lote")
     multiespira = bool(calculos.get("is_multiespira"))
     if not isinstance(lote, dict):
@@ -128,8 +154,9 @@ def coletar_itens_lista_materiais(calculos, ferramentas=None):
                     recomendada = quantidade
                 unidade_spec = spec["unidade"]
 
+            componentes_pendentes = bool(resultado.get("componentes_pendentes"))
             componentes = resultado.get("componentes")
-            if isinstance(componentes, list) and componentes:
+            if isinstance(componentes, list) and componentes and not componentes_pendentes:
                 fontes = []
                 for componente in componentes:
                     if not isinstance(componente, dict):
@@ -140,7 +167,8 @@ def coletar_itens_lista_materiais(calculos, ferramentas=None):
                         continue
                     fontes.append((
                         nome,
-                        componente.get("codigo_material"),
+                        componente.get("material_id") or componente.get("codigo_material"),
+                        componente.get("material_id"),
                         qtd,
                         _decimal(componente.get("kg_total_margem")) or qtd,
                         "kg",
@@ -154,23 +182,35 @@ def coletar_itens_lista_materiais(calculos, ferramentas=None):
                 nome = _material_nome(material)
                 if not nome:
                     continue
-                material_id = material.get("id") if isinstance(material, dict) else None
-                fontes = [(nome, material_id, quantidade, recomendada, unidade_spec, None)]
+                material_id = _material_id(material)
+                fontes = [(nome, material_id, material_id, quantidade, recomendada, unidade_spec, None)]
 
-            for nome, identificador, qtd, qtd_recomendada, unidade, papel in fontes:
+            designacao = spec["designacao"]
+            if spec["resultado"] == "resultado_iso_principal" and resultado.get("trecho_isolacao") == "Parte reta":
+                designacao = "Isolação principal — Parte reta"
+            provisorio = bool(
+                resultado.get("provisorio")
+                or resultado.get("situacao_tecnica") == "provisorio"
+                or componentes_pendentes
+            )
+            for nome, identificador, material_id, qtd, qtd_recomendada, unidade, papel in fontes:
                 identidade = identificador or nome.casefold()
                 familia = spec["familia"] if papel is None else "componente_quimico"
-                chave = (familia, str(identidade), unidade, spec["designacao"], str(papel or ""))
-                base_aplicacao = spec["designacao"] if not papel else f"{spec['designacao']} — {papel}"
+                chave = (familia, str(identidade), unidade, designacao, str(papel or ""), provisorio, componentes_pendentes)
+                base_aplicacao = designacao if not papel else f"{designacao} — {papel}"
 
                 item = agrupados.get(chave)
                 if item is None:
                     item = {
                         "material": nome,
+                        "material_id": material_id,
+                        "origem": spec["resultado"],
                         "quantidade": Decimal("0"),
                         "recomendada": Decimal("0"),
                         "unidade": unidade,
                         "base_aplicacao": base_aplicacao,
+                        "provisorio": provisorio,
+                        "componentes_pendentes": componentes_pendentes,
                         "lados": [],
                         "fita_perda": bool(spec.get("fita_perda") and papel is None and politica_perda and not usa_massa_kg),
                         "resultados_fita": [],
@@ -180,7 +220,7 @@ def coletar_itens_lista_materiais(calculos, ferramentas=None):
                 item["recomendada"] += qtd_recomendada
                 if rotulo_lado not in item["lados"]:
                     item["lados"].append(rotulo_lado)
-                if item["fita_perda"]:
+                if spec["unidade"] == "m" and papel is None:
                     item["resultados_fita"].append(resultado)
 
     saida = []
@@ -191,8 +231,13 @@ def coletar_itens_lista_materiais(calculos, ferramentas=None):
         else:
             aplicacao_txt = f"{item['base_aplicacao']} — {lados_item[0]}" if lados_item else item["base_aplicacao"]
 
+        if item.get("componentes_pendentes"):
+            aplicacao_txt += " (componentes pendentes — revisão técnica)"
+        elif item["provisorio"]:
+            aplicacao_txt += " (quantitativo provisório)"
         perda_metros = None
         rolos_extras = None
+        rolos_calculados = None
         rolos_recomendados = None
         pendencia_rolo = None
 
@@ -201,20 +246,36 @@ def coletar_itens_lista_materiais(calculos, ferramentas=None):
             perda_metros = cons["perda_metros"]
             if cons["rolos_disponiveis"]:
                 rolos_extras = int(cons["rolos_extras_perda"] or 0)
-                rolos_recomendados = int(cons["rolos_total_margem"] or 0)
+                rolos_calculados = cons["rolos_total"] - rolos_extras
+                rolos_recomendados = cons["rolos_total_margem"]
             else:
                 pendencia_rolo = "Pendente: comprimento do rolo não cadastrado"
                 aplicacao_txt = f"{aplicacao_txt} ({pendencia_rolo})"
 
+        elif item["resultados_fita"]:
+            resultados = item["resultados_fita"]
+            metros = sum((_decimal(r.get("metros_total")) or Decimal(0) for r in resultados), Decimal(0))
+            metros_margem = sum(
+                (_decimal(r.get("metros_total_margem")) or _decimal(r.get("metros_total")) or Decimal(0)
+                 for r in resultados),
+                Decimal(0),
+            )
+            rolos_calculados, rolos_recomendados = _rolos_inteiros(resultados, metros, metros_margem)
+
         saida.append({
             "material": item["material"],
+            "material_id": item["material_id"],
+            "origem": item["origem"],
             "quantidade": item["quantidade"],
             "recomendada": item["recomendada"],
             "unidade": item["unidade"],
             "perda_metros": perda_metros,
             "rolos_extras_perda": rolos_extras,
+            "rolos_calculados": rolos_calculados,
             "rolos_recomendados": rolos_recomendados,
             "pendencia_rolo": pendencia_rolo,
+            "provisorio": bool(item["provisorio"]),
+            "componentes_pendentes": bool(item.get("componentes_pendentes")),
             "aplicacoes": [aplicacao_txt],
             "formato_quantidade": "#,##0.00##",
             "formato_rolos": "#,##0",
@@ -264,36 +325,32 @@ def coletar_itens_lista_materiais(calculos, ferramentas=None):
                 else:
                     aplicacao_txt = "Isolação da transposição"
 
-                if usa_massa_transp:
-                    rolos_eq_margem = None
-                    pendencia_rolo = None
-                    unidade_transp = "kg"
-                    fmt_qtd_transp = "#,##0.00##"
-                    fmt_rolos_transp = "#,##0"
-                else:
-                    rolos_eq_margem = _decimal(mat_item.get("rolos_equivalentes_margem"))
-                    rolos_disp = bool(mat_item.get("rolos_disponiveis")) and rolos_eq_margem is not None
-                    pendencia_rolo = None
-                    if not rolos_disp:
-                        rolos_eq_margem = None
-                        pendencia_rolo = "Pendente: comprimento do rolo não cadastrado"
-                        aplicacao_txt = f"{aplicacao_txt} ({pendencia_rolo})"
-                    unidade_transp = "m"
-                    fmt_qtd_transp = "#,##0.00#"
-                    fmt_rolos_transp = "#,##0.0"
+                rolos_eq_margem = (
+                    _decimal(mat_item.get("rolos_equivalentes_margem"))
+                    if mat_item.get("rolos_disponiveis") else None
+                )
+                pendencia_rolo = None
+                if rolos_eq_margem is None and not usa_massa_transp:
+                    pendencia_rolo = "Pendente: comprimento do rolo não cadastrado"
+                    aplicacao_txt = f"{aplicacao_txt} ({pendencia_rolo})"
 
                 saida.append({
                     "material": nome,
                     "quantidade": quantidade,
                     "recomendada": recomendada,
-                    "unidade": unidade_transp,
+                    "unidade": "kg" if usa_massa_transp else "m",
+                    "material_id": _material_id(mat_item.get("material")),
+                    "origem": "resultado_iso_transposicao",
                     "perda_metros": None,
                     "rolos_extras_perda": None,
+                    "rolos_calculados": (
+                        _decimal(mat_item.get("rolos_equivalentes")) if rolos_eq_margem is not None else None
+                    ),
                     "rolos_recomendados": rolos_eq_margem,
                     "pendencia_rolo": pendencia_rolo,
                     "aplicacoes": [aplicacao_txt],
-                    "formato_quantidade": fmt_qtd_transp,
-                    "formato_rolos": fmt_rolos_transp,
+                    "formato_quantidade": "#,##0.00##" if usa_massa_transp else "#,##0.00#",
+                    "formato_rolos": "#,##0.0",
                 })
 
         # Isolação entre colunas (exclusiva de barras Roebel), sempre em metros lineares (sem rolos/kg/perda 2 m).
@@ -331,6 +388,9 @@ def coletar_itens_lista_materiais(calculos, ferramentas=None):
                     "quantidade": quantidade,
                     "recomendada": recomendada,
                     "unidade": "m",
+                    "material_id": _material_id(mat_item.get("material")),
+                    "origem": "resultado_iso_entre_colunas",
+                    "comprimento_rolo_m": _decimal(mat_item.get("comprimento_rolo_m")),
                     "perda_metros": None,
                     "rolos_extras_perda": None,
                     "rolos_recomendados": None,
@@ -363,6 +423,7 @@ def coletar_itens_lista_materiais(calculos, ferramentas=None):
                 "quantidade": Decimal(int(qtd_auto)),
                 "recomendada": Decimal(int(qtd_efetiva)),
                 "unidade": "un.",
+                "origem": "ferramentas_cura",
                 "perda_metros": None,
                 "rolos_extras_perda": None,
                 "rolos_recomendados": None,
@@ -399,6 +460,7 @@ def coletar_itens_lista_materiais(calculos, ferramentas=None):
                 "quantidade": qtd_int,
                 "recomendada": None,
                 "unidade": unidade_excel,
+                "origem": "insumos_corte_condutores",
                 "perda_metros": None,
                 "rolos_extras_perda": None,
                 "rolos_recomendados": None,
@@ -411,14 +473,16 @@ def coletar_itens_lista_materiais(calculos, ferramentas=None):
     return sorted(saida, key=lambda item: (item["material"].casefold(), item["aplicacoes"][0].casefold()))
 
 
-def gerar_lista_materiais_excel(calculos, ordem_numero, projeto_nome="", ferramentas=None) -> bytes:
+def gerar_lista_materiais_excel(calculos, ordem_numero, projeto_nome="", ferramentas=None, *, maquina_serie="") -> bytes:
     itens = coletar_itens_lista_materiais(calculos, ferramentas=ferramentas)
+    cadastro = obter_cadastro_comercial(itens)
+    itens = [quantidades_comerciais(item, cadastro.get(item.get("material_id"))) for item in itens]
     workbook = Workbook()
     planilha = workbook.active
     planilha.title = "Lista de materiais"
     planilha.sheet_view.showGridLines = False
 
-    ultima_col = "I"
+    ultima_col = "F"
     planilha.merge_cells(f"A1:{ultima_col}1")
     planilha["A1"] = f"Lista de materiais — OS {ordem_numero}"
     planilha["A1"].font = Font(name="Calibri", size=16, bold=True, color="FFFFFF")
@@ -429,16 +493,12 @@ def gerar_lista_materiais_excel(calculos, ordem_numero, projeto_nome="", ferrame
     partes_sub = []
     if projeto_nome:
         partes_sub.append(f"Projeto: {projeto_nome}")
-    desc_lote = _descrever_lote_cabecalho(calculos)
+    if maquina_serie:
+        partes_sub.append(f"Máquina: {maquina_serie}")
+    desc_lote = descrever_lote_exportacao(calculos)
     if desc_lote:
         partes_sub.append(desc_lote)
-    partes_sub.append(
-        "Fitas lineares incluem reserva de perda de 2 m por peça (arredondada separadamente em rolos inteiros)."
-    )
-    if not bool(isinstance(calculos, dict) and calculos.get("is_multiespira")):
-        partes_sub.append(
-            "Na isolação da transposição (Roebel), a coluna Rolos recomendados indica o equivalente fracionário com margem (sem perda fixa de 2 m)."
-        )
+    partes_sub.append("A quantidade recomendada inclui a margem e a reserva de perda quando aplicáveis.")
 
     planilha.merge_cells(f"A2:{ultima_col}2")
     planilha["A2"] = " | ".join(partes_sub)
@@ -452,10 +512,7 @@ def gerar_lista_materiais_excel(calculos, ordem_numero, projeto_nome="", ferrame
         "Material",
         "Quantidade total calculada",
         "Unidade",
-        "Quantidade recomendada (com margem)",
-        "Perda estimada (m)",
-        "Rolos extras por perda",
-        "Rolos recomendados",
+        "Quantidade recomendada",
         "Aplicação (etapa)",
     )
     preenchimento_cabecalho = PatternFill("solid", fgColor="D97706")
@@ -476,30 +533,23 @@ def gerar_lista_materiais_excel(calculos, ordem_numero, projeto_nome="", ferrame
             item["quantidade"],
             item["unidade"],
             item["recomendada"],
-            item["perda_metros"],
-            item["rolos_extras_perda"],
-            item["rolos_recomendados"],
             "; ".join(item["aplicacoes"]),
         )
         fmt_qtd = item.get("formato_quantidade") or "#,##0.00##"
-        fmt_rolos = item.get("formato_rolos") or "#,##0"
         for coluna, valor in enumerate(valores, start=1):
             celula = planilha.cell(row=linha, column=coluna, value=valor)
             celula.border = borda
-            celula.alignment = Alignment(vertical="top", wrap_text=(coluna in (2, 9)))
+            if isinstance(valor, str):
+                celula.data_type = "s"
+            celula.alignment = Alignment(vertical="top", wrap_text=(coluna in (2, 6)))
             if coluna in (3, 5) and valor is not None:
                 celula.number_format = fmt_qtd
-            elif coluna == 6 and valor is not None:
-                celula.number_format = "#,##0.00##"
-            elif coluna == 7 and valor is not None:
-                celula.number_format = "#,##0"
-                celula.alignment = Alignment(horizontal="right", vertical="top")
-            elif coluna == 8 and valor is not None:
-                celula.number_format = fmt_rolos
-                celula.alignment = Alignment(horizontal="right", vertical="top")
             elif coluna == 1:
                 celula.alignment = Alignment(horizontal="center", vertical="top")
-        if indice % 2 == 0:
+        if item.get("provisorio"):
+            for celula in planilha[linha]:
+                celula.fill = PatternFill("solid", fgColor="FEF3C7")
+        elif indice % 2 == 0:
             for celula in planilha[linha]:
                 celula.fill = PatternFill("solid", fgColor="F8FAFC")
 
@@ -508,7 +558,7 @@ def gerar_lista_materiais_excel(calculos, ordem_numero, projeto_nome="", ferrame
         planilha["A5"] = "Nenhum material com quantidade calculada para exportar."
         planilha["A5"].font = Font(italic=True, color="64748B")
 
-    larguras = (8, 46, 22, 11, 28, 20, 20, 20, 54)
+    larguras = (8, 52, 23, 13, 24, 65)
     for coluna, largura in enumerate(larguras, start=1):
         planilha.column_dimensions[get_column_letter(coluna)].width = largura
     planilha.freeze_panes = "A5"

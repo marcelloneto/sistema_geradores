@@ -12,6 +12,7 @@
 
     {{ initial_data|json_script:"materiais-initial-data" }}
     <script src="{% static 'materiais/js/multi_finalidades.js' %}"></script>
+    <script src="{% static 'materiais/js/seletor_material_select.js' %}"></script>
     <script type="module" src="{% static 'react/materiais.js' %}?v={{ react_build_version }}"></script>
 </body>
 </html>

@@ -1,0 +1,34 @@
+{% if request.navegacao_projeto %}
+  <a class="projetos-pular" href="#conteudo-projeto">Pular para o conteúdo</a>
+  <div class="projetos-layout" data-projetos-layout{% if request.janela_projeto %} data-menu-recolhido{% endif %}>
+    {% with navega=request.navegacao_projeto %}
+      {% if not request.janela_projeto %}
+      <header class="projetos-barra">
+        <button type="button" class="projetos-botao" aria-expanded="true" aria-controls="menu-projeto" data-menu-toggle hidden>Menu do projeto</button>
+        <nav aria-label="Localização da página" class="projetos-trilha">
+          <a href="{% url 'portal:projetos:entrada' %}">Projetos</a>
+          {% if navega.ordem %}
+            <span aria-hidden="true">/</span>
+            <a href="{% url 'portal:projetos:secao' navega.ordem.pk 'visao-geral' %}" aria-label="Visão geral da OS {{ navega.ordem.numero }}">OS {{ navega.ordem.numero }}</a>
+          {% else %}
+            <span aria-hidden="true">/</span>
+            <span>Todos os projetos</span>
+          {% endif %}
+          <span aria-hidden="true">/</span>
+          <strong aria-current="page">{{ navega.titulo }}</strong>
+        </nav>
+        <a class="projetos-voltar-portal" href="{% url 'portal:home' %}">Voltar ao Portal</a>
+      </header>
+      {% include "portal/projetos/menu.html" with secao=navega.secao ordem=navega.ordem menu=navega.menu url_todos=navega.url_todos secao_busca=navega.secao_busca recentes=navega.recentes %}
+      {% endif %}
+    {% endwith %}
+    <div id="conteudo-projeto" class="projetos-area" tabindex="-1">
+      {% if request.navegacao_projeto.maquinas|length > 1 %}
+        <nav class="projetos-maquinas" aria-label="Máquinas vinculadas">
+          <strong>Máquina</strong>
+          {% for maquina in request.navegacao_projeto.maquinas %}
+            <a href="{{ maquina.url }}" data-projeto-maquina{% if maquina.id == request.navegacao_projeto.maquina_id %} aria-current="true"{% endif %}>{{ maquina.serie }}{% if maquina.principal %} <small>· Principal</small>{% endif %}</a>
+          {% endfor %}
+        </nav>
+      {% endif %}
+{% endif %}

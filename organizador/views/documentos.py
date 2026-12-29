@@ -6,7 +6,7 @@ from ..forms import ConjuntoForm, DocumentoItemForm, ItemForm, SubconjuntoForm
 
 from ..models import DocumentoItem, EXTENSOES_EDITAVEIS_PERMITIDAS, HistoricoDocumento, REVISOES_VALIDAS, extrair_revisao_nome_arquivo
 
-from django.http import JsonResponse
+from django.http import Http404, JsonResponse
 
 from django.core.exceptions import ValidationError
 
@@ -19,6 +19,10 @@ import json
 import os
 
 from django.urls import reverse
+
+from portal.projetos.contexto import ordem_por_parametro, url_secao
+from portal.projetos.layout import preparar_layout
+from portal.projetos.retorno_documentos import retorno_documentos_global
 
 from .estrutura import _listar_arquivos_fisicos_documento
 
@@ -82,6 +86,15 @@ def _sincronizar_pasta_documento(doc: DocumentoItem) -> bool:
 
 def gerenciar_documento_arquivos(request, pk):
     doc = get_object_or_404(DocumentoItem, pk=pk)
+    ordem_projeto = ordem_por_parametro(request)
+    if ordem_projeto and doc.item.subconjunto.conjunto.os.ordem_cadastros_id != ordem_projeto.pk:
+        raise Http404("O documento não pertence à OS informada.")
+    retorno_global = retorno_documentos_global(request)
+    voltar_url = (
+        retorno_global
+        or (url_secao("documentos", ordem_projeto.pk) if ordem_projeto else
+            reverse("organizador:detalhe_os", args=[doc.item.subconjunto.conjunto.os_id]))
+    )
     erro_validacao = None
 
     status_antigo = doc.status
@@ -265,13 +278,20 @@ def gerenciar_documento_arquivos(request, pk):
                         form=form_fresh,
                         erro_validacao=None,
                     )
+                    if ordem_projeto or retorno_global:
+                        data_fresh["urls"]["self_post"] = request.get_full_path()
+                        data_fresh["urls"]["voltar_os"] = voltar_url
+                    data_fresh["consulta_global"] = bool(retorno_global)
                     return JsonResponse({
                         'success': True,
                         'data': data_fresh,
-                        'conjuntos': _serializar_conjuntos_os(documento.item.subconjunto.conjunto.os),
+                        'conjuntos': _serializar_conjuntos_os(
+                            documento.item.subconjunto.conjunto.os,
+                            projeto_os_id=ordem_projeto.pk if ordem_projeto else None,
+                        ),
                     })
 
-                return redirect('organizador:detalhe_os', os_id=doc.item.subconjunto.conjunto.os.id)
+                return redirect(voltar_url)
 
             except ValidationError as e:
                 erro_validacao = e.message if hasattr(e, 'message') else (e.messages[0] if hasattr(e, 'messages') else str(e))
@@ -292,10 +312,18 @@ def gerenciar_documento_arquivos(request, pk):
         form=form,
         erro_validacao=erro_validacao,
     )
+    if ordem_projeto or retorno_global:
+        initial_data["urls"]["voltar_os"] = voltar_url
+        initial_data["urls"]["self_post"] = request.get_full_path()
+    initial_data["consulta_global"] = bool(retorno_global)
+
     if _eh_requisicao_json(request):
         if request.method == 'POST' and erro_validacao:
             return JsonResponse({'success': False, 'error': erro_validacao, 'data': initial_data}, status=400)
         return JsonResponse({'success': True, 'data': initial_data})
+
+    if ordem_projeto or retorno_global:
+        preparar_layout(request, "documentos", ordem_projeto)
 
     return render(
         request,

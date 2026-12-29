@@ -14,6 +14,7 @@ from materiais.models import Material, PrecoFornecedorMaterial
 from materiais.services.resumo_service import gerar_resumo_tecnico
 
 RELACOES_SELECT_RELATED = (
+    "familia",
     "condutor",
     "isolacao",
     "fita",
@@ -81,6 +82,11 @@ def serializar_materiais_queryset() -> list[dict]:
                 "ncm": m.ncm or "",
                 "grupo_material": m.grupo_material or "",
                 "grupo_material_display": m.get_grupo_material_display() if m.grupo_material else "",
+                "familia_id": m.familia_id,
+                "familia_nome": m.familia.nome if (m.familia_id and m.familia) else "",
+                "familia_identificador": (
+                    m.familia.identificador if (m.familia_id and m.familia) else ""
+                ),
                 "codigo_fornecedor": principal.referencia_fornecedor if principal else "",
                 "referencias_fornecedores": referencias_unicas,
                 "nome": m.nome,

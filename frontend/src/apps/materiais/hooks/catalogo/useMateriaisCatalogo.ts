@@ -1,4 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import {
+  useOrdenacaoTabela,
+  type DirecaoOrdenacao,
+} from '../../../../utils/useOrdenacaoTabela'
 import type { MateriaisInitialData, MaterialItem } from '../../types'
 
 export type SortField =
@@ -9,7 +13,7 @@ export type SortField =
   | 'preco'
   | 'ativo'
 
-export type SortDirection = 'asc' | 'desc'
+export type SortDirection = DirecaoOrdenacao
 
 export interface ToastMessage {
   type: 'success' | 'error' | 'warning'
@@ -53,6 +57,8 @@ function textoBuscaMaterial(m: MaterialItem): string {
     m.ncm,
     m.grupo_material,
     m.grupo_material_display,
+    m.familia_nome,
+    m.familia_identificador,
     m.codigo_fornecedor,
     ...(m.referencias_fornecedores || []),
     m.nome,
@@ -64,6 +70,15 @@ function textoBuscaMaterial(m: MaterialItem): string {
   ]
     .join(' ')
     .toLowerCase()
+}
+
+export interface GrupoModeloCatalogo {
+  chave: string
+  familia_id: number | null
+  titulo: string
+  identificador: string
+  itens: MaterialItem[]
+  tiposDistintos: string[]
 }
 
 interface UseMateriaisCatalogoParams {
@@ -85,9 +100,12 @@ export function useMateriaisCatalogo({
     initialData.filtros_iniciais.fornecedor || ''
   )
   const [statusFiltro, setStatusFiltro] = useState(initialData.filtros_iniciais.status || '')
+  const [agruparPorModelo, setAgruparPorModelo] = useState(false)
 
-  const [sortField, setSortField] = useState<SortField>('nome')
-  const [sortDir, setSortDir] = useState<SortDirection>('asc')
+  const { sortField, sortDir, handleSort } = useOrdenacaoTabela<SortField>({
+    campoInicial: 'nome',
+    direcaoInicial: 'asc',
+  })
   const [paginaAtual, setPaginaAtual] = useState(1)
 
   const [selecionados, setSelecionados] = useState<Set<number>>(new Set())
@@ -344,15 +362,6 @@ export function useMateriaisCatalogo({
     }
   }
 
-  function handleSort(field: SortField) {
-    if (sortField === field) {
-      setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'))
-    } else {
-      setSortField(field)
-      setSortDir('asc')
-    }
-  }
-
   function limparFiltros() {
     setBusca('')
     setTipoFiltro('')
@@ -387,6 +396,35 @@ export function useMateriaisCatalogo({
     return familiasComContagem.reduce((acc, f) => acc + f.total, 0)
   }, [familiasComContagem])
 
+  const gruposPorModelo = useMemo<GrupoModeloCatalogo[]>(() => {
+    const mapa = new Map<string, GrupoModeloCatalogo>()
+    materiaisFiltrados.forEach((m) => {
+      const temFamilia = Boolean(m.familia_id && m.familia_nome)
+      const chave = temFamilia ? `fam_${m.familia_id}` : 'sem_modelo'
+      const existente = mapa.get(chave)
+      if (existente) {
+        existente.itens.push(m)
+        if (!existente.tiposDistintos.includes(m.tipo_display)) {
+          existente.tiposDistintos.push(m.tipo_display)
+        }
+      } else {
+        mapa.set(chave, {
+          chave,
+          familia_id: temFamilia ? m.familia_id ?? null : null,
+          titulo: temFamilia ? m.familia_nome || 'Modelo' : 'Sem modelo agrupado',
+          identificador: temFamilia ? m.familia_identificador || '' : '',
+          itens: [m],
+          tiposDistintos: [m.tipo_display],
+        })
+      }
+    })
+    return Array.from(mapa.values()).sort((a, b) => {
+      if (a.familia_id === null && b.familia_id !== null) return 1
+      if (b.familia_id === null && a.familia_id !== null) return -1
+      return a.titulo.localeCompare(b.titulo, 'pt-BR', { sensitivity: 'base' })
+    })
+  }, [materiaisFiltrados])
+
   return {
     materiais,
     busca,
@@ -399,6 +437,9 @@ export function useMateriaisCatalogo({
     setFornecedorFiltro,
     statusFiltro,
     setStatusFiltro,
+    agruparPorModelo,
+    setAgruparPorModelo,
+    gruposPorModelo,
     sortField,
     sortDir,
     paginaSegura,

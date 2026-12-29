@@ -19,15 +19,23 @@ from .eletricos_parts import (
     Isolacao,
     MaterialAuxiliar,
     MaterialSolda,
+    ROTULO_FITA_NAO_CLASSIFICADA,
     ResinaVerniz,
     SensorTemperatura,
     Termorretratil,
+    TipoFitaIsolante,
+    eh_fita_isolante_elegivel,
+    rotulo_tipo_fita_isolante,
 )
 
 __all__ = [
     "Condutor",
     "Isolacao",
     "Fita",
+    "TipoFitaIsolante",
+    "ROTULO_FITA_NAO_CLASSIFICADA",
+    "eh_fita_isolante_elegivel",
+    "rotulo_tipo_fita_isolante",
     "Termorretratil",
     "ResinaVerniz",
     "ComponenteMistura",

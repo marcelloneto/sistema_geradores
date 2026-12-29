@@ -1,0 +1,7 @@
+{% if pagina.paginator.num_pages > 1 %}
+  <nav class="projetos-paginas" aria-label="Paginação">
+    {% if pagina.has_previous %}<a href="{% querystring page=pagina.previous_page_number %}" rel="prev">Anterior</a>{% endif %}
+    <span>Página {{ pagina.number }} de {{ pagina.paginator.num_pages }}</span>
+    {% if pagina.has_next %}<a href="{% querystring page=pagina.next_page_number %}" rel="next">Próxima</a>{% endif %}
+  </nav>
+{% endif %}

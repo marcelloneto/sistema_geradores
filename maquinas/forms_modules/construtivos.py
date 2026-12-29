@@ -48,6 +48,8 @@ class DadosBobinaForm(forms.ModelForm):
     ]
 
     LABELS = {
+        "topo_desloc_radial": "Deslocamento radial de Topo (mm)",
+        "fundo_desloc_radial": "Deslocamento radial de Fundo (mm)",
         # croqui
         "croqui_g": "g",
         "croqui_j": "G",
@@ -90,6 +92,19 @@ class DadosBobinaForm(forms.ModelForm):
 
     CROQUI_ROEBEL_FUNDO = ["fundo_a", "fundo_b", "fundo_c", "fundo_d", "fundo_l"]
     CROQUI_ROEBEL_TOPO = ["topo_a", "topo_b", "topo_c", "topo_d", "topo_l"]
+    CAMPO_COMPRIMENTO_TOTAL_ROEBEL = "comprimento_total_roebel_mm"
+    MEDIDAS_ROEBEL_VALIDADAS = {
+        CAMPO_COMPRIMENTO_TOTAL_ROEBEL, *DadosConstrutivosBobina.COTAS_CURVAS_ROEBEL,
+    }
+
+    def pares_croqui_roebel(self):
+        for fundo, topo in zip(self.CROQUI_ROEBEL_FUNDO, self.CROQUI_ROEBEL_TOPO, strict=True):
+            rotulo = self.fields[fundo].label.removeprefix("Fundo - ")
+            yield {
+                "fundo": fundo, "topo": topo,
+                "label_igual": f"* Barra - {rotulo}",
+                "label_fundo": rotulo, "label_topo": rotulo,
+            }
 
     def obter_croqui_roebel_fundo(self):
         return self.obter_grupo(self.CROQUI_ROEBEL_FUNDO)
@@ -99,7 +114,7 @@ class DadosBobinaForm(forms.ModelForm):
 
     class Meta:
         model = DadosConstrutivosBobina
-        exclude = ["maquina"]
+        exclude = ["maquina", *DadosConstrutivosBobina.COTAS_CURVAS_ROEBEL_LEGADAS]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

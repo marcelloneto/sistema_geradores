@@ -782,32 +782,64 @@ class CalculosFinalidadeTests(TestCase):
         cobre = next(item for item in planilha if item["material"] == condutor.nome)
         self.assertAlmostEqual(float(cobre["quantidade"]), sum(pesos))
 
-    def test_roebel_e_multiespira_recebem_listas_separadas_e_sinalizam_legado(self):
-        url = reverse("calculos:api_compilar")
+    def test_roebel_e_multiespira_listam_isolacoes_ativas_sem_trava_finalidade(self):
+        from materiais.models import Fita
 
-        # Roebel: secundária aceita somente 'condutores'; legado incompatível sinalizado
+        fita = Fita.objects.create(codigo_material="CALC-F1", nome="Fita Isolante", ativo=True)
+        iso_inativa = Isolacao.objects.create(
+            codigo_material="CALC-I-INAT", nome="Isolacao Inativa", ativo=False
+        )
+        url = reverse("calculos:api_compilar")
+        todos_ids_ativos = {
+            self.iso_principal.id,
+            self.iso_condutores.id,
+            self.iso_panqueca.id,
+            self.iso_entre_espiras.id,
+            self.iso_estrutural.id,
+        }
+
+        # Roebel: finalidade não bloqueia nem marca legado; apenas isolações ativas (nunca Fita ou inativas novas)
         resp_r = self.client.get(url, {"os": self.os_roebel.numero})
         self.assertEqual(resp_r.status_code, 200)
         data_r = resp_r.json()
+        self.assertIn("api_selecao_material", data_r["urls"])
         ids_princ_r = {o["id"] for o in data_r["opcoes"]["isolacoes_principal"]}
         ids_sec_r = {o["id"] for o in data_r["opcoes"]["isolacoes_secundaria"]}
-        self.assertEqual(ids_princ_r, {self.iso_principal.id})
-        self.assertEqual(ids_sec_r, {self.iso_condutores.id})
-        self.assertIn("iso_principal_id", data_r["simulacao"]["selecoes_legadas"])
-        self.assertIsNone(data_r["simulacao"]["iso_principal_id"])
+        self.assertEqual(ids_princ_r, todos_ids_ativos)
+        self.assertEqual(ids_sec_r, todos_ids_ativos)
+        self.assertNotIn(fita.id, ids_princ_r)
+        self.assertNotIn(iso_inativa.id, ids_princ_r)
+        self.assertNotIn("iso_principal_id", data_r["simulacao"]["selecoes_legadas"])
+        self.assertEqual(data_r["simulacao"]["iso_principal_id"], self.iso_estrutural.id)
 
-        # Multiespira: secundária aceita 'panqueca' e 'entre_espiras'
+        # Multiespira: todas as isolações ativas disponíveis sem filtro por finalidade
         resp_m = self.client.get(url, {"os": self.os_multi.numero})
         self.assertEqual(resp_m.status_code, 200)
         data_m = resp_m.json()
         ids_sec_m = {o["id"] for o in data_m["opcoes"]["isolacoes_secundaria"]}
-        self.assertEqual(ids_sec_m, {self.iso_panqueca.id, self.iso_entre_espiras.id})
+        self.assertEqual(ids_sec_m, todos_ids_ativos)
 
-    def test_post_rejeita_ids_incompativeis_e_nao_grava_na_sessao(self):
+        # Se um registro inativo já estiver vinculado na máquina, permanece visível como seleção atual inativa
+        MateriaisBobinagemRoebel.objects.filter(maquina=self.maq_roebel, posicao="topo").update(
+            isolacao_principal=iso_inativa
+        )
+        resp_inat = self.client.get(url, {"os": self.os_roebel.numero})
+        self.assertEqual(resp_inat.status_code, 200)
+        opcoes_inat = resp_inat.json()["opcoes"]["isolacoes_principal"]
+        item_inat = next(o for o in opcoes_inat if o["id"] == iso_inativa.id)
+        self.assertTrue(item_inat["selecao_atual_inativa"])
+
+    def test_post_aceita_qualquer_finalidade_e_rejeita_tipo_errado_ou_inativo(self):
+        from materiais.models import Fita
+
+        fita = Fita.objects.create(codigo_material="CALC-F-ERR", nome="Fita Condutiva", ativo=True)
+        iso_inativa = Isolacao.objects.create(
+            codigo_material="CALC-I-ERR", nome="Isolacao Inativa", ativo=False
+        )
         url = reverse("calculos:api_compilar")
 
-        # Roebel rejeita placa estrutural na principal e panqueca na transposição
-        resp = self.client.post(
+        # Roebel aceita placa estrutural na principal e panqueca na transposição (sem trava de finalidade)
+        resp_ok = self.client.post(
             url,
             data={
                 "os": self.os_roebel.numero,
@@ -816,13 +848,27 @@ class CalculosFinalidadeTests(TestCase):
             },
             content_type="application/json",
         )
-        self.assertEqual(resp.status_code, 400)
-        erros = resp.json().get("erros_campos", {})
+        self.assertEqual(resp_ok.status_code, 200)
+        self.assertEqual(resp_ok.json()["simulacao"]["iso_principal_id"], self.iso_estrutural.id)
+        self.assertEqual(resp_ok.json()["simulacao"]["iso_condutores_id"], self.iso_panqueca.id)
+
+        # Rejeita tipo concreto errado (Fita em campo de Isolacao) e material inativo não vinculado
+        resp_err = self.client.post(
+            url,
+            data={
+                "os": self.os_roebel.numero,
+                "iso_principal_id": str(fita.id),
+                "iso_condutores_id": str(iso_inativa.id),
+            },
+            content_type="application/json",
+        )
+        self.assertEqual(resp_err.status_code, 400)
+        erros = resp_err.json().get("erros_campos", {})
         self.assertIn("iso_principal_id", erros)
         self.assertIn("iso_condutores_id", erros)
 
-        # Multiespira rejeita 'condutores' em iso_panqueca_id e aceita 'entre_espiras'
-        resp_m_err = self.client.post(
+        # Multiespira aceita qualquer isolação ativa (inclusive com finalidade 'condutores' ou 'entre_espiras')
+        resp_m_ok = self.client.post(
             url,
             data={
                 "os": self.os_multi.numero,
@@ -830,20 +876,9 @@ class CalculosFinalidadeTests(TestCase):
             },
             content_type="application/json",
         )
-        self.assertEqual(resp_m_err.status_code, 400)
-        self.assertIn("iso_panqueca_id", resp_m_err.json().get("erros_campos", {}))
-
-        resp_m_ok = self.client.post(
-            url,
-            data={
-                "os": self.os_multi.numero,
-                "iso_panqueca_id": str(self.iso_entre_espiras.id),
-            },
-            content_type="application/json",
-        )
         self.assertEqual(resp_m_ok.status_code, 200)
         self.assertEqual(
-            resp_m_ok.json()["simulacao"]["iso_panqueca_id"], self.iso_entre_espiras.id
+            resp_m_ok.json()["simulacao"]["iso_panqueca_id"], self.iso_condutores.id
         )
 
     def test_rotas_fabricacao_bobinagem_e_payload_etapas(self):
@@ -1458,7 +1493,10 @@ class LoteSimuladoEExcelTests(TestCase):
 
         # Simula remoção de variação após lote salvo -> sinaliza lote inválido e bloqueia exportação
         sessao = self.client.session
-        sessao["simulacao_calculos"]["lote"] = {
+        from calculos.services.simulacao_sessao import CHAVE_SIMULACOES, chave_simulacao
+
+        chave = chave_simulacao(self.os_cav.pk, self.maq_cav.pk)
+        sessao[CHAVE_SIMULACOES][chave]["lote"] = {
             "tipo": "variacoes",
             "grupos": [{"id": self.var_1.id, "quantidade": 3}, {"id": 888888, "quantidade": 2}],
         }
@@ -1543,35 +1581,29 @@ class LoteSimuladoEExcelTests(TestCase):
         self.assertIn("13 barras", str(ws["A2"].value))
         self.assertIn("Fundo: 10", str(ws["A2"].value))
         self.assertIn("Topo: 3", str(ws["A2"].value))
-        headers = [ws.cell(row=4, column=c).value for c in range(1, 10)]
-        self.assertEqual(headers[5], "Perda estimada (m)")
-        self.assertEqual(headers[6], "Rolos extras por perda")
-        self.assertEqual(headers[7], "Rolos recomendados")
+        self.assertEqual(ws.max_column, 6)
+        self.assertEqual([cell.value for cell in ws[4]], [
+            "Nº", "Material", "Quantidade total calculada", "Unidade",
+            "Quantidade recomendada", "Aplicação (etapa)",
+        ])
 
         linhas = {}
         for row in range(5, ws.max_row + 1):
             mat_nome = ws.cell(row=row, column=2).value
-            aplic = ws.cell(row=row, column=9).value
+            aplic = ws.cell(row=row, column=6).value
             linhas[(mat_nome, aplic)] = {
                 "calc": ws.cell(row=row, column=3).value,
                 "unid": ws.cell(row=row, column=4).value,
                 "rec": ws.cell(row=row, column=5).value,
-                "perda": ws.cell(row=row, column=6).value,
-                "extras": ws.cell(row=row, column=7).value,
-                "rolos": ws.cell(row=row, column=8).value,
             }
 
         # Fundo + Topo consolidados na mesma linha sem repetir lados na descrição
-        self.assertIn(("Mica Lote 30m", "Isolação principal"), linhas)
-        row_iso = linhas[("Mica Lote 30m", "Isolação principal")]
-        self.assertEqual(row_iso["perda"], 26)
-        self.assertEqual(row_iso["extras"], fita_cons["rolos_extras_perda"])
-        self.assertEqual(row_iso["rolos"], fita_cons["rolos_total_margem"])
-
-        # Condutor não preenche colunas de perda/rolos
-        self.assertIn(("Cobre Lote 10x2", "Condutor"), linhas)
-        self.assertIsNone(linhas[("Cobre Lote 10x2", "Condutor")]["perda"])
-        self.assertIsNone(linhas[("Cobre Lote 10x2", "Condutor")]["rolos"])
+        self.assertIn(("Mica Lote 30m", "Isolação principal (quantitativo provisório)"), linhas)
+        row_iso = linhas[("Mica Lote 30m", "Isolação principal (quantitativo provisório)")]
+        self.assertEqual(row_iso["unid"], "rolos")
+        self.assertEqual(row_iso["calc"], fita_cons["rolos_total"] - fita_cons["rolos_extras_perda"])
+        self.assertEqual(row_iso["rec"], fita_cons["rolos_total_margem"])
+        self.assertEqual(linhas[("Cobre Lote 10x2", "Condutor")]["unid"], "kg")
 
         # Fita sem comprimento de rolo deixa rolos em branco e sinaliza pendência
         r_sr = self.client.post(
@@ -1586,12 +1618,200 @@ class LoteSimuladoEExcelTests(TestCase):
         encontrou_pendencia = False
         for row in range(5, ws_sr.max_row + 1):
             if ws_sr.cell(row=row, column=2).value == "Mica Sem Rolo":
-                self.assertEqual(ws_sr.cell(row=row, column=6).value, 26)
-                self.assertIsNone(ws_sr.cell(row=row, column=7).value)
-                self.assertIsNone(ws_sr.cell(row=row, column=8).value)
-                self.assertIn("comprimento do rolo", str(ws_sr.cell(row=row, column=9).value).lower())
+                self.assertEqual(ws_sr.cell(row=row, column=4).value, "m")
+                self.assertIn("comprimento do rolo", str(ws_sr.cell(row=row, column=6).value).lower())
                 encontrou_pendencia = True
         self.assertTrue(encontrou_pendencia)
+
+    def test_projeto_separa_os_maquina_simulacao_exportacoes_e_reset(self):
+        from io import BytesIO
+        from urllib.parse import urlencode
+
+        from openpyxl import load_workbook
+        from pypdf import PdfReader
+
+        from portal.projetos.contexto import url_prontuario, url_secao
+
+        ordem = self.os_unica
+        ordem.maquinas.add(self.maq_roebel)
+
+        entrada = self.client.get(url_secao("calculos", ordem.pk))
+        self.assertContains(entrada, "data-projetos-seletor")
+        self.assertContains(entrada, url_secao("calculos", ordem.pk, maquina=self.maq_roebel.pk))
+        dados_principal = entrada.context["initial_data"]
+        self.assertTrue(dados_principal["em_projeto"])
+        self.assertEqual(dados_principal["maquina"]["id"], self.maq_unica.pk)
+        self.assertEqual(dados_principal["ordens"], [])
+
+        fabrica = self.client.get(url_secao("calculos", ordem.pk, maquina=self.maq_roebel.pk, secao="fabricacao"))
+        dados_roebel = fabrica.context["initial_data"]
+        self.assertEqual(dados_roebel["secao_inicial"], "fabricacao")
+        self.assertEqual(dados_roebel["maquina"]["id"], self.maq_roebel.pk)
+        self.assertEqual(dados_roebel["maquina"]["prontuario_url"], url_prontuario(ordem, self.maq_roebel))
+        api_bobina = dados_principal["urls"]["api_compilar"]
+        api_barra = dados_roebel["urls"]["api_compilar"]
+
+        for api, lote, coeficiente in (
+            (api_bobina, {"tipo": "bobinas", "quantidade": 7}, "1.15"),
+            (api_barra, {"tipo": "roebel", "fundo": 5, "topo": 3}, "1.20"),
+        ):
+            resp = self.client.post(
+                api, {"os": ordem.numero, "lote": lote, "coeficiente_seguranca": coeficiente},
+                content_type="application/json",
+            )
+            self.assertEqual(resp.status_code, 200)
+
+        api_outra_os = dados_roebel["urls"]["api_compilar"].split("?")[0] + "?" + urlencode({
+            "projeto_os": self.os_roebel.pk, "maquina": self.maq_roebel.pk,
+        })
+        self.assertEqual(self.client.get(api_outra_os).json()["lote"]["quantidade_aplicada"], 50)
+        self.client.post(
+            api_outra_os, {"lote": {"tipo": "roebel", "fundo": 2, "topo": 0}},
+            content_type="application/json",
+        )
+        self.assertEqual(self.client.get(api_barra).json()["lote"]["quantidade_aplicada"], 8)
+        self.assertEqual(self.client.get(api_bobina).json()["lote"]["quantidade_aplicada"], 7)
+        self.assertAlmostEqual(self.client.get(api_bobina).json()["simulacao"]["coeficiente_seguranca"], 1.15)
+
+        excel = self.client.get(dados_roebel["urls"]["exportar_materiais"])
+        self.assertEqual(excel.status_code, 200)
+        self.assertIn(self.maq_roebel.numero_serie, excel["Content-Disposition"])
+        with BytesIO(excel.content) as arquivo:
+            planilha = load_workbook(arquivo)
+            texto = planilha.active["A2"].value
+            planilha.close()
+        self.assertIn(self.maq_roebel.numero_serie, texto)
+        self.assertIn("8 barras", texto)
+        pdf = self.client.get(dados_roebel["urls"]["exportar_resultados_pdf"])
+        self.assertEqual(pdf.status_code, 200)
+        self.assertIn(self.maq_roebel.numero_serie, pdf["Content-Disposition"])
+        texto_pdf = "\n".join(page.extract_text() for page in PdfReader(BytesIO(pdf.content)).pages)
+        self.assertIn(self.maq_roebel.numero_serie, texto_pdf)
+        self.assertIn("8 barras", texto_pdf)
+
+        invalido = urlencode({"projeto_os": ordem.pk, "maquina": self.maq_cav.pk})
+        self.assertEqual(self.client.get(url_secao("calculos", ordem.pk, maquina=self.maq_cav.pk)).status_code, 404)
+        self.assertEqual(self.client.post(
+            f"{reverse('calculos:api_compilar')}?{invalido}", {"reset": True}, content_type="application/json",
+        ).status_code, 404)
+        self.assertEqual(self.client.get(f"{reverse('calculos:exportar_materiais')}?{invalido}").status_code, 404)
+        self.assertEqual(self.client.post(
+            api_barra, {"os": self.os_roebel.numero, "reset": True}, content_type="application/json",
+        ).status_code, 400)
+
+        self.assertEqual(self.client.post(api_barra, {"reset": True}, content_type="application/json").status_code, 200)
+        self.assertEqual(self.client.get(api_barra).json()["lote"]["quantidade_aplicada"], 50)
+        self.assertEqual(self.client.get(api_bobina).json()["lote"]["quantidade_aplicada"], 7)
+        self.assertEqual(self.client.get(api_outra_os).json()["lote"]["quantidade_aplicada"], 2)
+
+    def test_atualizar_calculos_rele_cadastro_e_preserva_simulacao(self):
+        from portal.projetos.contexto import url_secao
+
+        janela = url_secao("calculos", self.os_unica.pk, janela=1)
+        api = self.client.get(janela).context["initial_data"]["urls"]["api_compilar"]
+        simulado = self.client.post(
+            api, {"lote": {"tipo": "bobinas", "quantidade": 15}}, content_type="application/json",
+        ).json()
+        self.assertEqual(simulado["calculos"]["status"], "ok")
+        peso_antes = simulado["calculos"]["fundo"]["peso_cobre_total_kg"]
+
+        self.condutor.densidade_kg_m3 = Decimal("9020")
+        self.condutor.save(update_fields=["densidade_kg_m3"])
+        atualizado = self.client.get(f"{api}&secao=fabricacao").json()
+
+        self.assertGreater(atualizado["calculos"]["fundo"]["peso_cobre_total_kg"], peso_antes)
+        self.assertEqual(atualizado["lote"]["quantidade_aplicada"], 15)
+        self.assertEqual(atualizado["secao_inicial"], "fabricacao")
+        self.assertEqual(atualizado["maquina"]["id"], self.maq_unica.pk)
+
+    def test_projeto_sem_principal_pede_escolha_e_conserva_simulacao_legada(self):
+        from portal.projetos.contexto import url_secao
+
+        sessao = self.client.session
+        sessao["simulacao_calculos"] = {
+            "os_numero": self.os_unica.numero, "lote": {"tipo": "bobinas", "quantidade": 12},
+        }
+        sessao.save()
+        principal = self.client.get(url_secao("calculos", self.os_unica.pk)).context["initial_data"]
+        self.assertEqual(principal["lote"]["quantidade_aplicada"], 12)
+
+        ordem = OrdemServico.objects.create(numero="OS-LT-SEM-PRINCIPAL", cliente=self.cliente)
+        ordem.maquinas.add(self.maq_unica, self.maq_roebel)
+        resposta = self.client.get(url_secao("calculos", ordem.pk))
+        self.assertContains(resposta, "Selecione uma máquina vinculada")
+        self.assertContains(resposta, url_secao("calculos", ordem.pk, maquina=self.maq_roebel.pk))
+        secundario = self.client.get(url_secao("calculos", ordem.pk, maquina=self.maq_unica.pk)).context["initial_data"]
+        self.assertEqual(secundario["lote"]["quantidade_aplicada"], 30)
+        ordem.maquinas.remove(self.maq_roebel)
+        unica = self.client.get(url_secao("calculos", ordem.pk)).context["initial_data"]
+        self.assertEqual(unica["maquina"]["id"], self.maq_unica.pk)
+
+    def test_exportacao_pdf_conserva_lote_e_separa_etapas(self):
+        from io import BytesIO
+        from pypdf import PdfReader
+
+        os_numero = self.os_roebel.numero
+        self.client.post(
+            reverse("calculos:api_compilar"),
+            data={"os": os_numero, "lote": {"tipo": "roebel", "fundo": 10, "topo": 3}},
+            content_type="application/json",
+        )
+        url = reverse("calculos:exportar_resultados_pdf")
+        resposta = self.client.get(url, {"os": os_numero})
+        self.assertEqual(resposta.status_code, 200)
+        self.assertEqual(resposta["Content-Type"], "application/pdf")
+        self.assertTrue(resposta["Content-Disposition"].endswith('.pdf"'))
+        texto = "\n".join(page.extract_text() for page in PdfReader(BytesIO(resposta.content)).pages)
+        for trecho in (
+            f"OS {os_numero}", "13 barras", "Fundo: 10", "Topo: 3",
+            "Fabricação", "Corte de condutores", "Cobre Lote 10x2",
+            "Isolação das barras", "Bobinagem",
+        ):
+            self.assertIn(trecho, texto)
+        self.assertLess(texto.index("Fabricação"), texto.index("Bobinagem"))
+        self.assertEqual(self.client.post(url).status_code, 405)
+
+    def test_excel_usa_unidade_da_cotacao_vigente(self):
+        from io import BytesIO
+        from openpyxl import load_workbook
+
+        from cadastros.models import UnidadeMedida
+        from materiais.models import PrecoFornecedorMaterial, ResinaVerniz
+        from calculos.calculos.rolos_fita import POLITICA_ROLOS_PERDA_FIXA
+        from calculos.services.lista_materiais_excel import gerar_lista_materiais_excel
+
+        metros = UnidadeMedida.objects.create(nome="Metro", simbolo="m")
+        gramas = UnidadeMedida.objects.create(nome="Grama", simbolo="g")
+        lata = UnidadeMedida.objects.create(nome="Lata", simbolo="lata")
+        PrecoFornecedorMaterial.objects.create(material=self.iso_principal, unidade_preco=metros)
+        PrecoFornecedorMaterial.objects.create(
+            material=self.iso_principal, unidade_preco=gramas, ativo=False, preferencial=True,
+        )
+        resina = ResinaVerniz.objects.create(nome="Resina de teste comercial", quantidade_embalagem=Decimal("5"))
+        PrecoFornecedorMaterial.objects.create(material=resina, unidade_preco=lata)
+
+        dados = {
+            "is_multiespira": True,
+            "politica_rolos_fita": POLITICA_ROLOS_PERDA_FIXA,
+            "fundo": {
+                "iso_principal": {"id": self.iso_principal.pk, "nome": self.iso_principal.nome},
+                "resultado_iso_principal": {
+                    "calculavel": True, "metros_total": 42, "metros_total_margem": 44,
+                    "comprimento_rolo_m": 30, "quantidade_pecas": 2,
+                },
+                "resultado_resina_f": {
+                    "calculavel": True, "kg_total": 5, "kg_total_margem": 6,
+                    "componentes": [{
+                        "material_id": resina.pk, "nome": resina.nome, "papel": "Base",
+                        "kg_total": 5, "kg_total_margem": 6,
+                    }],
+                },
+            },
+        }
+        ws = load_workbook(BytesIO(gerar_lista_materiais_excel(dados, "OS-COMERCIAL"))).active
+        linhas = {row[1]: row[2:5] for row in ws.iter_rows(min_row=5, values_only=True)}
+        self.assertEqual(linhas[self.iso_principal.nome], (42, "m", 48))
+        self.assertEqual(linhas[resina.nome], (1, "latas", 2))
 
     def test_insumos_corte_condutores_funcoes_puras_e_bordas(self):
         from calculos.calculos.insumos_corte_condutores import (
@@ -1693,10 +1913,7 @@ class LoteSimuladoEExcelTests(TestCase):
                     "calc": ws.cell(row=row, column=3).value,
                     "unid": ws.cell(row=row, column=4).value,
                     "rec": ws.cell(row=row, column=5).value,
-                    "perda": ws.cell(row=row, column=6).value,
-                    "extras": ws.cell(row=row, column=7).value,
-                    "rolos": ws.cell(row=row, column=8).value,
-                    "aplic": ws.cell(row=row, column=9).value,
+                    "aplic": ws.cell(row=row, column=6).value,
                 })
             return linhas
 
@@ -1767,16 +1984,10 @@ class LoteSimuladoEExcelTests(TestCase):
         self.assertEqual(fita_rows[0]["calc"], 1)
         self.assertEqual(fita_rows[0]["unid"], "rolos")
         self.assertIsNone(fita_rows[0]["rec"])
-        self.assertIsNone(fita_rows[0]["perda"])
-        self.assertIsNone(fita_rows[0]["extras"])
-        self.assertIsNone(fita_rows[0]["rolos"])
         self.assertEqual(fita_rows[0]["aplic"], "Corte de condutores + Limpeza de pontas")
         self.assertEqual(esc_rows[0]["calc"], 2)
         self.assertEqual(esc_rows[0]["unid"], "un.")
         self.assertIsNone(esc_rows[0]["rec"])
-        self.assertIsNone(esc_rows[0]["perda"])
-        self.assertIsNone(esc_rows[0]["extras"])
-        self.assertIsNone(esc_rows[0]["rolos"])
         self.assertEqual(esc_rows[0]["aplic"], "Corte de condutores + Limpeza de pontas")
 
         # 4) Roebel 300 e 302 condutores -> 1 e 2 pares -> 2 e 4 unidades
@@ -2194,18 +2405,15 @@ class IsolacaoTransposicaoRoebelTests(TestCase):
         self.assertEqual(r_xlsx.status_code, 200)
         wb = load_workbook(BytesIO(r_xlsx.content))
         ws = wb.active
-        self.assertIn("transposição", str(ws["A2"].value).lower())
         achou = False
         for row in range(5, ws.max_row + 1):
             if ws.cell(row=row, column=2).value == "Nomex Transposição 914mm":
-                self.assertEqual(ws.cell(row=row, column=9).value, "Isolação da transposição")
-                self.assertAlmostEqual(float(ws.cell(row=row, column=3).value), 16.768, places=6)
-                self.assertEqual(ws.cell(row=row, column=3).number_format, "#,##0.00#")
-                self.assertAlmostEqual(float(ws.cell(row=row, column=5).value), 16.768, places=6)
-                self.assertIsNone(ws.cell(row=row, column=6).value)
-                self.assertIsNone(ws.cell(row=row, column=7).value)
-                self.assertAlmostEqual(float(ws.cell(row=row, column=8).value), 16.768 / 30, places=6)
-                self.assertEqual(ws.cell(row=row, column=8).number_format, "#,##0.0")
+                self.assertEqual(ws.cell(row=row, column=6).value, "Isolação da transposição")
+                self.assertEqual(ws.cell(row=row, column=4).value, "rolos")
+                for coluna in (3, 5):
+                    celula = ws.cell(row=row, column=coluna)
+                    self.assertAlmostEqual(float(celula.value), 16.768 / 30, places=6)
+                    self.assertEqual(celula.number_format, "#,##0.0")
                 achou = True
         self.assertTrue(achou)
 
@@ -2230,7 +2438,8 @@ class IsolacaoTransposicaoRoebelTests(TestCase):
         ws_sim = wb_sim.active
         for row in range(5, ws_sim.max_row + 1):
             if ws_sim.cell(row=row, column=2).value == "Nomex Transposição 914mm":
-                self.assertAlmostEqual(float(ws_sim.cell(row=row, column=3).value), 0.304, places=6)
+                self.assertEqual(ws_sim.cell(row=row, column=4).value, "rolos")
+                self.assertAlmostEqual(float(ws_sim.cell(row=row, column=3).value), 0.304 / 30, places=6)
 
         # 3) Restaurar padrão restaura as 576 barras e 16,768 m
         r_rest = self.client.post(
@@ -2260,7 +2469,7 @@ class IsolacaoTransposicaoRoebelTests(TestCase):
         for row in range(5, ws_sr.max_row + 1):
             if ws_sr.cell(row=row, column=2).value == "Nomex Sem Rolo":
                 self.assertAlmostEqual(float(ws_sr.cell(row=row, column=3).value), 16.768, places=6)
-                self.assertIsNone(ws_sr.cell(row=row, column=8).value)
+                self.assertEqual(ws_sr.cell(row=row, column=4).value, "m")
                 achou_sr = True
         self.assertTrue(achou_sr)
 
@@ -2332,7 +2541,7 @@ class IsolacaoTransposicaoRoebelTests(TestCase):
                 wb = load_workbook(BytesIO(r_xlsx.content))
                 ws = wb.active
                 aplicacoes = [
-                    str(ws.cell(row=r, column=9).value or "")
+                    str(ws.cell(row=r, column=6).value or "")
                     for r in range(5, ws.max_row + 1)
                 ]
                 self.assertFalse(any("transposi" in a.lower() for a in aplicacoes))
@@ -2486,16 +2695,15 @@ class IsolacaoPapelFilmeMassaKgTests(TestCase):
         wb = load_workbook(BytesIO(r_xlsx.content))
         ws = wb.active
         linhas_transp = [
-            [ws.cell(row=r, column=c).value for c in range(1, 10)]
+            [ws.cell(row=r, column=c).value for c in range(1, 7)]
             for r in range(5, ws.max_row + 1)
-            if "transposi" in str(ws.cell(row=r, column=9).value or "").lower()
+            if "transposi" in str(ws.cell(row=r, column=6).value or "").lower()
         ]
         self.assertEqual(len(linhas_transp), 1)
         linha_t = linhas_transp[0]
         self.assertEqual(linha_t[3], "kg")
         self.assertAlmostEqual(float(linha_t[2]), cons_iso["kg_total"], places=4)
         self.assertAlmostEqual(float(linha_t[4]), cons_iso["kg_total_margem"], places=4)
-        self.assertIsNone(linha_t[7])  # Rolos recomendados vazio
 
         # 2) Multiespiras com papel_filme em isolação entre espiras
         maq_m = Maquina.objects.create(numero_serie="MULTI-PF-KG", cliente=cliente)
@@ -2538,15 +2746,14 @@ class IsolacaoPapelFilmeMassaKgTests(TestCase):
         wb_m = load_workbook(BytesIO(r_xlsx_m.content))
         ws_m = wb_m.active
         linhas_esp = [
-            [ws_m.cell(row=r, column=c).value for c in range(1, 10)]
+            [ws_m.cell(row=r, column=c).value for c in range(1, 7)]
             for r in range(5, ws_m.max_row + 1)
-            if "espiras" in str(ws_m.cell(row=r, column=9).value or "").lower()
+            if "espiras" in str(ws_m.cell(row=r, column=6).value or "").lower()
         ]
         self.assertEqual(len(linhas_esp), 1)
         self.assertEqual(linhas_esp[0][3], "kg")
         self.assertAlmostEqual(float(linhas_esp[0][2]), cons_m["iso_espiras_kg_total"], places=4)
-        self.assertIsNone(linhas_esp[0][5])  # Perda estimada (m) vazia
-        self.assertIsNone(linhas_esp[0][7])  # Rolos recomendados vazio
+        self.assertEqual(linhas_esp[0][5], "Isolação entre espiras")
 
 
 class RanhuraTipo2Tests(TestCase):
@@ -2798,7 +3005,7 @@ class IsolacaoEntreColunasRoebelTests(TestCase):
         res = calcular_isolacao_entre_colunas(
             material=mat,
             altura_feixe_reta_mm=Decimal("50"),
-            comprimento_total_barra_mm=Decimal("1500"),
+            comprimento_parte_reta_mm=Decimal("1460"),
             n_barras=200,
             fator_margem=Decimal("1.00"),
         )
@@ -2816,7 +3023,7 @@ class IsolacaoEntreColunasRoebelTests(TestCase):
         res_m = calcular_isolacao_entre_colunas(
             material=mat,
             altura_feixe_reta_mm=Decimal("50"),
-            comprimento_total_barra_mm=Decimal("1500"),
+            comprimento_parte_reta_mm=Decimal("1460"),
             n_barras=200,
             fator_margem=Decimal("1.10"),
         )
@@ -2828,7 +3035,7 @@ class IsolacaoEntreColunasRoebelTests(TestCase):
         res_19 = calcular_isolacao_entre_colunas(
             material=mat,
             altura_feixe_reta_mm=Decimal("50"),
-            comprimento_total_barra_mm=Decimal("1500"),
+            comprimento_parte_reta_mm=Decimal("1460"),
             n_barras=19,
             fator_margem=Decimal("1.00"),
         )
@@ -2839,7 +3046,7 @@ class IsolacaoEntreColunasRoebelTests(TestCase):
         res_20 = calcular_isolacao_entre_colunas(
             material=mat,
             altura_feixe_reta_mm=Decimal("50"),
-            comprimento_total_barra_mm=Decimal("1500"),
+            comprimento_parte_reta_mm=Decimal("1460"),
             n_barras=20,
             fator_margem=Decimal("1.00"),
         )
@@ -2859,11 +3066,11 @@ class IsolacaoEntreColunasRoebelTests(TestCase):
         # 1) Compatível: Fundo 10 + Topo 9 -> 19 tiras -> 1 comprimento (1.5 m), não 3 m
         r_f = calcular_isolacao_entre_colunas(
             material=mat_a, altura_feixe_reta_mm=Decimal("50"),
-            comprimento_total_barra_mm=Decimal("1500"), n_barras=10, fator_margem=Decimal("1.00"),
+            comprimento_parte_reta_mm=Decimal("1460"), n_barras=10, fator_margem=Decimal("1.00"),
         )
         r_t = calcular_isolacao_entre_colunas(
             material=mat_a, altura_feixe_reta_mm=Decimal("50"),
-            comprimento_total_barra_mm=Decimal("1500"), n_barras=9, fator_margem=Decimal("1.00"),
+            comprimento_parte_reta_mm=Decimal("1460"), n_barras=9, fator_margem=Decimal("1.00"),
         )
         cons = consolidar_isolacao_entre_colunas([("Barra de Fundo", r_f), ("Barra de Topo", r_t)])
         self.assertTrue(cons["calculavel"])
@@ -2875,11 +3082,11 @@ class IsolacaoEntreColunasRoebelTests(TestCase):
         # 2) Fatores distintos por lado: 10*1.00 + 10*1.10 = 21 tiras -> 2 comprimentos = 3 m
         r_f2 = calcular_isolacao_entre_colunas(
             material=mat_a, altura_feixe_reta_mm=Decimal("50"),
-            comprimento_total_barra_mm=Decimal("1500"), n_barras=10, fator_margem=Decimal("1.00"),
+            comprimento_parte_reta_mm=Decimal("1460"), n_barras=10, fator_margem=Decimal("1.00"),
         )
         r_t2 = calcular_isolacao_entre_colunas(
             material=mat_a, altura_feixe_reta_mm=Decimal("50"),
-            comprimento_total_barra_mm=Decimal("1500"), n_barras=10, fator_margem=Decimal("1.10"),
+            comprimento_parte_reta_mm=Decimal("1460"), n_barras=10, fator_margem=Decimal("1.10"),
         )
         cons_f = consolidar_isolacao_entre_colunas([("Barra de Fundo", r_f2), ("Barra de Topo", r_t2)])
         self.assertEqual(cons_f["tiras_necessarias"], 20)
@@ -2890,7 +3097,7 @@ class IsolacaoEntreColunasRoebelTests(TestCase):
         # 3) Cortes incompatíveis do mesmo material -> tetos independentes somados
         r_t_inc = calcular_isolacao_entre_colunas(
             material=mat_a, altura_feixe_reta_mm=Decimal("50"),
-            comprimento_total_barra_mm=Decimal("2000"), n_barras=9, fator_margem=Decimal("1.00"),
+            comprimento_parte_reta_mm=Decimal("1960"), n_barras=9, fator_margem=Decimal("1.00"),
         )
         cons_inc = consolidar_isolacao_entre_colunas([("Barra de Fundo", r_f), ("Barra de Topo", r_t_inc)])
         self.assertEqual(len(cons_inc["cortes"]), 2)
@@ -2900,7 +3107,7 @@ class IsolacaoEntreColunasRoebelTests(TestCase):
         # 4) Materiais distintos -> 2 entradas em materiais[]
         r_t_b = calcular_isolacao_entre_colunas(
             material=mat_b, altura_feixe_reta_mm=Decimal("50"),
-            comprimento_total_barra_mm=Decimal("1500"), n_barras=9, fator_margem=Decimal("1.00"),
+            comprimento_parte_reta_mm=Decimal("1460"), n_barras=9, fator_margem=Decimal("1.00"),
         )
         cons_mat = consolidar_isolacao_entre_colunas([("Barra de Fundo", r_f), ("Barra de Topo", r_t_b)])
         self.assertTrue(cons_mat["multiplos_materiais"])
@@ -2910,7 +3117,7 @@ class IsolacaoEntreColunasRoebelTests(TestCase):
         mat_sem_larg = self._criar_material_colunas("IEC-SEM-LARG", largura_mm=None)
         r_err = calcular_isolacao_entre_colunas(
             material=mat_sem_larg, altura_feixe_reta_mm=Decimal("50"),
-            comprimento_total_barra_mm=Decimal("1500"), n_barras=5, fator_margem=Decimal("1.00"),
+            comprimento_parte_reta_mm=Decimal("1460"), n_barras=5, fator_margem=Decimal("1.00"),
         )
         self.assertFalse(r_err["calculavel"])
         cons_parc = consolidar_isolacao_entre_colunas([("Barra de Fundo", r_f), ("Barra de Topo", r_err)])
@@ -2926,7 +3133,7 @@ class IsolacaoEntreColunasRoebelTests(TestCase):
         # Sem material -> opcional, sem pendências
         res_vazio = calcular_isolacao_entre_colunas(
             material=None, altura_feixe_reta_mm=Decimal("50"),
-            comprimento_total_barra_mm=Decimal("1500"), n_barras=20,
+            comprimento_parte_reta_mm=Decimal("1460"), n_barras=20,
         )
         self.assertFalse(res_vazio["calculavel"])
         self.assertEqual(res_vazio["pendencias"], [])
@@ -2935,7 +3142,7 @@ class IsolacaoEntreColunasRoebelTests(TestCase):
         mat_ok = self._criar_material_colunas("IEC-VAL-1", largura_mm=Decimal("1000"))
         res_zero = calcular_isolacao_entre_colunas(
             material=mat_ok, altura_feixe_reta_mm=Decimal("50"),
-            comprimento_total_barra_mm=Decimal("1500"), n_barras=0,
+            comprimento_parte_reta_mm=Decimal("1460"), n_barras=0,
         )
         self.assertTrue(res_zero["calculavel"])
         self.assertEqual(res_zero["metros_total"], Decimal("0"))
@@ -2945,7 +3152,7 @@ class IsolacaoEntreColunasRoebelTests(TestCase):
         mat_estreito = self._criar_material_colunas("IEC-VAL-2", largura_mm=Decimal("52"))
         res_est = calcular_isolacao_entre_colunas(
             material=mat_estreito, altura_feixe_reta_mm=Decimal("50"),
-            comprimento_total_barra_mm=Decimal("1500"), n_barras=10,
+            comprimento_parte_reta_mm=Decimal("1460"), n_barras=10,
         )
         self.assertFalse(res_est["calculavel"])
         self.assertTrue(res_est["pendencias"])
@@ -2956,10 +3163,18 @@ class IsolacaoEntreColunasRoebelTests(TestCase):
         )
         res_curto = calcular_isolacao_entre_colunas(
             material=mat_rolo_curto, altura_feixe_reta_mm=Decimal("50"),
-            comprimento_total_barra_mm=Decimal("1500"), n_barras=10,
+            comprimento_parte_reta_mm=Decimal("1460"), n_barras=10,
         )
         self.assertFalse(res_curto["calculavel"])
         self.assertIn("menor que o comprimento de uma tira", res_curto["motivo_indisponivel"])
+
+        # Sem L positivo, os 40 mm de excedente não formam uma tira válida.
+        res_sem_reta = calcular_isolacao_entre_colunas(
+            material=mat_ok, altura_feixe_reta_mm=Decimal("50"),
+            comprimento_parte_reta_mm=0, n_barras=10,
+        )
+        self.assertFalse(res_sem_reta["calculavel"])
+        self.assertIn("parte reta da barra", res_sem_reta["motivo_indisponivel"])
 
     def test_roebel_simples_dupla_pontas_parede_papel_filme_lote_e_excel(self):
         from io import BytesIO
@@ -3010,10 +3225,10 @@ class IsolacaoEntreColunasRoebelTests(TestCase):
             tipo_bobina="barra_roebel",
             tipo_bobinado="ondulado",
             tipo_construcao_roebel="simples",
-            barras_topo_fundo_iguais=True,
+            barras_topo_fundo_iguais=False,
             numero_barras_fundo=10,
-            numero_barras_topo=9,
-            condutores_barra_fundo=18,  # 18 condutores -> 9 níveis * 5.0 + 1*5.0 = 50.0 mm em Roebel simples!
+            numero_barras_topo=8,
+            condutores_barra_fundo=18,  # 18 condutores * 5.0 + 2*0.30 (iso_condutores) = 50.6 mm -> 18 tiras/comp
             condutores_barra_topo=18,
         )
         geo = DadosGeometricosMaquina.objects.create(
@@ -3054,20 +3269,25 @@ class IsolacaoEntreColunasRoebelTests(TestCase):
         res_simples = CompiladorCalculos(maquina=maq).executar()
         self.assertEqual(res_simples["status"], "ok")
         fundo = res_simples["fundo"]
-        # L + A + B + C + D = 1000 + 200 + 200 + 50 + 50 = 1500 mm (inclui pontas C e D)
-        self.assertEqual(fundo.resultado_iso_entre_colunas["comprimento_tira_mm"], Decimal("1500"))
-        # altura_feixe_reta_mm em Roebel simples com 18 condutores de 5.0 mm = 50 mm
-        self.assertEqual(fundo.resultado_iso_entre_colunas["altura_feixe_reta_mm"], Decimal("50.0"))
+        self.assertEqual(fundo.comprimento_total_cobre_mm, Decimal("1500"))
+        self.assertEqual(fundo.resultado_iso_entre_colunas["comprimento_tira_mm"], Decimal("1040"))
+        # altura_feixe_reta_mm em Roebel simples com 18 condutores de 5.0 mm + 2 * 0.30 mm transposição = 50.600 mm
+        self.assertEqual(fundo.resultado_iso_entre_colunas["altura_feixe_reta_mm"], Decimal("50.600"))
         # Mesmo sendo papel_filme com metros_por_kg=10, entre colunas fica em METROS!
         self.assertEqual(fundo.resultado_iso_entre_colunas["unidade_principal"], "m")
         self.assertNotIn("kg_total", fundo.resultado_iso_entre_colunas)
-        self.assertTrue(fundo.resultado_iso_entre_colunas.get("memoria_calculo"))
+        memoria_fundo = fundo.resultado_iso_entre_colunas["memoria_calculo"]
+        memoria_total = res_simples["consolidado"]["memorias"]["iso_entre_colunas"]
+        for memoria in (memoria_fundo, memoria_total):
+            passo = next(p for p in memoria["passos"] if "Comprimento de cada tira" in p["titulo"])
+            self.assertIn("20 mm em cada extremidade", passo["formula"])
+            self.assertEqual(passo["substituicao"], "1.000,00 mm + 20 mm + 20 mm = 1.040,00 mm")
 
         cons_col = res_simples["consolidado"]["iso_entre_colunas"]
-        # 10 + 9 = 19 barras -> 1 comprimento -> 1.5 m
-        self.assertEqual(cons_col["tiras_necessarias"], 19)
+        # O rolo rende 18 tiras e atende às 18 barras em um corte de 1,04 m.
+        self.assertEqual(cons_col["tiras_necessarias"], 18)
         self.assertEqual(cons_col["comprimentos_de_corte"], 1)
-        self.assertEqual(cons_col["metros_total"], Decimal("1.5"))
+        self.assertEqual(cons_col["metros_total"], Decimal("1.04"))
         self.assertEqual(cons_col["unidade_principal"], "m")
         self.assertIn("iso_entre_colunas", res_simples["consolidado"]["memorias"])
 
@@ -3078,11 +3298,11 @@ class IsolacaoEntreColunasRoebelTests(TestCase):
         res_parede_maior = CompiladorCalculos(maquina=maq).executar()
         self.assertEqual(
             res_parede_maior["fundo"].resultado_iso_entre_colunas["altura_feixe_reta_mm"],
-            Decimal("50.0"),
+            Decimal("50.600"),
         )
         self.assertEqual(
             res_parede_maior["consolidado"]["iso_entre_colunas"]["metros_total"],
-            Decimal("1.5"),
+            Decimal("1.04"),
         )
 
         # Roebel dupla: altura interna aumenta, mas continua 1 tira por barra
@@ -3092,7 +3312,7 @@ class IsolacaoEntreColunasRoebelTests(TestCase):
         res_dupla = CompiladorCalculos(maquina=maq).executar()
         self.assertGreater(
             res_dupla["fundo"].resultado_iso_entre_colunas["altura_feixe_reta_mm"],
-            Decimal("50.0"),
+            Decimal("50.600"),
         )
         self.assertEqual(res_dupla["fundo"].resultado_iso_entre_colunas["tiras_por_barra"], 1)
 
@@ -3104,7 +3324,8 @@ class IsolacaoEntreColunasRoebelTests(TestCase):
             maquina=maq,
             lote={"tipo": "roebel", "fundo": 100, "topo": 100},
         ).executar()
-        self.assertEqual(res_lote["consolidado"]["iso_entre_colunas"]["metros_total"], Decimal("16.5"))
+        # 200 barras ÷ 18 tiras por corte exige 12 cortes de 1,04 m.
+        self.assertEqual(res_lote["consolidado"]["iso_entre_colunas"]["metros_total"], Decimal("12.48"))
 
         itens_excel = coletar_itens_lista_materiais(res_lote)
         linhas_entre_col = [i for i in itens_excel if "Isolação entre colunas" in i["aplicacoes"][0]]
@@ -3112,7 +3333,7 @@ class IsolacaoEntreColunasRoebelTests(TestCase):
         self.assertEqual(len(linhas_entre_col), 1)
         self.assertEqual(len(linhas_transp), 1)
         self.assertEqual(linhas_entre_col[0]["unidade"], "m")
-        self.assertEqual(linhas_entre_col[0]["quantidade"], Decimal("16.5"))
+        self.assertEqual(linhas_entre_col[0]["quantidade"], Decimal("12.48"))
         self.assertIsNone(linhas_entre_col[0]["perda_metros"])
         self.assertIsNone(linhas_entre_col[0]["rolos_extras_perda"])
         self.assertIsNone(linhas_entre_col[0]["rolos_recomendados"])
@@ -3123,12 +3344,10 @@ class IsolacaoEntreColunasRoebelTests(TestCase):
         wb = load_workbook(BytesIO(xlsx_bytes))
         ws = wb.active
         linhas_planilha = list(ws.iter_rows(min_row=5, values_only=True))
-        linha_col = next(r for r in linhas_planilha if r[8] and "Isolação entre colunas" in str(r[8]))
-        self.assertEqual(float(linha_col[2]), 16.5)
+        linha_col = next(r for r in linhas_planilha if r[5] and "Isolação entre colunas" in str(r[5]))
+        self.assertEqual(float(linha_col[2]), 12.48)
         self.assertEqual(linha_col[3], "m")
-        self.assertIsNone(linha_col[5])
-        self.assertIsNone(linha_col[6])
-        self.assertIsNone(linha_col[7])
+        self.assertEqual(ws.max_column, 6)
 
     def test_omitido_em_multiespiras_e_cavalete(self):
         from cadastros.models import (
@@ -3161,7 +3380,7 @@ class IsolacaoEntreColunasRoebelTests(TestCase):
                 tipo_bobina="multiespiras",
                 tipo_bobinado=bobinado,
                 numero_bobinas=12,
-                numero_espiras_bobina=4,
+                numero_espiras_por_bobina=4,
                 numero_condutores_por_espira=2,
             )
             DadosGeometricosMaquina.objects.create(
@@ -3178,3 +3397,997 @@ class IsolacaoEntreColunasRoebelTests(TestCase):
             self.assertNotIn("iso_entre_colunas", res["consolidado"])
             itens_excel = coletar_itens_lista_materiais(res)
             self.assertFalse(any("Isolação entre colunas" in i["aplicacoes"][0] for i in itens_excel))
+
+
+class PendenciasEdicaoRapidaMaterialTests(TestCase):
+    """Testa projeção de `edicao_material`, permissões, fluxos Roebel/Multiespiras/Cavalete, simulação, lote e Excel."""
+
+    def setUp(self):
+        from django.contrib.auth import get_user_model
+        from django.contrib.auth.models import Permission
+        from cadastros.models import (
+            BobinaVariacaoEstator,
+            Cliente,
+            DadosConstrutivosBobina,
+            DadosEstator,
+            DadosGeometricosMaquina,
+            Maquina,
+            MateriaisBobinagemRoebel,
+            OrdemServico,
+        )
+        from materiais.models import Condutor, Fita, Isolacao, Termorretratil
+
+        self.BobinaVariacaoEstator = BobinaVariacaoEstator
+        User = get_user_model()
+        self.marcelo_super = User.objects.create_superuser(
+            username="marcelo.neto",
+            email="marcelo@example.com",
+            password="123",
+        )
+        self.outro_super = User.objects.create_superuser(
+            username="outro.super",
+            email="outro@example.com",
+            password="123",
+        )
+        self.user_perm_mat = User.objects.create_user(username="editor.mat", password="123")
+        self.user_perm_mat.user_permissions.add(
+            *Permission.objects.filter(codename__in=["change_material", "change_isolacao"])
+        )
+        self.user_leitura = User.objects.create_user(username="leitura.calc", password="123")
+
+        self.cliente = Cliente.objects.create(nome="Cliente Edição Rápida")
+        self.cond_fundo = Condutor.objects.create(
+            codigo_material="COND-ER-F",
+            nome="Cobre Fundo ER",
+            forma="retangular",
+            largura_mm=Decimal("8.0"),
+            altura_mm=Decimal("2.0"),
+            largura_isolacao_mm=Decimal("8.4"),
+            altura_isolacao_mm=Decimal("2.4"),
+        )
+        self.cond_topo = Condutor.objects.create(
+            codigo_material="COND-ER-T",
+            nome="Cobre Topo ER",
+            forma="retangular",
+            largura_mm=Decimal("8.0"),
+            altura_mm=Decimal("2.0"),
+            largura_isolacao_mm=Decimal("8.4"),
+            altura_isolacao_mm=Decimal("2.4"),
+        )
+        self.iso_princ_fundo = Isolacao.objects.create(
+            codigo_material="ISO-ER-PF",
+            nome="Mica Fundo Sem Largura",
+            finalidades=["principal"],
+            espessura_mm=Decimal("0.18"),
+            largura_mm=None,
+            comprimento_rolo_m=Decimal("30"),
+        )
+        self.iso_princ_topo = Isolacao.objects.create(
+            codigo_material="ISO-ER-PT",
+            nome="Mica Topo Sem Rolo",
+            finalidades=["principal"],
+            espessura_mm=Decimal("0.18"),
+            largura_mm=Decimal("25"),
+            comprimento_rolo_m=None,
+        )
+        self.iso_princ_sim = Isolacao.objects.create(
+            codigo_material="ISO-ER-SIM",
+            nome="Mica Simulada Sem Largura",
+            finalidades=["principal"],
+            espessura_mm=Decimal("0.18"),
+            largura_mm=None,
+            comprimento_rolo_m=Decimal("50"),
+        )
+        self.fita_cond = Fita.objects.create(
+            codigo_material="FITA-ER-C",
+            nome="Fita Condutiva Sem Rolo",
+            finalidades=["condutiva"],
+            largura_mm=Decimal("25"),
+            comprimento_rolo_m=None,
+        )
+        self.armalon = Isolacao.objects.create(
+            codigo_material="ARM-ER-1",
+            nome="Armalon Sem Largura",
+            categoria=Isolacao.Categoria.PELICULA_ANTIADERENTE,
+            finalidades=["desmolde"],
+            largura_mm=None,
+            comprimento_rolo_m=Decimal("30"),
+        )
+        self.termo = Termorretratil.objects.create(
+            codigo_material="TERMO-ER-1",
+            nome="Termo Sem Rolo",
+            diametro_fornecido_mm=Decimal("10"),
+            comprimento_rolo_m=None,
+        )
+        self.iso_transp_sem_esp = Isolacao.objects.create(
+            codigo_material="TR-ER-SE",
+            nome="Transposição Sem Espessura",
+            finalidades=["condutores"],
+            espessura_mm=None,
+            largura_mm=Decimal("914"),
+            comprimento_rolo_m=Decimal("30"),
+        )
+        self.iso_colunas_sem_larg = Isolacao.objects.create(
+            codigo_material="EC-ER-SL",
+            nome="Entre Colunas Sem Largura",
+            finalidades=["entre_colunas"],
+            espessura_mm=Decimal("0.50"),
+            largura_mm=None,
+            comprimento_rolo_m=None,
+        )
+
+        self.iso_colunas_topo = Isolacao.objects.create(
+            codigo_material="EC-ER-SLT",
+            nome="Entre Colunas Topo Sem Largura",
+            finalidades=["entre_colunas"],
+            espessura_mm=Decimal("0.50"),
+            largura_mm=None,
+            comprimento_rolo_m=None,
+        )
+
+        # Máquina Roebel com materiais diferentes no fundo e no topo
+        self.maq_roebel = Maquina.objects.create(numero_serie="ROEBEL-ER-01", cliente=self.cliente)
+        DadosEstator.objects.create(
+            maquina=self.maq_roebel,
+            tipo_bobina="barra_roebel",
+            tipo_bobinado="ondulado",
+            tipo_construcao_roebel="simples",
+            numero_barras_fundo=10,
+            numero_barras_topo=10,
+            barras_topo_fundo_iguais=True,
+            condutores_barra_fundo=12,
+            condutores_barra_topo=12,
+        )
+        DadosGeometricosMaquina.objects.create(
+            maquina=self.maq_roebel,
+            ranhura_b=Decimal("25"),
+            ranhura_c=Decimal("120"),
+        )
+        DadosConstrutivosBobina.objects.create(
+            maquina=self.maq_roebel,
+            fundo_l=Decimal("1000"),
+            fundo_a=Decimal("300"),
+            fundo_b=Decimal("300"),
+            fundo_c=Decimal("80"),
+            fundo_d=Decimal("80"),
+            barras_topo_fundo_iguais=True,
+        )
+        self.mat_fundo = MateriaisBobinagemRoebel.objects.create(
+            maquina=self.maq_roebel,
+            posicao="fundo",
+            condutor=self.cond_fundo,
+            isolacao_principal=self.iso_princ_fundo,
+            isolacao_entre_colunas=self.iso_colunas_sem_larg,
+            fita_condutiva=self.fita_cond,
+            isolacao_antiaderente=self.armalon,
+            termorretratil=self.termo,
+            coeficiente_seguranca_bobinas=Decimal("1.10"),
+        )
+        self.mat_topo = MateriaisBobinagemRoebel.objects.create(
+            maquina=self.maq_roebel,
+            posicao="topo",
+            condutor=self.cond_topo,
+            isolacao_principal=self.iso_princ_topo,
+            isolacao_entre_colunas=self.iso_colunas_topo,
+            fita_condutiva=self.fita_cond,
+            isolacao_antiaderente=self.armalon,
+            termorretratil=self.termo,
+            coeficiente_seguranca_bobinas=Decimal("1.10"),
+        )
+        self.os_roebel = OrdemServico.objects.create(
+            numero="OS-ER-ROEBEL",
+            nome="Roebel Edição Rápida",
+            cliente=self.cliente,
+            maquina=self.maq_roebel,
+        )
+
+    @staticmethod
+    def _contem_chave_recursiva(obj, chave_alvo: str) -> bool:
+        if isinstance(obj, dict):
+            if chave_alvo in obj:
+                return True
+            return any(
+                PendenciasEdicaoRapidaMaterialTests._contem_chave_recursiva(v, chave_alvo)
+                for v in obj.values()
+            )
+        if isinstance(obj, list):
+            return any(
+                PendenciasEdicaoRapidaMaterialTests._contem_chave_recursiva(v, chave_alvo)
+                for v in obj
+            )
+        return False
+
+    def test_controle_acesso_projecao_e_nunca_vaza_cadastro_material(self):
+        url_api = reverse("calculos:api_compilar")
+
+        # Outros usuários nunca recebem edicao_material nem cadastro_material
+        for usuario in (self.outro_super, self.user_perm_mat, self.user_leitura):
+            with self.subTest(usuario=usuario.username):
+                self.client.force_login(usuario)
+                resp = self.client.get(url_api, {"os": self.os_roebel.numero})
+                self.assertEqual(resp.status_code, 200)
+                data = resp.json()
+                pendencias = data["calculos"]["pendencias"]
+                self.assertGreater(len(pendencias), 0)
+                self.assertFalse(any("edicao_material" in p for p in pendencias))
+                self.assertFalse(self._contem_chave_recursiva(data, "cadastro_material"))
+
+        # marcelo.neto sem is_superuser também não recebe
+        self.marcelo_super.is_superuser = False
+        self.marcelo_super.save(update_fields=["is_superuser"])
+        self.client.force_login(self.marcelo_super)
+        data_sem_super = self.client.get(url_api, {"os": self.os_roebel.numero}).json()
+        self.assertFalse(any("edicao_material" in p for p in data_sem_super["calculos"]["pendencias"]))
+
+        # marcelo.neto com is_superuser=True recebe edicao_material nas elegíveis e nunca cadastro_material
+        self.marcelo_super.is_superuser = True
+        self.marcelo_super.save(update_fields=["is_superuser"])
+        self.client.force_login(self.marcelo_super)
+        data_ok = self.client.get(url_api, {"os": self.os_roebel.numero}).json()
+        self.assertFalse(self._contem_chave_recursiva(data_ok, "cadastro_material"))
+
+        pendencias = data_ok["calculos"]["pendencias"]
+        por_chave = {(p["lado"], p["item"]): p for p in pendencias}
+
+        # Fundo vs Topo apontam para seus respectivos materiais distintos (entre colunas)
+        p_col_fundo = por_chave[("Barra de Fundo", "Isolação entre colunas")]
+        self.assertEqual(p_col_fundo["edicao_material"]["material_id"], self.iso_colunas_sem_larg.pk)
+        self.assertEqual(p_col_fundo["edicao_material"]["campos"], ["largura_mm"])
+
+        p_col_topo = por_chave[("Barra de Topo", "Isolação entre colunas")]
+        self.assertEqual(p_col_topo["edicao_material"]["material_id"], self.iso_colunas_topo.pk)
+        self.assertEqual(p_col_topo["edicao_material"]["campos"], ["largura_mm"])
+
+        # Isolação principal, Fita, Armalon e Termorretrátil também recebem ação
+        pendencia_rolo = next(
+            p for p in pendencias
+            if p["lado"] == "Barra de Topo" and p["item"] == "Isolação Principal"
+            and p.get("edicao_material", {}).get("campos") == ["comprimento_rolo_m"]
+        )
+        self.assertEqual(pendencia_rolo["edicao_material"]["campos"], ["comprimento_rolo_m"])
+        self.assertEqual(
+            por_chave[("Barra de Fundo", "Fita Condutiva")]["edicao_material"]["campos"],
+            ["comprimento_rolo_m"],
+        )
+        self.assertEqual(
+            por_chave[("Barra de Fundo", "Isolação Antiaderente (Armalon)")]["edicao_material"]["campos"],
+            ["largura_mm"],
+        )
+        self.assertEqual(
+            por_chave[("Barra de Fundo", "Tubo Termorretrátil")]["edicao_material"]["campos"],
+            ["comprimento_rolo_m"],
+        )
+
+        # Condutores distintos entre Fundo e Topo também apontam para seus respectivos IDs
+        self.cond_fundo.largura_mm = None
+        self.cond_fundo.save(update_fields=["largura_mm"])
+        self.cond_topo.altura_mm = None
+        self.cond_topo.save(update_fields=["altura_mm"])
+        data_cond = self.client.get(url_api, {"os": self.os_roebel.numero}).json()
+        por_chave_cond = {(p["lado"], p["item"]): p for p in data_cond["calculos"]["pendencias"]}
+        self.assertEqual(
+            por_chave_cond[("Barra de Fundo", "Peso do Cobre")]["edicao_material"]["material_id"],
+            self.cond_fundo.pk,
+        )
+        self.assertEqual(
+            por_chave_cond[("Barra de Fundo", "Peso do Cobre")]["edicao_material"]["campos"],
+            ["largura_mm"],
+        )
+        self.assertEqual(
+            por_chave_cond[("Barra de Topo", "Peso do Cobre")]["edicao_material"]["material_id"],
+            self.cond_topo.pk,
+        )
+        self.assertEqual(
+            por_chave_cond[("Barra de Topo", "Peso do Cobre")]["edicao_material"]["campos"],
+            ["altura_mm"],
+        )
+
+        # Material não selecionado (ex.: Fita Semicondutiva) continua informativo sem edicao_material
+        p_semi = por_chave[("Barra de Fundo", "Fita Semicondutiva")]
+        self.assertNotIn("edicao_material", p_semi)
+
+    def test_roebel_transposicao_espessura_acao_no_aviso_especifico_e_nao_duplicada(self):
+        for mat_lado in (self.mat_fundo, self.mat_topo):
+            mat_lado.isolacao_condutores = self.iso_transp_sem_esp
+            mat_lado.n_transposicao = 20
+            mat_lado.comprimento_transposicao_mm = Decimal("40")
+            mat_lado.save()
+
+        self.client.force_login(self.marcelo_super)
+        resp = self.client.get(reverse("calculos:api_compilar"), {"os": self.os_roebel.numero})
+        self.assertEqual(resp.status_code, 200)
+        pendencias = resp.json()["calculos"]["pendencias"]
+
+        p_aviso_tr = next(
+            p for p in pendencias
+            if p["lado"] == "Barra de Fundo" and p["item"] == "Isolação Condutores (Transposição)"
+        )
+        self.assertEqual(p_aviso_tr["edicao_material"]["material_id"], self.iso_transp_sem_esp.pk)
+        self.assertEqual(p_aviso_tr["edicao_material"]["campos"], ["espessura_mm"])
+
+        # Resumo de geometria mantém mensagem sem duplicar a ação de transposição
+        p_geom = next(
+            p for p in pendencias
+            if p["lado"] == "Barra de Fundo" and p["item"] == "Geometria da Barra"
+        )
+        self.assertNotIn("edicao_material", p_geom)
+
+    def test_nao_elegiveis_corte_inviavel_papel_kg_sintetico_e_forma_incompativel(self):
+        from calculos.calculos.roebel_ondulada import BarraRoebelOndulada
+        from materiais.models import Condutor, Isolacao
+
+        # 1) Condutor sintético (dict) nunca gera referência de cadastro
+        calc_sint = BarraRoebelOndulada(
+            dados_estator={"numero_barras": 10, "numero_condutores_barra": 10},
+            dados_geometricos={"ranhura_b": Decimal("25"), "ranhura_c": Decimal("100")},
+            dados_croqui={"L": Decimal("1000"), "A": Decimal("200"), "B": Decimal("200"), "C": 0, "D": 0},
+            condutor={"nome": "Feixe manual (sem cobre)", "forma": "retangular"},
+        )
+        self.assertFalse(any("cadastro_material" in p for p in calc_sint.pendencias))
+
+        # 2) Condutor redondo sem largura_isolacao_mm (geometria exige retangular): fica informativo!
+        cond_red = Condutor.objects.create(
+            codigo_material="COND-RED-ER",
+            nome="Fio Redondo ER",
+            forma=Condutor.Forma.REDONDO,
+            diametro_mm=Decimal("3.0"),
+            diametro_isolacao_mm=Decimal("3.2"),
+        )
+        self.mat_fundo.condutor = cond_red
+        self.mat_fundo.save(update_fields=["condutor"])
+
+        # 3) Rolo já positivo mas estreito para corte de transposição -> sem edicao_material
+        iso_estreito = Isolacao.objects.create(
+            codigo_material="ISO-EST-ER",
+            nome="Transposição Estreita 30mm",
+            finalidades=["condutores"],
+            espessura_mm=Decimal("0.15"),
+            largura_mm=Decimal("30"),
+            comprimento_rolo_m=Decimal("30"),
+        )
+        self.mat_topo.isolacao_condutores = iso_estreito
+        self.mat_topo.comprimento_transposicao_mm = Decimal("40")
+        self.mat_topo.n_transposicao = 20
+        self.mat_topo.save()
+
+        # 4) Papel/filme com metros_por_kg dispensa comprimento_rolo_m (sem pendência de rolo)
+        papel_kg = Isolacao.objects.create(
+            codigo_material="ISO-PF-ER",
+            nome="Papel Kg Sem Rolo",
+            categoria=Isolacao.Categoria.PAPEL_FILME,
+            finalidades=["principal"],
+            espessura_mm=Decimal("0.18"),
+            largura_mm=Decimal("25"),
+            comprimento_rolo_m=None,
+            metros_por_kg=Decimal("12"),
+        )
+        self.mat_topo.isolacao_principal = papel_kg
+        self.mat_topo.save(update_fields=["isolacao_principal"])
+
+        self.client.force_login(self.marcelo_super)
+        data = self.client.get(reverse("calculos:api_compilar"), {"os": self.os_roebel.numero}).json()
+        pendencias = data["calculos"]["pendencias"]
+
+        p_geom_red = next(
+            p for p in pendencias
+            if p["lado"] == "Barra de Fundo" and p["item"] == "Geometria da Barra / Isolação"
+        )
+        self.assertNotIn("edicao_material", p_geom_red)
+
+        p_est = next(
+            p for p in pendencias
+            if p["lado"] == "Barra de Topo" and p["item"] == "Isolação da transposição"
+        )
+        self.assertIn("Nenhuma peça cabe no corte", p_est["motivo"])
+        self.assertNotIn("edicao_material", p_est)
+
+        # Nenhuma pendência de Isolação Principal no Topo (papel em kg dispensa comprimento_rolo_m)
+        self.assertFalse(
+            any(
+                p["lado"] == "Barra de Topo" and p["item"] == "Isolação Principal" and "edicao_material" in p
+                for p in pendencias
+            )
+        )
+
+    def test_fluxo_completo_simulacao_lote_salvar_recalcular_e_excel(self):
+        from io import BytesIO
+        from openpyxl import load_workbook
+
+        self.client.force_login(self.marcelo_super)
+        url_compilar = reverse("calculos:api_compilar")
+        url_exportar = reverse("calculos:exportar_materiais")
+
+        # 1) Aplica simulação trocando isolação principal para iso_princ_sim (sem largura) e lote simulado (fundo=6, topo=0)
+        r_sim = self.client.post(
+            url_compilar,
+            data={
+                "os": self.os_roebel.numero,
+                "iso_principal_id": str(self.iso_princ_sim.pk),
+                "lote": {"tipo": "roebel", "fundo": 6, "topo": 0},
+            },
+            content_type="application/json",
+        )
+        self.assertEqual(r_sim.status_code, 200)
+        dados_antes = r_sim.json()
+        self.assertEqual(dados_antes["lote"]["modo"], "simulado")
+        self.assertEqual(dados_antes["lote"]["quantidade_aplicada"], 6)
+        self.assertIsNone(dados_antes["calculos"]["topo"])
+
+        # Pendência aponta para o material SIMULADO (não para o FK original da máquina)
+        pendencias_antes = dados_antes["calculos"]["pendencias"]
+        p_sim = next(
+            p for p in pendencias_antes
+            if p["lado"] == "Barra de Fundo" and p["item"] == "Isolação Principal" and "edicao_material" in p
+        )
+        acao = p_sim["edicao_material"]
+        self.assertEqual(acao["material_id"], self.iso_princ_sim.pk)
+        self.assertEqual(acao["campos"], ["largura_mm"])
+
+        # 2) GET na API de completar parâmetros + POST com vírgula
+        r_get_mat = self.client.get(acao["url"], {"campos": acao["campos"]})
+        self.assertEqual(r_get_mat.status_code, 200)
+        campo_info = r_get_mat.json()["campos"][0]
+        self.assertEqual(campo_info["nome"], "largura_mm")
+        self.assertEqual(campo_info["unidade"], "mm")
+        self.assertIsNone(campo_info["valor"])
+
+        r_post_mat = self.client.post(
+            acao["url"],
+            data={
+                "valores": {"largura_mm": "25,5"},
+                "valores_esperados": {"largura_mm": campo_info["valor"]},
+            },
+            content_type="application/json",
+        )
+        self.assertEqual(r_post_mat.status_code, 200)
+        self.iso_princ_sim.refresh_from_db()
+        self.iso_princ_fundo.refresh_from_db()
+        self.assertEqual(self.iso_princ_sim.largura_mm, Decimal("25.50"))
+        # FK original da máquina permanece intocado
+        self.assertIsNone(self.iso_princ_fundo.largura_mm)
+
+        # 3) Recálculo apenas via GET preserva simulação ativa e lote simulado, e resolve a pendência
+        r_depois = self.client.get(url_compilar, {"os": self.os_roebel.numero, "secao": "fabricacao"})
+        self.assertEqual(r_depois.status_code, 200)
+        dados_depois = r_depois.json()
+        self.assertEqual(dados_depois["simulacao"]["iso_principal_id"], self.iso_princ_sim.pk)
+        self.assertEqual(dados_depois["lote"]["modo"], "simulado")
+        self.assertEqual(dados_depois["lote"]["quantidade_aplicada"], 6)
+        self.assertFalse(
+            any(
+                p["item"] == "Isolação Principal" and "edicao_material" in p
+                for p in dados_depois["calculos"]["pendencias"]
+            )
+        )
+
+
+        self.assertGreater(dados_depois["calculos"]["consolidado"]["iso_principal_metros_total"], 0)
+
+        # 4) Excel reflete material completado e lote simulado (6 barras)
+        r_xlsx = self.client.get(url_exportar, {"os": self.os_roebel.numero})
+        self.assertEqual(r_xlsx.status_code, 200)
+        wb = load_workbook(BytesIO(r_xlsx.content))
+        ws = wb.active
+        nomes_excel = [str(ws.cell(row=r, column=2).value or "") for r in range(5, ws.max_row + 1)]
+        self.assertIn("Mica Simulada Sem Largura", nomes_excel)
+
+        # 5) Drawer de materiais continua funcionando normalmente
+        r_drawer = self.client.get(reverse("materiais:material_painel", kwargs={"pk": self.iso_princ_sim.pk}))
+        self.assertEqual(r_drawer.status_code, 200)
+
+    def test_cavalete_variacoes_mantem_lado_e_resolucao_compartilhada(self):
+        from cadastros.models import (
+            DadosConstrutivosBobina,
+            DadosEstator,
+            DadosGeometricosMaquina,
+            Maquina,
+            MateriaisBobinagemRoebel,
+            OrdemServico,
+        )
+        from materiais.models import Isolacao
+
+        iso_cav = Isolacao.objects.create(
+            codigo_material="ISO-CAV-ER",
+            nome="Mica Cavalete Sem Largura",
+            finalidades=["principal"],
+            espessura_mm=Decimal("0.18"),
+            largura_mm=None,
+            comprimento_rolo_m=Decimal("30"),
+        )
+        maq = Maquina.objects.create(numero_serie="CAV-ER-01", cliente=self.cliente)
+        estator = DadosEstator.objects.create(
+            maquina=maq,
+            tipo_bobina="multiespiras",
+            tipo_bobinado="cavalete",
+            numero_bobinas=10,
+            numero_espiras_por_bobina=2,
+            numero_condutores_por_espira=2,
+            possui_varios_tamanhos_bobina=True,
+        )
+        self.BobinaVariacaoEstator.objects.create(
+            dados_estator=estator,
+            ordem=1,
+            passo="1-10",
+            quantidade=4,
+            parte_reta_mm=Decimal("1000"),
+            cabeceira_a_mm=Decimal("1400"),
+        )
+        self.BobinaVariacaoEstator.objects.create(
+            dados_estator=estator,
+            ordem=2,
+            passo="1-12",
+            quantidade=6,
+            parte_reta_mm=Decimal("1000"),
+            cabeceira_a_mm=Decimal("1600"),
+        )
+        DadosGeometricosMaquina.objects.create(
+            maquina=maq, ranhura_b=Decimal("25"), ranhura_c=Decimal("80")
+        )
+        DadosConstrutivosBobina.objects.create(
+            maquina=maq, croqui_k=Decimal("1000"), croqui_j=Decimal("1400"), croqui_l=Decimal("1400")
+        )
+        MateriaisBobinagemRoebel.objects.create(
+            maquina=maq,
+            posicao="unica",
+            condutor=self.cond_fundo,
+            isolacao_principal=iso_cav,
+        )
+        os_cav = OrdemServico.objects.create(
+            numero="OS-ER-CAV",
+            nome="Cavalete Variações ER",
+            cliente=self.cliente,
+            maquina=maq,
+        )
+
+        self.client.force_login(self.marcelo_super)
+        url_api = reverse("calculos:api_compilar")
+        dados_antes = self.client.get(url_api, {"os": os_cav.numero}).json()
+        pends_iso = [
+            p for p in dados_antes["calculos"]["pendencias"]
+            if p["item"] == "Isolação Principal" and "edicao_material" in p
+        ]
+        self.assertEqual(len(pends_iso), 2)
+        self.assertEqual({p["lado"] for p in pends_iso}, {"Bobina 1 - Passo 1-10", "Bobina 2 - Passo 1-12"})
+        for p in pends_iso:
+            self.assertEqual(p["edicao_material"]["material_id"], iso_cav.pk)
+            self.assertEqual(p["edicao_material"]["campos"], ["largura_mm"])
+
+        # Completar uma vez resolve as pendências de ambas as variações no recálculo
+        acao = pends_iso[0]["edicao_material"]
+        r_save = self.client.post(
+            acao["url"],
+            data={"valores": {"largura_mm": "25"}, "valores_esperados": {"largura_mm": None}},
+            content_type="application/json",
+        )
+        self.assertEqual(r_save.status_code, 200)
+        dados_depois = self.client.get(url_api, {"os": os_cav.numero}).json()
+        self.assertFalse(
+            any(
+                p["item"] == "Isolação Principal" and "edicao_material" in p
+                for p in dados_depois["calculos"]["pendencias"]
+            )
+        )
+
+
+class CompactacaoIsolacaoPrincipalTests(TestCase):
+    """Valida compactação de 65% em Resin Rich, VPI/manual, bloqueio de fitas e resina CY."""
+
+    def setUp(self):
+        from cadastros.models import (
+            BobinaVariacaoEstator,
+            Cliente,
+            DadosConstrutivosBobina,
+            DadosEstator,
+            DadosGeometricosMaquina,
+            Maquina,
+            MateriaisBobinagemRoebel,
+        )
+        from materiais.models import Condutor, Isolacao, ResinaVerniz, TipoFitaIsolante
+
+        self.BobinaVariacaoEstator = BobinaVariacaoEstator
+        self.DadosEstator = DadosEstator
+        self.DadosGeometricosMaquina = DadosGeometricosMaquina
+        self.DadosConstrutivosBobina = DadosConstrutivosBobina
+        self.MateriaisBobinagemRoebel = MateriaisBobinagemRoebel
+        self.Maquina = Maquina
+        self.TipoFitaIsolante = TipoFitaIsolante
+
+        self.cliente = Cliente.objects.create(nome="Cliente Compactação")
+        # Condutor com largura_isolacao = 5.5 -> 2 colunas = 11.0 mm; ranhura_b = 18.40, folga = 0.80 -> parede = (18.4 - 0.8 - 11.0) / 2 = 3.30 mm!
+        self.condutor = Condutor.objects.create(
+            codigo_material="COMP-COND-01",
+            nome="Cobre 3.30mm Parede",
+            largura_mm=Decimal("5.00"),
+            altura_mm=Decimal("2.00"),
+            largura_isolacao_mm=Decimal("5.50"),
+            altura_isolacao_mm=Decimal("2.50"),
+            densidade_kg_m3=Decimal("8900"),
+            ativo=True,
+        )
+        self.fita_prepreg = Isolacao.objects.create(
+            codigo_material="COMP-PRE-01",
+            nome="Prepreg 0,20mm",
+            categoria=Isolacao.Categoria.FITA_MICA,
+            tipo_fita_isolante=TipoFitaIsolante.PREPREG,
+            espessura_mm=Decimal("0.20"),
+            largura_mm=Decimal("25.00"),
+            comprimento_rolo_m=Decimal("30.00"),
+            ativo=True,
+        )
+        self.fita_mica_seca = Isolacao.objects.create(
+            codigo_material="COMP-MS-01",
+            nome="Mica Seca 0,20mm",
+            categoria=Isolacao.Categoria.FITA_MICA,
+            tipo_fita_isolante=TipoFitaIsolante.MICA_SECA,
+            espessura_mm=Decimal("0.20"),
+            largura_mm=Decimal("25.00"),
+            comprimento_rolo_m=Decimal("30.00"),
+            ativo=True,
+        )
+        self.fita_sem_class = Isolacao.objects.create(
+            codigo_material="COMP-NC-01",
+            nome="Fita Sem Classificação 0,20mm",
+            categoria=Isolacao.Categoria.FITA_MICA,
+            tipo_fita_isolante="",
+            espessura_mm=Decimal("0.20"),
+            largura_mm=Decimal("25.00"),
+            comprimento_rolo_m=Decimal("30.00"),
+            ativo=True,
+        )
+        self.resina_consol = ResinaVerniz.objects.create(
+            codigo_material="COMP-CONSOL-01",
+            nome="Resina Consolidação",
+            ativo=True,
+        )
+        self.resina_impreg = ResinaVerniz.objects.create(
+            codigo_material="COMP-CY-01",
+            nome="Resina Impregnação CY",
+            ativo=True,
+        )
+
+    def test_funcao_pura_calculo_camadas_referencia_330mm(self):
+        from calculos.calculos.isolacao_principal import calcular_camadas_isolacao_principal
+
+        # Resin Rich (65%): 3,30 / 0,65 = 5,076923... -> 13 camadas -> 5,20 mm nominal -> 3,38 mm final (+0,08 mm)
+        res_rr = calcular_camadas_isolacao_principal(
+            parede_projeto_mm=Decimal("3.30"),
+            espessura_fita_mm=Decimal("0.20"),
+            sobreposicao_pct=Decimal("50"),
+            material=self.fita_prepreg,
+            processo_efetivo_explicito="resin_rich",
+        )
+        self.assertTrue(res_rr["calculavel"])
+        self.assertTrue(res_rr["confirmado"])
+        self.assertEqual(res_rr["espessura_por_camada_mm"], Decimal("0.40"))
+        self.assertEqual(res_rr["meta_nominal_mm"].quantize(Decimal("0.01")), Decimal("5.08"))
+        self.assertEqual(res_rr["n_camadas"], 13)
+        self.assertEqual(res_rr["espessura_nominal_aplicada_mm"], Decimal("5.20"))
+        self.assertEqual(res_rr["espessura_final_estimada_mm"], Decimal("3.38"))
+        self.assertEqual(res_rr["excedente_parede_mm"], Decimal("0.08"))
+        self.assertEqual(res_rr["compactacao_texto"], "65%")
+
+        # VPI / Impregnação manual (sem compactação): 3,30 / 0,40 = 8,25 -> 9 camadas -> 3,60 mm final (+0,30 mm)
+        for proc in ("vpi", "manual"):
+            res_sem = calcular_camadas_isolacao_principal(
+                parede_projeto_mm=Decimal("3.30"),
+                espessura_fita_mm=Decimal("0.20"),
+                sobreposicao_pct=Decimal("50"),
+                material=self.fita_mica_seca,
+                processo_efetivo_explicito=proc,
+            )
+            self.assertTrue(res_sem["calculavel"])
+            self.assertTrue(res_sem["confirmado"])
+            self.assertEqual(res_sem["n_camadas"], 9)
+            self.assertEqual(res_sem["espessura_final_estimada_mm"], Decimal("3.60"))
+            self.assertEqual(res_sem["excedente_parede_mm"], Decimal("0.30"))
+            self.assertEqual(res_sem["compactacao_texto"], "Não aplicável")
+
+    def _criar_roebel(self, serie: str, tensao_v: Decimal | None, processo: str, fita):
+        maq = self.Maquina.objects.create(numero_serie=serie, cliente=self.cliente, tensao_v=tensao_v)
+        self.DadosEstator.objects.create(
+            maquina=maq,
+            tipo_bobina="barra_roebel",
+            tipo_bobinado="ondulado",
+            tipo_construcao_roebel="simples",
+            barras_topo_fundo_iguais=True,
+            numero_barras_fundo=10,
+            numero_barras_topo=10,
+            condutores_barra_fundo=10,
+            condutores_barra_topo=10,
+            processo_impregnacao=processo,
+        )
+        self.DadosGeometricosMaquina.objects.create(
+            maquina=maq,
+            ranhura_a=Decimal("80"),
+            ranhura_b=Decimal("18.40"),
+            ranhura_c=Decimal("70"),
+            folga_ranhura=Decimal("0.80"),
+        )
+        self.DadosConstrutivosBobina.objects.create(
+            maquina=maq,
+            barras_topo_fundo_iguais=True,
+            topo_l=Decimal("1000"), topo_a=Decimal("200"), topo_b=Decimal("200"),
+            topo_c=Decimal("50"), topo_d=Decimal("50"),
+            fundo_l=Decimal("1000"), fundo_a=Decimal("200"), fundo_b=Decimal("200"),
+            fundo_c=Decimal("50"), fundo_d=Decimal("50"),
+        )
+        for pos in ("fundo", "topo"):
+            self.MateriaisBobinagemRoebel.objects.create(
+                maquina=maq,
+                posicao=pos,
+                condutor=self.condutor,
+                isolacao_principal=fita,
+                consolidacao_condutores=self.resina_consol,
+                resina_impregnacao=self.resina_impreg,
+                sobreposicao_iso_principal=Decimal("50"),
+                sobressalente_bobinas=Decimal("0"),
+                coeficiente_seguranca_bobinas=Decimal("1.10"),
+            )
+        return maq
+
+    def test_roebel_resin_rich_vs_vpi_resina_cy_e_bloqueio_incompativel(self):
+        from calculos.calculos.compilador import CompiladorCalculos
+
+        # 1. 13.800 V (Resin Rich) com Prepreg: 13 camadas, parede preservada 3,30 mm, resina CY omitida, consolidação mantida
+        maq_rr = self._criar_roebel("COMP-RR-13800", Decimal("13800"), "resin_rich", self.fita_prepreg)
+        out_rr = CompiladorCalculos(maquina=maq_rr).executar()
+        self.assertEqual(out_rr["status"], "ok")
+        self.assertEqual(out_rr["fundo"].parede_isolacao_mm, Decimal("3.30"))
+        res_iso_rr = out_rr["fundo"].resultado_iso_principal
+        self.assertTrue(res_iso_rr["calculavel"])
+        self.assertEqual(res_iso_rr["n_camadas"], 13)
+        self.assertEqual(res_iso_rr["espessura_final_estimada_mm"], Decimal("3.38"))
+        self.assertFalse(res_iso_rr["provisorio"])
+
+        # Resina de impregnação omitida no Resin Rich, sem apagar FK nem tocar consolidação
+        self.assertTrue(out_rr["fundo"].resultado_resina_cy["omitido_por_processo"])
+        self.assertFalse(out_rr["fundo"].resultado_resina_cy["calculavel"])
+        self.assertEqual(out_rr["consolidado"]["resina_cy_kg_total"], Decimal("0"))
+        self.assertTrue(out_rr["fundo"].resultado_resina_consolidacao["calculavel"])
+        self.assertGreater(out_rr["consolidado"]["resina_consolidacao_kg_total"], Decimal("0"))
+
+        # Memória consolidada mostra compactação 65%
+        mem_rr = out_rr["consolidado"]["memorias"]["iso_principal"]
+        self.assertTrue(any("65%" in p["substituicao"] or "65%" in p["formula"] for p in mem_rr["passos"]))
+
+        # 2. 6.600 V com VPI e Mica Seca: 9 camadas, compactação Não aplicável, resina CY pendente (não usa 40 g/barra)
+        maq_vpi = self._criar_roebel("COMP-VPI-6600", Decimal("6600"), "vpi", self.fita_mica_seca)
+        out_vpi = CompiladorCalculos(maquina=maq_vpi).executar()
+        res_iso_vpi = out_vpi["fundo"].resultado_iso_principal
+        self.assertTrue(res_iso_vpi["calculavel"])
+        self.assertEqual(res_iso_vpi["n_camadas"], 9)
+        self.assertEqual(res_iso_vpi["espessura_final_estimada_mm"], Decimal("3.60"))
+        self.assertEqual(res_iso_vpi["compactacao_texto"], "Não aplicável")
+        self.assertTrue(out_vpi["fundo"].resultado_resina_cy["quantidade_pendente"])
+        self.assertFalse(out_vpi["fundo"].resultado_resina_cy["calculavel"])
+        self.assertEqual(out_vpi["consolidado"]["resina_cy_kg_total"], Decimal("0"))
+        self.assertGreater(out_rr["consolidado"]["iso_principal_metros_total"], out_vpi["consolidado"]["iso_principal_metros_total"])
+
+        # 3. Fita incompatível ou não classificada com processo ativo: sem quantitativo confirmado
+        for fita_inv, serie in ((self.fita_mica_seca, "COMP-INV-MS"), (self.fita_sem_class, "COMP-INV-NC")):
+            maq_inv = self._criar_roebel(serie, Decimal("13800"), "resin_rich", fita_inv)
+            out_inv = CompiladorCalculos(maquina=maq_inv).executar()
+            self.assertFalse(out_inv["fundo"].resultado_iso_principal["calculavel"])
+            self.assertFalse(out_inv["consolidado"]["iso_principal_confirmado"])
+            self.assertEqual(out_inv["consolidado"]["iso_principal_metros_total"], Decimal("0"))
+
+        # 4. Máquina legada sem tensão/processo -> cálculo provisório
+        maq_leg = self._criar_roebel("COMP-LEG", None, "", self.fita_sem_class)
+        out_leg = CompiladorCalculos(maquina=maq_leg).executar()
+        self.assertTrue(out_leg["fundo"].resultado_iso_principal["calculavel"])
+        self.assertTrue(out_leg["fundo"].resultado_iso_principal["provisorio"])
+        self.assertTrue(out_leg["consolidado"]["iso_principal_provisorio"])
+
+    def test_multiespiras_cavalete_e_excel_paridade(self):
+        from calculos.calculos.compilador import CompiladorCalculos
+        from calculos.services.lista_materiais_excel import gerar_lista_materiais_excel
+        from openpyxl import load_workbook
+        from io import BytesIO
+
+        # Multiespiras (Cavalete com 2 variações) em 13.800 V -> Resin Rich (13 camadas em cada variação)
+        # Condutor com largura_isolacao = 5.50, 2 cond/espira em 1 coluna -> feixe = 11.0 mm -> parede = 3.30 mm
+        maq_cav = self.Maquina.objects.create(
+            numero_serie="COMP-CAV-13800", cliente=self.cliente, tensao_v=Decimal("13800")
+        )
+        est = self.DadosEstator.objects.create(
+            maquina=maq_cav,
+            tipo_bobina="multiespiras",
+            tipo_bobinado="cavalete",
+            numero_bobinas=6,
+            numero_espiras_por_bobina=2,
+            numero_condutores_por_espira=2,
+            possui_varios_tamanhos_bobina=True,
+            processo_impregnacao="resin_rich",
+        )
+        self.BobinaVariacaoEstator.objects.create(
+            dados_estator=est, ordem=1, passo="1-10", quantidade=2,
+            parte_reta_mm=Decimal("1000"), cabeceira_a_mm=Decimal("1400"),
+        )
+        self.BobinaVariacaoEstator.objects.create(
+            dados_estator=est, ordem=2, passo="1-12", quantidade=4,
+            parte_reta_mm=Decimal("1000"), cabeceira_a_mm=Decimal("1600"),
+        )
+        self.DadosGeometricosMaquina.objects.create(
+            maquina=maq_cav, ranhura_a=Decimal("80"), ranhura_b=Decimal("18.40"),
+            ranhura_c=Decimal("70"), folga_ranhura=Decimal("0.80"),
+        )
+        self.DadosConstrutivosBobina.objects.create(
+            maquina=maq_cav, croqui_k=Decimal("1000"), croqui_j=Decimal("1400"), croqui_l=Decimal("1400")
+        )
+        self.MateriaisBobinagemRoebel.objects.create(
+            maquina=maq_cav,
+            posicao="unica",
+            condutor=self.condutor,
+            isolacao_principal=self.fita_prepreg,
+            consolidacao_condutores=self.resina_consol,
+            resina_impregnacao=self.resina_impreg,
+            sobreposicao_iso_principal=Decimal("50"),
+            sobressalente_bobinas=Decimal("0"),
+            coeficiente_seguranca_bobinas=Decimal("1.10"),
+        )
+
+        out = CompiladorCalculos(maquina=maq_cav).executar()
+        self.assertEqual(out["status"], "ok")
+        self.assertEqual(len(out["resultados_por_variacao"]), 2)
+        for var in out["resultados_por_variacao"]:
+            self.assertEqual(var["dados"]["resultado_iso_principal"]["n_camadas"], 13)
+            self.assertTrue(var["dados"]["resultado_resina_cy"]["omitido_por_processo"])
+
+        # Cada tamanho deve usar seu próprio comprimento de cabeceira.
+        self.MateriaisBobinagemRoebel.objects.filter(maquina=maq_cav).update(
+            isolacao_principal_cabeceira=self.fita_mica_seca,
+        )
+        out = CompiladorCalculos(maquina=maq_cav).executar()
+        resultados_cab = [
+            var["dados"]["resultado_iso_principal_cabeceira"]
+            for var in out["resultados_por_variacao"]
+        ]
+        self.assertTrue(all(res["n_camadas"] == 9 for res in resultados_cab))
+        self.assertLess(resultados_cab[0]["metros_barra"], resultados_cab[1]["metros_barra"])
+        self.assertEqual(
+            out["consolidado"]["iso_principal_cabeceira_metros_total"],
+            sum(res["metros_total"] for res in resultados_cab),
+        )
+
+        # Excel omite Resina de impregnação no Resin Rich e inclui os dois trechos.
+        from calculos.views import _para_json
+
+        xlsx_bytes = gerar_lista_materiais_excel(_para_json(out), "OS-COMP-CAV")
+        wb = load_workbook(BytesIO(xlsx_bytes))
+        ws = wb.active
+        textos = " | ".join(
+            str(cell) for row in ws.iter_rows(values_only=True) for cell in row if cell is not None
+        )
+        self.assertIn("Isolação principal — Parte reta", textos)
+        self.assertIn("Isolação principal — Cabeceiras", textos)
+        self.assertIn("Resina para consolidação", textos)
+        self.assertNotIn("Resina de impregnação", textos)
+
+    def test_isolacao_propria_das_cabeceiras_roebel_por_classificacao(self):
+        from calculos.calculos.compilador import CompiladorCalculos
+        from calculos.services.lista_materiais_excel import coletar_itens_lista_materiais
+        from calculos.views import _para_json
+
+        cenarios = (
+            ("resin_rich", "13800", self.fita_prepreg, self.fita_mica_seca, 13, 9),
+            ("vpi", "6600", self.fita_mica_seca, self.fita_prepreg, 9, 13),
+        )
+        for processo, tensao, fita_reta, fita_cab, camadas_reta, camadas_cab in cenarios:
+            with self.subTest(processo=processo):
+                maq = self._criar_roebel(f"COMP-CAB-{processo}", Decimal(tensao), processo, fita_reta)
+                materiais = self.MateriaisBobinagemRoebel.objects.filter(maquina=maq)
+                original = CompiladorCalculos(maquina=maq).executar()["fundo"]
+                materiais.update(isolacao_principal_cabeceira=fita_reta)
+                compartilhado = CompiladorCalculos(maquina=maq).executar()["fundo"]
+                self.assertIsNone(compartilhado.resultado_iso_principal_cabeceira)
+                self.assertEqual(compartilhado.resultado_iso_principal, original.resultado_iso_principal)
+
+                materiais.update(isolacao_principal_cabeceira=fita_cab)
+                calculos = CompiladorCalculos(maquina=maq).executar()
+                barra = calculos["fundo"]
+                reta = barra.resultado_iso_principal
+                cabeceiras = barra.resultado_iso_principal_cabeceira
+                self.assertEqual(reta["n_camadas"], camadas_reta)
+                self.assertEqual(cabeceiras["n_camadas"], camadas_cab)
+                self.assertTrue(cabeceiras["confirmado"])
+                passos = cabeceiras["memoria_calculo"]["passos"]
+                self.assertEqual(any("÷ 0,65" in passo["formula"] for passo in passos), camadas_cab == 13)
+                self.assertEqual(cabeceiras["material"], fita_cab)
+                self.assertEqual(reta["base_calculo"]["trechos"], [{
+                    "comprimento_mm": Decimal("1000"), "perimetro_mm": barra.perimetro_med_reta_mm,
+                }])
+                self.assertEqual(cabeceiras["base_calculo"]["trechos"], [{
+                    "comprimento_mm": Decimal("400"), "perimetro_mm": barra.perimetro_med_cabeceira_mm,
+                }])
+                self.assertEqual(
+                    cabeceiras["metros_barra"],
+                    Decimal("400") / Decimal("12.5") * barra.perimetro_med_cabeceira_mm * camadas_cab / 1000,
+                )
+                itens = coletar_itens_lista_materiais(_para_json(calculos))
+                for trecho, fita in (("Parte reta", fita_reta), ("Cabeceiras", fita_cab)):
+                    item = next(i for i in itens if i["aplicacoes"] == [f"Isolação principal — {trecho}"])
+                    self.assertEqual(item["material"], fita.nome)
+
+        materiais.update(isolacao_principal_cabeceira=self.fita_sem_class)
+        calculos = CompiladorCalculos(maquina=maq).executar()
+        cab = calculos["fundo"].resultado_iso_principal_cabeceira
+        self.assertTrue(cab["provisorio"])
+        self.assertFalse(cab["confirmado"])
+        itens = coletar_itens_lista_materiais(_para_json(calculos))
+        self.assertTrue(any("Cabeceiras (quantitativo provisório)" in " ".join(i["aplicacoes"]) for i in itens))
+
+    def test_resina_cy_legada_provisoria_e_mistura_invalida_ou_volume_sem_densidade_em_calculos_e_excel(self):
+        from calculos.calculos.compilador import CompiladorCalculos
+        from calculos.services.lista_materiais_excel import coletar_itens_lista_materiais
+        from calculos.views import _para_json
+        from materiais.models import ComponenteMistura, Isolacao, ResinaVerniz, TipoFitaIsolante
+
+        # 1. Máquina legada sem processo -> resina_cy fica provisório (confirmado=False) e consolidação segue confirmada
+        maq_leg = self._criar_roebel("COMP-LEG-CY", None, "", self.fita_sem_class)
+        out_leg = CompiladorCalculos(maquina=maq_leg).executar()
+        res_cy_leg = out_leg["fundo"].resultado_resina_cy
+        self.assertTrue(res_cy_leg["calculavel"])
+        self.assertTrue(res_cy_leg["provisorio"])
+        self.assertFalse(res_cy_leg["confirmado"])
+        self.assertEqual(res_cy_leg["situacao_tecnica"], "provisorio")
+        self.assertTrue(out_leg["fundo"].resultado_resina_consolidacao["confirmado"])
+
+        itens_leg = coletar_itens_lista_materiais(_para_json(out_leg))
+        linhas_cy = [i for i in itens_leg if "Resina de impregnação" in " ".join(i["aplicacoes"])]
+        self.assertEqual(len(linhas_cy), 1)
+        self.assertTrue(linhas_cy[0]["provisorio"])
+        self.assertIn("quantitativo provisório", " ".join(linhas_cy[0]["aplicacoes"]))
+
+        # 2. Mistura em volume sem densidade em resina de consolidação: preserva kg_total, mas NÃO gera componentes no Excel
+        comp_a = ResinaVerniz.objects.create(
+            codigo_material="COMP-VOL-A", nome="Comp Vol A",
+            sistema_componentes=ResinaVerniz.SistemaComponentes.PARTE_SISTEMA,
+            densidade_kg_m3=Decimal("1200"), ativo=True,
+        )
+        comp_b = ResinaVerniz.objects.create(
+            codigo_material="COMP-VOL-B", nome="Comp Vol B",
+            sistema_componentes=ResinaVerniz.SistemaComponentes.PARTE_SISTEMA,
+            densidade_kg_m3=None, ativo=True,
+        )
+        ComponenteMistura.objects.create(
+            sistema=self.resina_consol, componente=comp_a, papel="base_a",
+            proporcao=Decimal("2"), tipo_proporcao="volume",
+        )
+        ComponenteMistura.objects.create(
+            sistema=self.resina_consol, componente=comp_b, papel="endurecedor_b",
+            proporcao=Decimal("1"), tipo_proporcao="volume",
+        )
+        maq_vol = self._criar_roebel("COMP-VOL-PEND", Decimal("13800"), "resin_rich", self.fita_prepreg)
+        out_vol = CompiladorCalculos(maquina=maq_vol).executar()
+        res_cons = out_vol["fundo"].resultado_resina_consolidacao
+        self.assertTrue(res_cons["calculavel"])
+        self.assertGreater(res_cons["kg_total"], Decimal("0"))
+        self.assertTrue(res_cons["componentes_pendentes"])
+        self.assertEqual(res_cons["componentes"], [])
+        itens_vol = coletar_itens_lista_materiais(_para_json(out_vol))
+        nomes_vol = {i["material"] for i in itens_vol}
+        self.assertNotIn("Comp Vol A", nomes_vol)
+        self.assertNotIn("Comp Vol B", nomes_vol)
+        self.assertTrue(any("componentes pendentes" in " ".join(i["aplicacoes"]) for i in itens_vol))
+
+        # 3. Valor legado de tipo_fita_isolante em isolante fora de mica é ignorado no cálculo de camadas
+        manta_leg = Isolacao.objects.create(
+            codigo_material="COMP-MANTA-LEG",
+            nome="Manta Antiaderente Legada",
+            categoria=Isolacao.Categoria.PELICULA_ANTIADERENTE,
+            espessura_mm=Decimal("0.20"),
+            largura_mm=Decimal("25"),
+            ativo=True,
+        )
+        Isolacao.objects.filter(pk=manta_leg.pk).update(tipo_fita_isolante=TipoFitaIsolante.PREPREG)
+        manta_leg.refresh_from_db()
+        from calculos.calculos.isolacao_principal import calcular_camadas_isolacao_principal
+        res_cam = calcular_camadas_isolacao_principal(
+            parede_projeto_mm=Decimal("3.30"),
+            espessura_fita_mm=Decimal("0.20"),
+            sobreposicao_pct=Decimal("50"),
+            material=manta_leg,
+            processo_efetivo_explicito="resin_rich",
+        )
+        self.assertFalse(res_cam["calculavel"])
+        self.assertEqual(res_cam["situacao_tecnica"], "indisponivel")

@@ -1,13 +1,129 @@
 import { AlertTriangle, Plus, Sliders, Trash2 } from "lucide-react";
+import { SeletorMaterial } from "../../../../components/selecionarMaterial/SeletorMaterial";
+import type { CriterioMedidaProjeto } from "../../../../components/selecionarMaterial/types";
 import type {
   AbaDadosSetor,
   ItemManualConfig,
   FixacaoCuraOrcamento,
   FerramentasFabricacaoState,
   OpcaoMaterial,
+  OrcamentoEditorInitialData,
   OrcamentoFormState,
   SelecaoLegadaMaterial,
 } from "../../editorTypes";
+
+const OPCOES_PROCESSO_IMPREGNACAO = [
+  { value: "resin_rich", label: "Resin Rich" },
+  { value: "vpi", label: "VPI" },
+  { value: "manual", label: "Impregnação manual" },
+] as const;
+
+function resolverPoliticaLocal(
+  tensaoRaw: string,
+  processoSalvo: string,
+): {
+  tensaoNum: number | null;
+  permitidos: string[];
+  fixo: boolean;
+  efetivo: string;
+  tipoFita: "prepreg" | "mica_seca" | undefined;
+  compactacaoTexto: string;
+  aviso: string;
+} {
+  const limpo = String(tensaoRaw || "").trim().replace(",", ".");
+  const n = limpo ? Number(limpo) : NaN;
+  const tensaoNum = Number.isFinite(n) && n > 0 ? n : null;
+  if (tensaoNum === null) {
+    return {
+      tensaoNum: null,
+      permitidos: [],
+      fixo: false,
+      efetivo: "",
+      tipoFita: undefined,
+      compactacaoTexto: "",
+      aviso: "Informe a tensão nominal (V) para liberar a política de processo de impregnação.",
+    };
+  }
+  if (tensaoNum === 13800) {
+    return {
+      tensaoNum,
+      permitidos: ["resin_rich"],
+      fixo: true,
+      efetivo: "resin_rich",
+      tipoFita: "prepreg",
+      compactacaoTexto: "65%",
+      aviso: "",
+    };
+  }
+  if (tensaoNum === 6600) {
+    const permitidos = ["resin_rich", "vpi", "manual"];
+    const efetivo = permitidos.includes(processoSalvo) ? processoSalvo : "";
+    return {
+      tensaoNum,
+      permitidos,
+      fixo: false,
+      efetivo,
+      tipoFita: efetivo === "resin_rich" ? "prepreg" : efetivo ? "mica_seca" : undefined,
+      compactacaoTexto: efetivo === "resin_rich" ? "65%" : efetivo ? "Não aplicável" : "",
+      aviso: efetivo ? "" : "Escolha o processo de impregnação permitido para 6.600 V.",
+    };
+  }
+  if (tensaoNum > 0 && tensaoNum < 6600) {
+    const permitidos = ["vpi", "manual"];
+    const efetivo = permitidos.includes(processoSalvo) ? processoSalvo : "";
+    return {
+      tensaoNum,
+      permitidos,
+      fixo: false,
+      efetivo,
+      tipoFita: efetivo ? "mica_seca" : undefined,
+      compactacaoTexto: efetivo ? "Não aplicável" : "",
+      aviso: efetivo ? "" : "Escolha VPI ou Impregnação manual para tensões abaixo de 6.600 V.",
+    };
+  }
+  return {
+    tensaoNum,
+    permitidos: [],
+    fixo: false,
+    efetivo: "",
+    tipoFita: undefined,
+    compactacaoTexto: "",
+    aviso: `Tensão ${tensaoNum.toLocaleString("pt-BR")} V fora das faixas padronizadas (< 6.600 V, 6.600 V ou 13.800 V); definição pendente de engenharia.`,
+  };
+}
+
+const CONTEXTO_SELECAO_ORCAMENTO: Record<string, { contexto: string; suportaMedidas: boolean; aplicacao?: string }> = {
+  isolacao_principal: { contexto: "isolacao", suportaMedidas: true, aplicacao: "isolacao_reta" },
+  isolacao_panqueca: { contexto: "isolacao", suportaMedidas: true, aplicacao: "panqueca" },
+  isolacao_condutores: { contexto: "isolacao", suportaMedidas: true },
+  isolacao_entre_colunas: { contexto: "isolacao", suportaMedidas: true, aplicacao: "entre_colunas" },
+  isolacao_antiaderente: { contexto: "isolacao", suportaMedidas: true, aplicacao: "antiaderente" },
+  protecao_forma_sem_adesivo: { contexto: "isolacao_sem_adesivo", suportaMedidas: true, aplicacao: "antiaderente" },
+  fita_condutiva: { contexto: "fita", suportaMedidas: true, aplicacao: "anticorona_condutiva" },
+  fita_semicondutiva: { contexto: "fita", suportaMedidas: true, aplicacao: "controle_campo_semicondutivo" },
+  fita_sacrificio: { contexto: "fita", suportaMedidas: true, aplicacao: "sacrificio" },
+  cadarco_fibra_vidro: { contexto: "fita", suportaMedidas: true, aplicacao: "amarracao_cadarco" },
+  fita_acabamento: { contexto: "fita", suportaMedidas: true, aplicacao: "amarracao_cadarco" },
+  termorretratil: { contexto: "termorretratil", suportaMedidas: true, aplicacao: "termorretratil" },
+  consolidacao_condutores: { contexto: "resina_verniz", suportaMedidas: false, aplicacao: "consolidacao" },
+  resina_impregnacao: { contexto: "resina_verniz", suportaMedidas: false, aplicacao: "impregnacao_principal" },
+  resina_acabamento: { contexto: "resina_verniz", suportaMedidas: false, aplicacao: "acabamento" },
+  tinta_acabamento: { contexto: "resina_verniz", suportaMedidas: false, aplicacao: "acabamento" },
+  verniz_condutivo: { contexto: "resina_verniz", suportaMedidas: false, aplicacao: "anticorona_condutiva" },
+  verniz_semicondutivo: { contexto: "resina_verniz", suportaMedidas: false, aplicacao: "controle_campo_semicondutivo" },
+  massa_enchimento: { contexto: "resina_verniz", suportaMedidas: false },
+  massa_condutiva: { contexto: "resina_verniz", suportaMedidas: false, aplicacao: "anticorona_condutiva" },
+  material_solda: { contexto: "solda", suportaMedidas: false },
+  lamina_solda: { contexto: "solda", suportaMedidas: false },
+  pavio_central: { contexto: "cordao_pavio", suportaMedidas: false },
+  aros_amarracao: { contexto: "cordao_pavio", suportaMedidas: false },
+  calcos_radiais: { contexto: "calco", suportaMedidas: true },
+  calcos_tangenciais: { contexto: "calco", suportaMedidas: true },
+  cunhagem: { contexto: "cunha", suportaMedidas: true },
+  sensor: { contexto: "sensor", suportaMedidas: false },
+  conexoes: { contexto: "auxiliar", suportaMedidas: false },
+  barramentos_ligacao: { contexto: "auxiliar", suportaMedidas: false },
+};
 
 interface MateriaisSetorProps {
   aba: AbaDadosSetor;
@@ -22,6 +138,11 @@ interface MateriaisSetorProps {
   quantidadePecas: number;
   isMultiespira: boolean;
   catalogoMateriais: Record<string, OpcaoMaterial[]>;
+  geometria?: OrcamentoFormState["geometria"];
+  dadosGerais?: OrcamentoFormState["dados_gerais"];
+  maquinas?: OrcamentoEditorInitialData["maquinas"];
+  apiSelecaoUrl?: string;
+  onChangeDadoGeral?: (campo: keyof OrcamentoFormState["dados_gerais"], valor: string) => void;
   onChangeMaterial: (campo: string, valor: string) => void;
   onChangeParametro: (campo: keyof OrcamentoFormState["parametros"], valor: string) => void;
   onChangeItemManual: (itemId: string, campo: "quantidade" | "observacao", valor: string) => void;
@@ -41,6 +162,11 @@ export function MateriaisSetor({
   quantidadePecas,
   isMultiespira,
   catalogoMateriais,
+  geometria,
+  dadosGerais,
+  maquinas = [],
+  apiSelecaoUrl,
+  onChangeDadoGeral,
   onChangeMaterial,
   onChangeParametro,
   onChangeItemManual,
@@ -71,27 +197,105 @@ export function MateriaisSetor({
     acab_iso_lixa_qtd: "Lixas",
   };
 
+  const maquinaSel = dadosGerais?.maquina
+    ? maquinas.find((m) => String(m.id) === dadosGerais.maquina)
+    : undefined;
+  const tensaoEfetivaStr = dadosGerais?.tensao_nominal_v || maquinaSel?.tensao_v || "";
+  const politicaImpregnacao = resolverPoliticaLocal(
+    tensaoEfetivaStr,
+    dadosGerais?.processo_impregnacao || "",
+  );
+  const erroTensao = errosCamposMateriais.tensao_nominal_v;
+  const erroProcesso = errosCamposMateriais.processo_impregnacao;
+
   return (
     <div className="space-y-4">
       {/* Parâmetros de processo específicos do setor */}
       {aba.itens.some((item) => item.id === "isolacao_principal") && (
-        <div className="rounded-xl border border-blue-100 bg-blue-50/40 p-4">
-          <div className="mb-2 flex items-center gap-1.5 text-xs font-bold text-blue-700">
-            <Sliders className="h-3.5 w-3.5" />
-            Parâmetros de Aplicação — Isolação Principal
+        <div className="space-y-3 rounded-xl border border-blue-100 bg-blue-50/40 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-blue-700">
+            <span className="flex items-center gap-1.5">
+              <Sliders className="h-3.5 w-3.5" />
+              Processo de Impregnação e Parâmetros — Isolação Principal
+            </span>
+            {politicaImpregnacao.compactacaoTexto && (
+              <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-blue-800 ring-1 ring-blue-200">
+                Compactação: {politicaImpregnacao.compactacaoTexto}
+              </span>
+            )}
           </div>
-          <div className="max-w-xs">
-            <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Sobreposição Isolação Principal (%)
-            </label>
-            <input
-              type="number"
-              step="1"
-              value={parametros.sobreposicao_iso_principal}
-              onChange={(e) => onChangeParametro("sobreposicao_iso_principal", e.target.value)}
-              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
-            />
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Tensão nominal (V)
+              </label>
+              <input
+                type="number"
+                min={1}
+                step="any"
+                value={dadosGerais?.tensao_nominal_v || ""}
+                placeholder={maquinaSel?.tensao_v ? `Da máquina: ${maquinaSel.tensao_v} V` : "Ex.: 13800, 6600, 4160"}
+                onChange={(e) => onChangeDadoGeral?.("tensao_nominal_v", e.target.value)}
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
+              />
+              {erroTensao && (
+                <p className="mt-1 text-[11px] font-medium text-red-700">{erroTensao}</p>
+              )}
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Processo de impregnação
+              </label>
+              {politicaImpregnacao.fixo ? (
+                <div className="rounded-lg border border-blue-200 bg-white px-3 py-2 text-sm font-semibold text-blue-900">
+                  Resin Rich <span className="text-xs font-normal text-slate-500">(obrigatório em 13.800 V)</span>
+                </div>
+              ) : politicaImpregnacao.permitidos.length > 0 ? (
+                <select
+                  value={dadosGerais?.processo_impregnacao || ""}
+                  onChange={(e) => onChangeDadoGeral?.("processo_impregnacao", e.target.value)}
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
+                >
+                  <option value="">Selecionar processo...</option>
+                  {OPCOES_PROCESSO_IMPREGNACAO.filter((op) =>
+                    politicaImpregnacao.permitidos.includes(op.value),
+                  ).map((op) => (
+                    <option key={op.value} value={op.value}>
+                      {op.label}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                  {politicaImpregnacao.aviso}
+                </div>
+              )}
+              {erroProcesso && (
+                <p className="mt-1 text-[11px] font-medium text-red-700">{erroProcesso}</p>
+              )}
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Sobreposição Isolação Principal (%)
+              </label>
+              <input
+                type="number"
+                step="1"
+                value={parametros.sobreposicao_iso_principal}
+                onChange={(e) => onChangeParametro("sobreposicao_iso_principal", e.target.value)}
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
+              />
+            </div>
           </div>
+          {politicaImpregnacao.efetivo && (
+            <div className="rounded-lg border border-blue-100 bg-white/80 px-3 py-2 text-[11px] text-slate-600">
+              {politicaImpregnacao.efetivo === "resin_rich"
+                ? "Resin Rich: fita Prepreg obrigatória, compactação de 65% na isolação principal e resina de impregnação separada omitida (resina já incorporada na fita)."
+                : "VPI / Impregnação manual: fita de mica seca obrigatória, compactação não aplicável e resina de impregnação separada (quantitativo automático pendente; pode informar quantidade manual)."}
+            </div>
+          )}
         </div>
       )}
 
@@ -311,42 +515,92 @@ export function MateriaisSetor({
 
               <div className="space-y-2.5">
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">Material</label>
-                  <select
-                    value={valorAtual}
-                    onChange={(e) => onChangeMaterial(campo, e.target.value)}
-                    className={`w-full rounded-lg border bg-white px-3 py-2 text-sm text-slate-800 focus:outline-none ${
-                      erroCampo
-                        ? "border-red-400 focus:border-red-500"
-                        : mostrarOpcaoLegada
-                          ? "border-amber-400 focus:border-amber-500"
-                          : "border-slate-200 focus:border-blue-500"
-                    }`}
-                  >
-                    <option value="">Selecionar material...</option>
-                    {mostrarOpcaoLegada && legada && (
-                      <option value={String(legada.id)}>
-                        [Seleção legada incompatível]{" "}
-                        {legada.codigo ? `${legada.codigo} — ` : ""}
-                        {legada.nome}
-                      </option>
-                    )}
-                    {opcoes.map((op) => (
-                      <option key={op.id} value={String(op.id)}>
-                        {op.label} {op.preco_fmt ? `(${op.preco_fmt})` : ""}
-                      </option>
-                    ))}
-                  </select>
+                  {(() => {
+                    const cfgSel = CONTEXTO_SELECAO_ORCAMENTO[campo] || {
+                      contexto: "catalogo_geral",
+                      suportaMedidas: false,
+                    };
+                    const criteriosProjeto: CriterioMedidaProjeto[] = [];
+                    if (isRoebel && campo === "isolacao_condutores" && geometria) {
+                      const ct = Number(String(geometria.fundo_comprimento_transposicao_mm || "").replace(",", "."));
+                      if (Number.isFinite(ct) && ct > 0) {
+                        const valBr = String(Number(ct.toFixed(2))).replace(".", ",");
+                        criteriosProjeto.push({
+                          campo: "largura_mm",
+                          operador: "min",
+                          valor: valBr,
+                          explicacao: `Largura mínima útil do rolo para cortar 1 peça da transposição (${valBr} mm).`,
+                        });
+                      }
+                    } else if (isRoebel && campo === "isolacao_entre_colunas" && geometria) {
+                      const altFeixe = Number(String(geometria.feixe_altura_mm || "").replace(",", "."));
+                      if (Number.isFinite(altFeixe) && altFeixe > 0) {
+                        const largCorte = Number((altFeixe * 1.05).toFixed(2));
+                        const valBr = String(largCorte).replace(".", ",");
+                        criteriosProjeto.push({
+                          campo: "largura_mm",
+                          operador: "min",
+                          valor: valBr,
+                          explicacao: `Largura mínima de corte entre colunas (altura do feixe × 1,05 = ${valBr} mm).`,
+                        });
+                      }
+                      const parteReta = Number(String(geometria.fundo_l || "").replace(",", "."));
+                      if (Number.isFinite(parteReta) && parteReta > 0) {
+                        const compMinM = Number(((parteReta + 40) / 1000).toFixed(2));
+                        const valCompBr = String(compMinM).replace(".", ",");
+                        criteriosProjeto.push({
+                          campo: "comprimento_rolo_m",
+                          operador: "min",
+                          valor: valCompBr,
+                          explicacao: `Comprimento mínimo da tira baseado na parte reta + 20 mm por extremidade (${valCompBr} m).`,
+                        });
+                      }
+                    }
+
+                    const valorAtualExtra = mostrarOpcaoLegada && legada
+                      ? {
+                          id: legada.id,
+                          codigo: legada.codigo,
+                          nome: legada.nome,
+                          ativo: legada.inativo ? false : true,
+                        }
+                      : null;
+
+                    const aplicacaoCtx =
+                      campo === "isolacao_condutores"
+                        ? (isRoebel ? "transposicao" : "entre_espiras")
+                        : cfgSel.aplicacao;
+
+                    return (
+                      <SeletorMaterial
+                        label="Material"
+                        aplicacaoLabel={item.nome}
+                        valor={valorAtual}
+                        valorVazio=""
+                        placeholder="Buscar por nome, código ou medidas..."
+                        opcoes={opcoes}
+                        valorAtualExtra={valorAtualExtra}
+                        contexto={cfgSel.contexto}
+                        aplicacao={aplicacaoCtx}
+                        processo={politicaImpregnacao.efetivo || undefined}
+                        tipoFitaIsolante={
+                          campo === "isolacao_principal" ? politicaImpregnacao.tipoFita : undefined
+                        }
+                        apiSelecaoUrl={apiSelecaoUrl}
+                        suportaBuscaMedidas={cfgSel.suportaMedidas}
+                        criteriosProjeto={criteriosProjeto.length > 0 ? criteriosProjeto : undefined}
+                        onChange={(novoValor) => onChangeMaterial(campo, novoValor)}
+                      />
+                    );
+                  })()}
 
                   {mostrarOpcaoLegada && legada && (
                     <div className="mt-1.5 flex items-start gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800">
                       <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                       <span>
-                        Seleção legada incompatível com a finalidade deste campo (
-                        {legada.finalidades.length > 0
-                          ? `finalidades atuais: ${legada.finalidades.join(", ")}`
-                          : "sem finalidade classificada"}
-                        ). Substitua por um material válido antes de salvar.
+                        {legada.inativo
+                          ? "Inativo — seleção atual. Pode ser mantido neste orçamento ou substituído por um material ativo."
+                          : legada.motivo || "Material salvo atualmente requer revisão."}
                       </span>
                     </div>
                   )}
@@ -354,6 +608,11 @@ export function MateriaisSetor({
                   {erroCampo && (
                     <div className="mt-1.5 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-[11px] font-medium text-red-700">
                       {erroCampo}
+                    </div>
+                  )}
+                  {campo === "resina_impregnacao" && politicaImpregnacao.efetivo === "resin_rich" && (
+                    <div className="mt-1.5 rounded-lg border border-slate-200 bg-slate-100 px-2.5 py-1.5 text-[11px] text-slate-600">
+                      Omitida nos quantitativos e custos do processo Resin Rich (resina já incorporada na fita prepreg).
                     </div>
                   )}
                 </div>

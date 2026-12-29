@@ -29,7 +29,7 @@ Pacote de configura��o do projeto Django. Define settings globais, roteament
 1. **settings.py** define as configura��es e a ordem dos middlewares.
 2. **urls.py** seleciona o app pela rota.
 3. O middleware de autentica��o exige sess�o ou responde com redirect/401 conforme a requisi��o.
-4. A view retorna HTML ou JSON; respostas HTML autenticadas podem receber a barra global.
+4. A view retorna HTML ou JSON. Respostas HTML autenticadas podem receber a barra global. A janela avulsa de Projetos, sinalizada pela view em `request.janela_projeto`, mantém a preferência de tema e omite a barra.
 5. Templates usam **react_build_version** para versionar assets.
 
 ## Integra��es e cuidados

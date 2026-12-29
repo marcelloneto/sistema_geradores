@@ -1,0 +1,20 @@
+<section class="projetos-painel" aria-label="Máquinas vinculadas">
+  {% if secao == "visao-geral" %}<h2>Máquinas vinculadas</h2>{% endif %}
+  {% if maquinas %}
+    <ul class="projetos-lista">
+      {% for selecao in maquinas %}
+        {% with maquina=selecao.objeto %}
+        <li class="projetos-registro">
+          <div>
+            <a class="projetos-titulo-registro" href="{{ selecao.url }}">{{ maquina.numero_serie }}</a>
+            {% if maquina.usina %}<p class="projetos-contexto">{{ maquina.usina.nome }}</p>{% endif %}
+          </div>
+          {% if maquina.pk == ordem.maquina_id %}<span class="projetos-total">Máquina principal</span>{% endif %}
+        </li>
+        {% endwith %}
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="projetos-estado">Esta OS ainda não possui máquinas vinculadas.</p>
+  {% endif %}
+</section>

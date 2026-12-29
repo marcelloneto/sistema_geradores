@@ -1,10 +1,21 @@
 from __future__ import annotations
 
+import os
 from typing import Any
 
 from django import forms
+from django.contrib.staticfiles import finders
 from django.templatetags.static import static
 from django.urls import reverse
+
+from materiais.models import AptidaoTecnicaMaterial, Material
+from materiais.services.aptidoes_tecnicas import obter_aplicacao_por_campo
+from materiais.services.selecao_service import (
+    obter_contexto_por_campo,
+    obter_spec_contexto,
+    queryset_elegivel_contexto,
+    serializar_opcao_selecao,
+)
 
 from cadastros.models import (
     DadosConstrutivosBobina,
@@ -16,6 +27,14 @@ from cadastros.models import (
     MateriaisBobinagemRoebel,
     ResIsolamento,
 )
+
+from cadastros.services.processo_impregnacao import (
+    obter_roteiro_processo,
+    resolver_politica_impregnacao,
+    validar_compatibilidade_fita_processo,
+)
+from cadastros.services.sobressalentes import distribuir_sobressalentes_roebel
+from materiais.models import rotulo_tipo_fita_isolante
 
 from ..forms import (
     DadosBobinaForm,
@@ -31,8 +50,10 @@ from .cabos_perifericos import _serializar_cabos_perifericos
 from .calcos_ranhura import _serializar_calcos_ranhura
 from .variacoes_bobina import serializar_variacoes_bobina
 from .fabricacao import (
+    CAMPOS_COPIA_MATERIAIS_POR_ETAPA,
     CAMPOS_FABRICACAO_MATERIAIS,
     CAMPOS_FERRAMENTAS_POR_ETAPA,
+    PREFIXO_COPIA_ETAPA,
     ETAPAS_FABRICACAO,
     calcular_fixacoes_cura_condutores_roebel,
     serializar_fixacoes_cura,
@@ -40,7 +61,174 @@ from .fabricacao import (
 from .comuns import _fmt_num, _get_contexto_bobina, _obter_ou_criar_bobinagem
 
 
-def _serializar_campo(bound_field) -> dict[str, Any]:
+def _static_versionado(caminho: str) -> str:
+    url = static(caminho)
+    arquivo = finders.find(caminho)
+    if arquivo:
+        try:
+            versao = int(os.path.getmtime(arquivo))
+            return f"{url}?v={versao}"
+        except OSError:
+            pass
+    return url
+
+
+class _ContextoSerializacaoMateriais:
+    """Cache por requisição para evitar N+1 e serializações repetidas no prontuário."""
+
+    def __init__(self) -> None:
+        self._aptidoes_por_chave: dict[tuple[int, str], list[AptidaoTecnicaMaterial]] | None = None
+        self._objetos_base_por_contexto: dict[str, list[Material]] = {}
+        self._opcoes_base_por_chave: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+        self._ids_base_por_chave: dict[tuple[str, str, str], set[str]] = {}
+        self._estator_por_maquina: dict[int, DadosEstator] = {}
+        self._bobinagem_por_chave: dict[tuple[int, str], MateriaisBobinagemRoebel] = {}
+
+    def obter_estator(self, maquina: Maquina) -> DadosEstator:
+        estator = self._estator_por_maquina.get(maquina.id)
+        if estator is None:
+            estator, _ = DadosEstator.objects.get_or_create(maquina=maquina)
+            self._estator_por_maquina[maquina.id] = estator
+        return estator
+
+    def obter_contexto_bobina(self, maquina: Maquina) -> tuple[str, str, bool]:
+        estator = self.obter_estator(maquina)
+        tipo_bobina = estator.tipo_bobina or ""
+        tipo_bobinado = estator.tipo_bobinado or "imbricado"
+        barras_iguais = bool(estator.barras_topo_fundo_iguais)
+        return tipo_bobina, tipo_bobinado, barras_iguais
+
+    def obter_bobinagem(self, maquina: Maquina, posicao: str) -> MateriaisBobinagemRoebel:
+        chave = (maquina.id, posicao)
+        inst = self._bobinagem_por_chave.get(chave)
+        if inst is None:
+            inst = _obter_ou_criar_bobinagem(maquina, posicao)
+            self._bobinagem_por_chave[chave] = inst
+        return inst
+
+    def obter_aptidoes(self, material_id: int, aplicacao: str) -> list[AptidaoTecnicaMaterial]:
+        if self._aptidoes_por_chave is None:
+            mapa: dict[tuple[int, str], list[AptidaoTecnicaMaterial]] = {}
+            for reg in AptidaoTecnicaMaterial.objects.all():
+                mapa.setdefault((reg.material_id, reg.aplicacao), []).append(reg)
+            self._aptidoes_por_chave = mapa
+        return self._aptidoes_por_chave.get((material_id, aplicacao), [])
+
+    def _montar_item_opcao(
+        self,
+        obj: Material,
+        *,
+        aplicacao: str = "",
+        processo: str = "",
+    ) -> dict[str, Any]:
+        regs = self.obter_aptidoes(obj.pk, aplicacao) if aplicacao else None
+        meta = serializar_opcao_selecao(
+            obj,
+            aplicacao=aplicacao or None,
+            processo=processo or "",
+            registros_aptidao=regs,
+        )
+        return {
+            "value": str(obj.pk),
+            "label": str(obj),
+            **meta,
+        }
+
+    def obter_opcoes_base(
+        self,
+        contexto: str,
+        aplicacao: str = "",
+        processo: str = "",
+    ) -> tuple[list[dict[str, Any]], set[str]]:
+        chave = (contexto, aplicacao or "", processo or "")
+        opcoes = self._opcoes_base_por_chave.get(chave)
+        if opcoes is not None:
+            return opcoes, self._ids_base_por_chave[chave]
+
+        objetos = self._objetos_base_por_contexto.get(contexto)
+        if objetos is None:
+            objetos = list(queryset_elegivel_contexto(contexto, incluir_atual_id=None))
+            self._objetos_base_por_contexto[contexto] = objetos
+
+        opcoes = [
+            self._montar_item_opcao(obj, aplicacao=aplicacao, processo=processo)
+            for obj in objetos
+        ]
+        ids_base = {op["value"] for op in opcoes}
+        self._opcoes_base_por_chave[chave] = opcoes
+        self._ids_base_por_chave[chave] = ids_base
+        return opcoes, ids_base
+
+    def obter_opcoes_campo_material(
+        self,
+        *,
+        contexto: str,
+        aplicacao: str,
+        processo: str,
+        valor_atual: str,
+        queryset,
+    ) -> tuple[list[dict[str, Any]], str]:
+        opcoes_base, ids_base = self.obter_opcoes_base(contexto, aplicacao, processo)
+        display = "—"
+
+        if valor_atual:
+            if valor_atual in ids_base:
+                for op in opcoes_base:
+                    if op["value"] == valor_atual:
+                        display = (
+                            f"{op['label']} (Inativo — seleção atual)"
+                            if not op.get("ativo", True)
+                            else op["label"]
+                        )
+                        break
+                return list(opcoes_base), display
+
+            # Exceção isolada do campo (inativo ou ativo incompatível incluído por incluir_atual_id)
+            try:
+                atual_pk = int(valor_atual)
+            except (TypeError, ValueError):
+                atual_pk = None
+
+            if atual_pk is not None:
+                extra_obj = queryset.filter(pk=atual_pk).first()
+                if extra_obj is not None:
+                    extra_item = self._montar_item_opcao(
+                        extra_obj,
+                        aplicacao=aplicacao,
+                        processo=processo,
+                    )
+                    display = (
+                        f"{extra_item['label']} (Inativo — seleção atual)"
+                        if not extra_item.get("ativo", True)
+                        else extra_item["label"]
+                    )
+                    opcoes_campo = [*opcoes_base, extra_item]
+                    opcoes_campo.sort(
+                        key=lambda op: (
+                            (op.get("codigo") or "") == "",
+                            op.get("codigo") or "",
+                            op.get("nome") or "",
+                            op.get("id") or 0,
+                        )
+                    )
+                    return opcoes_campo, display
+
+        return list(opcoes_base), display
+
+    def obter_catalogo_base_por_chave(self) -> dict[str, list[dict[str, Any]]]:
+        return {
+            f"{ctx}|{app}|{proc}": opcoes
+            for (ctx, app, proc), opcoes in self._opcoes_base_por_chave.items()
+        }
+
+
+def _serializar_campo(
+    bound_field,
+    *,
+    familia_construtiva: str = "",
+    processo_impregnacao: str = "",
+    cache_ctx: _ContextoSerializacaoMateriais | None = None,
+) -> dict[str, Any]:
     field = bound_field.field
     widget = field.widget
     raw_val = bound_field.value()
@@ -56,14 +244,69 @@ def _serializar_campo(bound_field) -> dict[str, Any]:
         value = "" if raw_val is None else str(raw_val)
         options = []
         display = "—"
-        for opt_val, opt_label in bound_field.field.choices:
-            opt_val_str = "" if opt_val is None else str(opt_val)
-            opt_label_str = str(opt_label)
-            if opt_val_str == "":
-                continue
-            options.append({"value": opt_val_str, "label": opt_label_str})
-            if opt_val_str == value:
-                display = opt_label_str
+        material_selecao = None
+        if (
+            isinstance(field, forms.ModelChoiceField)
+            and field.queryset is not None
+            and issubclass(field.queryset.model, Material)
+        ):
+            contexto_mat = obter_contexto_por_campo(bound_field.name, model_cls=field.queryset.model)
+            spec_mat = obter_spec_contexto(contexto_mat) if contexto_mat else None
+            aplicacao_mat = obter_aplicacao_por_campo(
+                bound_field.name,
+                familia_construtiva=familia_construtiva,
+            )
+            if spec_mat is not None:
+                material_selecao = {
+                    "contexto": spec_mat.codigo,
+                    "aplicacao": aplicacao_mat or "",
+                    "processo": processo_impregnacao or "",
+                    "suporta_busca_medidas": spec_mat.suporta_busca_medidas,
+                    "api_url": reverse("materiais:api_selecao"),
+                }
+            if cache_ctx is not None and spec_mat is not None:
+                options, display = cache_ctx.obter_opcoes_campo_material(
+                    contexto=spec_mat.codigo,
+                    aplicacao=aplicacao_mat or "",
+                    processo=processo_impregnacao or "",
+                    valor_atual=value,
+                    queryset=field.queryset,
+                )
+            else:
+                for obj in field.queryset:
+                    opt_val_str = str(obj.pk)
+                    regs_apt = (
+                        cache_ctx.obter_aptidoes(obj.pk, aplicacao_mat)
+                        if (cache_ctx is not None and aplicacao_mat)
+                        else None
+                    )
+                    meta = serializar_opcao_selecao(
+                        obj,
+                        aplicacao=aplicacao_mat or None,
+                        processo=processo_impregnacao or "",
+                        registros_aptidao=regs_apt,
+                    )
+                    opt_label_str = str(obj)
+                    options.append({
+                        "value": opt_val_str,
+                        "label": opt_label_str,
+                        **meta,
+                    })
+                    if opt_val_str == value:
+                        display = (
+                            f"{opt_label_str} (Inativo — seleção atual)"
+                            if not meta["ativo"]
+                            else opt_label_str
+                        )
+        else:
+            for opt_val, opt_label in bound_field.field.choices:
+                opt_val_str = "" if opt_val is None else str(opt_val)
+                opt_label_str = str(opt_label)
+                if opt_val_str == "":
+                    continue
+                options.append({"value": opt_val_str, "label": opt_label_str})
+                if opt_val_str == value:
+                    display = opt_label_str
         step = None
     elif isinstance(widget, forms.Textarea):
         ftype = "textarea"
@@ -108,22 +351,42 @@ def _serializar_campo(bound_field) -> dict[str, Any]:
         "required": bool(field.required),
         "step": step,
         "selecao_legada": legada,
+        "material_selecao": material_selecao if ftype == "select" else None,
         "options": options,
     }
 
 
-def _serializar_grupo(bound_fields, excluir: set[str] | None = None) -> list[dict[str, Any]]:
+def _serializar_grupo(
+    bound_fields,
+    excluir: set[str] | None = None,
+    *,
+    familia_construtiva: str = "",
+    processo_impregnacao: str = "",
+    cache_ctx: _ContextoSerializacaoMateriais | None = None,
+) -> list[dict[str, Any]]:
     excluir = excluir or set()
-    return [_serializar_campo(bf) for bf in bound_fields if bf.name not in excluir]
+    return [
+        _serializar_campo(
+            bf,
+            familia_construtiva=familia_construtiva,
+            processo_impregnacao=processo_impregnacao,
+            cache_ctx=cache_ctx,
+        )
+        for bf in bound_fields
+        if bf.name not in excluir
+    ]
 
 
 def _serializar_secoes_bobinagem(
-    mat_bob: MateriaisBobinagemRoebel, excluir: set[str]
+    mat_bob: MateriaisBobinagemRoebel,
+    excluir: set[str],
+    *,
+    cache_ctx: _ContextoSerializacaoMateriais | None = None,
 ) -> list[dict[str, Any]]:
     form = MateriaisBobinagemRoebelForm(instance=mat_bob)
 
     def campos(grupo):
-        itens = _serializar_grupo(form.obter_grupo(grupo), excluir=excluir)
+        itens = _serializar_grupo(form.obter_grupo(grupo), excluir=excluir, cache_ctx=cache_ctx)
         if mat_bob.posicao == "unica":
             rotulos = {
                 "isolacao_panqueca": "Isola\u00e7\u00e3o da Panqueca (etapa preliminar)",
@@ -149,31 +412,31 @@ def _serializar_secoes_bobinagem(
             "id": "resinas",
             "title": "Resinas, Vernizes e Massas",
             "subtitle": "Consolidação, impregnação (CY), acabamento (F) e massas.",
-            "fields": _serializar_grupo(form.obter_resinas(), excluir=excluir),
+            "fields": _serializar_grupo(form.obter_resinas(), excluir=excluir, cache_ctx=cache_ctx),
         },
         {
             "id": "condutivo",
             "title": "Proteção Condutiva (Parte Reta)",
             "subtitle": "Selecione fita ou verniz condutivo (apenas um material).",
-            "fields": _serializar_grupo(form.obter_condutivo(), excluir=excluir),
+            "fields": _serializar_grupo(form.obter_condutivo(), excluir=excluir, cache_ctx=cache_ctx),
         },
         {
             "id": "semicondutivo",
             "title": "Proteção Semicondutiva (Saída de Ranhura)",
             "subtitle": "Selecione fita ou verniz semicondutivo (apenas um material).",
-            "fields": _serializar_grupo(form.obter_semicondutivo(), excluir=excluir),
+            "fields": _serializar_grupo(form.obter_semicondutivo(), excluir=excluir, cache_ctx=cache_ctx),
         },
         {
             "id": "acabamento",
             "title": "Acabamento e Cadarços",
             "subtitle": "Fita de sacrifício, fibra de vidro, acabamento e antiaderente.",
-            "fields": _serializar_grupo(form.obter_acabamento(), excluir=excluir),
+            "fields": _serializar_grupo(form.obter_acabamento(), excluir=excluir, cache_ctx=cache_ctx),
         },
         {
             "id": "componentes",
             "title": "Componentes, Calços e Solda",
             "subtitle": "Calços, cunhagem, sensores, termorretrátil e solda/brasagem.",
-            "fields": _serializar_grupo(form.obter_componentes(), excluir=excluir),
+            "fields": _serializar_grupo(form.obter_componentes(), excluir=excluir, cache_ctx=cache_ctx),
         },
         {
             "id": "parametros",
@@ -204,11 +467,39 @@ def _serializar_campos_ferramentas(ferramentas: FerramentasFabricacao, nomes) ->
     return resultado
 
 
-def _serializar_secoes_fabricacao(mat_bob: MateriaisBobinagemRoebel, posicao: str) -> list[dict[str, Any]]:
+def _serializar_secoes_fabricacao(
+    mat_bob: MateriaisBobinagemRoebel,
+    posicao: str,
+    *,
+    pode_copiar=False,
+    maquina: Maquina | None = None,
+    estator: DadosEstator | None = None,
+    outra_posicao_mat: MateriaisBobinagemRoebel | None = None,
+    outra_posicao_nome: str | None = None,
+    outra_posicao_copia_topo: bool = False,
+    cache_ctx: _ContextoSerializacaoMateriais | None = None,
+) -> list[dict[str, Any]]:
     form = MateriaisBobinagemRoebelForm(instance=mat_bob)
+    maquina_ref = maquina or mat_bob.maquina
+    estator_ref = estator or getattr(maquina_ref, "dados_estator", None)
+    tensao_v = getattr(maquina_ref, "tensao_v", None)
+    processo_salvo = getattr(estator_ref, "processo_impregnacao", "") or ""
+    politica = resolver_politica_impregnacao(tensao_v, processo_salvo=processo_salvo)
+
     secoes = []
+    familia_construtiva = getattr(estator_ref, "tipo_bobina", "") or ""
+    processo_efetivo_ser = politica.get("processo_efetivo") or ""
     for etapa in ETAPAS_FABRICACAO:
-        campos = [_serializar_campo(form[nome]) for nome in etapa.get("campos", ()) if nome in form.fields]
+        campos = [
+            _serializar_campo(
+                form[nome],
+                familia_construtiva=familia_construtiva,
+                processo_impregnacao=processo_efetivo_ser,
+                cache_ctx=cache_ctx,
+            )
+            for nome in etapa.get("campos", ())
+            if nome in form.fields
+        ]
         if posicao == "unica":
             campos = [
                 campo
@@ -239,7 +530,9 @@ def _serializar_secoes_fabricacao(mat_bob: MateriaisBobinagemRoebel, posicao: st
             "condutor": rotulo_condutor,
             "isolacao_panqueca": "Isola\u00e7\u00e3o da panqueca (etapa preliminar)",
             "isolacao_condutores": "Isola\u00e7\u00e3o entre espiras" if posicao == "unica" else "Isola\u00e7\u00e3o da transposi\u00e7\u00e3o",
-            "isolacao_principal": "Isola\u00e7\u00e3o principal",
+            "isolacao_principal": "Isolação da parte reta",
+            "isolacao_principal_cabeceira": "Isolação das cabeceiras",
+            "resina_impregnacao": "Resina de impregnação",
             "isolacao_antiaderente": "Armalon adesivado",
             "protecao_forma_sem_adesivo": "Armalon sem adesivo (prote\u00e7\u00e3o de forma)",
             "cadarco_fibra_vidro": "Cadar\u00e7o de fibra de vidro / Fita de acabamento",
@@ -249,13 +542,117 @@ def _serializar_secoes_fabricacao(mat_bob: MateriaisBobinagemRoebel, posicao: st
         for field in campos:
             if field["name"] in rotulos:
                 field["label"] = rotulos[field["name"]]
+
+        secao_extra: dict[str, Any] = {}
+        subtitle_secao = "Materiais e insumos desta etapa do processo."
+        if etapa["id"] == "isolacao_barras":
+            if politica["obrigatorio"]:
+                proc_display = f"{politica['processo_efetivo_label']} (obrigatório — {politica['tensao_formatada']})"
+                proc_val = politica["processo_efetivo"]
+            elif politica["processo_salvo"]:
+                proc_display = politica["processo_salvo_label"]
+                if politica["processo_salvo_incompativel"]:
+                    proc_display += f" (incompatível com {politica['tensao_formatada']})"
+                proc_val = politica["processo_salvo"]
+            else:
+                proc_display = "— (Pendente)"
+                proc_val = ""
+
+            campo_processo = {
+                "name": "processo_impregnacao",
+                "label": "Processo de impregnação",
+                "type": "select",
+                "value": proc_val,
+                "display": proc_display,
+                "required": False,
+                "step": None,
+                "selecao_legada": None,
+                "material_selecao": None,
+                "options": politica["opcoes"],
+            }
+            campos = [campo_processo, *campos]
+            for campo in campos:
+                if campo["name"] == "resina_impregnacao" and not campo["value"]:
+                    campo["display"] = "Pendente de seleção"
+                if campo["name"] == "isolacao_principal_cabeceira" and (
+                    not mat_bob.isolacao_principal_cabeceira_id
+                    or mat_bob.isolacao_principal_cabeceira_id == mat_bob.isolacao_principal_id
+                ):
+                    campo["display"] = "Mesma fita da parte reta"
+
+            # Sinaliza fita incompatível com o processo efetivo na posição atual
+            if politica["processo_efetivo"] and mat_bob.isolacao_principal_id:
+                ok_fita, erro_fita = validar_compatibilidade_fita_processo(
+                    mat_bob.isolacao_principal,
+                    politica["processo_efetivo"],
+                )
+                if not ok_fita:
+                    for campo in campos:
+                        if campo["name"] == "isolacao_principal":
+                            campo["selecao_legada"] = {
+                                "value": str(mat_bob.isolacao_principal_id),
+                                "label": str(mat_bob.isolacao_principal),
+                                "mensagem": erro_fita,
+                            }
+                            campo["display"] = f"[Incompatível com {politica['processo_efetivo_label']}] {mat_bob.isolacao_principal}"
+
+            outra_info = None
+            if outra_posicao_mat is not None and outra_posicao_nome:
+                outra_iso = getattr(outra_posicao_mat, "isolacao_principal", None)
+                outra_info = {
+                    "posicao": outra_posicao_nome,
+                    "titulo": "Barra de Fundo" if outra_posicao_nome == "fundo" else "Barra de Topo",
+                    "copia_do_topo": bool(outra_posicao_copia_topo),
+                    "isolacao_principal_id": str(outra_iso.pk) if outra_iso is not None else "",
+                    "isolacao_principal_nome": str(outra_iso) if outra_iso is not None else "",
+                    "isolacao_principal_tipo_fita": getattr(outra_iso, "tipo_fita_isolante", "") if outra_iso is not None else "",
+                    "isolacao_principal_tipo_fita_label": rotulo_tipo_fita_isolante(outra_iso) if outra_iso is not None else "",
+                }
+
+            roteiro_ativo = politica.get("roteiro")
+            if roteiro_ativo:
+                subtitle_secao = roteiro_ativo["roteiro"]
+            elif politica.get("pendencia"):
+                subtitle_secao = politica["pendencia"]
+
+            secao_extra["impregnacao_info"] = {
+                "tensao_v": str(politica["tensao_v"]) if politica["tensao_v"] is not None else None,
+                "tensao_formatada": politica["tensao_formatada"],
+                "faixa": politica["faixa"],
+                "obrigatorio": politica["obrigatorio"],
+                "opcoes": politica["opcoes"],
+                "processo_salvo": politica["processo_salvo"],
+                "processo_salvo_label": politica["processo_salvo_label"],
+                "processo_efetivo": politica["processo_efetivo"],
+                "processo_efetivo_label": politica["processo_efetivo_label"],
+                "tipo_fita_exigido": politica["tipo_fita_exigido"],
+                "tipo_fita_exigido_label": politica["tipo_fita_exigido_label"],
+                "processo_salvo_incompativel": politica["processo_salvo_incompativel"],
+                "pendencia": politica["pendencia"],
+                "aviso_tensao": politica["aviso_tensao"],
+                "roteiro": roteiro_ativo,
+                "processos_com_resina": [
+                    codigo for codigo in politica["opcoes_permitidas"]
+                    if (obter_roteiro_processo(codigo) or {}).get("usa_resina_impregnacao")
+                ],
+                "outra_posicao": outra_info,
+            }
+
         secoes.append({
             "id": etapa["id"],
             "title": etapa["titulo"],
-            "subtitle": "Materiais e insumos desta etapa do processo.",
+            "subtitle": subtitle_secao,
             "fields": campos,
             "posicao": posicao,
+            **secao_extra,
         })
+        campos_copiaveis = CAMPOS_COPIA_MATERIAIS_POR_ETAPA[etapa["id"]]
+        if pode_copiar and campos_copiaveis:
+            preferencias = mat_bob.copiar_topo_campos or {}
+            secoes[-1]["copia_materiais_topo"] = {
+                "ativa": preferencias.get(PREFIXO_COPIA_ETAPA + etapa["id"]) is True,
+                "campos": sorted(campos_copiaveis),
+            }
     return secoes
 
 
@@ -319,7 +716,12 @@ def _serializar_secoes_ferramentas(ferramentas: FerramentasFabricacao, estator=N
             })
     return secoes
 
-def _serializar_aba(maquina: Maquina, tab_id: str) -> dict[str, Any]:
+def _serializar_aba(
+    maquina: Maquina,
+    tab_id: str,
+    *,
+    cache_ctx: _ContextoSerializacaoMateriais | None = None,
+) -> dict[str, Any]:
     if tab_id == "dados_gerais":
         form = DadosMaquinaForm(instance=maquina)
         caracteristicas = _serializar_grupo(form.obter_caracteristicas())
@@ -352,7 +754,7 @@ def _serializar_aba(maquina: Maquina, tab_id: str) -> dict[str, Any]:
         }
 
     if tab_id == "estator":
-        estator, _ = DadosEstator.objects.get_or_create(maquina=maquina)
+        estator = cache_ctx.obter_estator(maquina) if cache_ctx is not None else DadosEstator.objects.get_or_create(maquina=maquina)[0]
         form = DadosEstatorForm(instance=estator)
         bobinado_fields = _serializar_grupo(
             form.obter_bobinado(),
@@ -499,14 +901,18 @@ def _serializar_aba(maquina: Maquina, tab_id: str) -> dict[str, Any]:
 
     if tab_id == "geometricos":
         geo, _ = DadosGeometricosMaquina.objects.get_or_create(maquina=maquina)
-        tipo_bobina, _, _ = _get_contexto_bobina(maquina)
+        tipo_bobina, _, _ = (
+            cache_ctx.obter_contexto_bobina(maquina)
+            if cache_ctx is not None
+            else _get_contexto_bobina(maquina)
+        )
         form = DadosGeometricosForm(instance=geo)
         eh_roebel = tipo_bobina != "multiespiras"
 
         ranhura_img_map = {
-            "ranhura1": static("operacao/img/ranhura_1.png"),
-            "ranhura2": static("operacao/img/ranhura_2.png"),
-            "ranhura3": static("operacao/img/ranhura_3.png"),
+            "ranhura1": _static_versionado("operacao/img/ranhura_1.png"),
+            "ranhura2": _static_versionado("operacao/img/ranhura_2.png"),
+            "ranhura3": _static_versionado("operacao/img/ranhura_3.png"),
         }
         ranhura_img_atual = ranhura_img_map.get(
             geo.tipo_ranhura or "ranhura1",
@@ -620,10 +1026,10 @@ def _serializar_aba(maquina: Maquina, tab_id: str) -> dict[str, Any]:
                 condutor_sec,
                 {
                     "id": "calco_geo",
-                    "title": "Seção dos Calços",
-                    "subtitle": "Dimensões de cunhas e calços de ranhura.",
+                    "title": "Seção das Cunhas",
+                    "subtitle": "Perfil e dimensões da cunha de fechamento da ranhura.",
                     "image_url": static("operacao/img/calco_1.png"),
-                    "image_alt": "Desenho de referência da seção dos calços",
+                    "image_alt": "Desenho de referência dos perfis de cunha",
                     "fields": calco_fields,
                 },
             ],
@@ -631,7 +1037,11 @@ def _serializar_aba(maquina: Maquina, tab_id: str) -> dict[str, Any]:
 
     if tab_id == "construtivos":
         bob, _ = DadosConstrutivosBobina.objects.get_or_create(maquina=maquina)
-        tipo_bobina, tipo_bobinado, _ = _get_contexto_bobina(maquina)
+        tipo_bobina, tipo_bobinado, _ = (
+            cache_ctx.obter_contexto_bobina(maquina)
+            if cache_ctx is not None
+            else _get_contexto_bobina(maquina)
+        )
         form = DadosBobinaForm(instance=bob)
 
         eh_roebel = tipo_bobina != "multiespiras"
@@ -656,16 +1066,10 @@ def _serializar_aba(maquina: Maquina, tab_id: str) -> dict[str, Any]:
         if eh_roebel:
             roebel_fields = []
             for fname in (
-                "fundo_a",
-                "fundo_b",
-                "fundo_c",
-                "fundo_d",
-                "fundo_l",
-                "topo_a",
-                "topo_b",
-                "topo_c",
-                "topo_d",
-                "topo_l",
+                *form.CROQUI_ROEBEL_FUNDO,
+                *form.CROQUI_ROEBEL_TOPO,
+                form.CAMPO_COMPRIMENTO_TOTAL_ROEBEL,
+                *bob.COTAS_CURVAS_ROEBEL,
             ):
                 if fname in form.fields:
                     roebel_fields.append(_serializar_campo(form[fname]))
@@ -674,51 +1078,16 @@ def _serializar_aba(maquina: Maquina, tab_id: str) -> dict[str, Any]:
                 {
                     "id": "barras_roebel",
                     "title": "Barras Roebel (Fundo / Topo)",
-                    "subtitle": "Cabeceiras, pontas expostas e parte reta das barras.",
+                    "subtitle": "Cabeceiras, pontas expostas, comprimentos, raios e angulação das barras.",
                     "image_url": img_croqui,
                     "image_alt": "Croqui construtivo de barra Roebel",
                     "fields": roebel_fields,
+                    "fields_after_barras": list(bob.COTAS_CURVAS_ROEBEL),
                     "barras_toggle": {
                         "field": "barras_topo_fundo_iguais",
                         "value": bool(bob.barras_topo_fundo_iguais),
                         "group_title": "Barra (Topo e Fundo)",
-                        "pairs": [
-                            {
-                                "fundo": "fundo_a",
-                                "topo": "topo_a",
-                                "label_igual": "* Barra - Cabeceira superior A (mm)",
-                                "label_fundo": "Cabeceira superior A (mm)",
-                                "label_topo": "Cabeceira superior A (mm)",
-                            },
-                            {
-                                "fundo": "fundo_b",
-                                "topo": "topo_b",
-                                "label_igual": "* Barra - Cabeceira inferior B (mm)",
-                                "label_fundo": "Cabeceira inferior B (mm)",
-                                "label_topo": "Cabeceira inferior B (mm)",
-                            },
-                            {
-                                "fundo": "fundo_c",
-                                "topo": "topo_c",
-                                "label_igual": "* Barra - Ponta exposta inferior C (mm)",
-                                "label_fundo": "Ponta exposta inferior C (mm)",
-                                "label_topo": "Ponta exposta inferior C (mm)",
-                            },
-                            {
-                                "fundo": "fundo_d",
-                                "topo": "topo_d",
-                                "label_igual": "* Barra - Ponta exposta superior D (mm)",
-                                "label_fundo": "Ponta exposta superior D (mm)",
-                                "label_topo": "Ponta exposta superior D (mm)",
-                            },
-                            {
-                                "fundo": "fundo_l",
-                                "topo": "topo_l",
-                                "label_igual": "* Barra - Comprimento parte reta L (mm)",
-                                "label_fundo": "Comprimento parte reta L (mm)",
-                                "label_topo": "Comprimento parte reta L (mm)",
-                            },
-                        ],
+                        "pairs": list(form.pares_croqui_roebel()),
                     },
                 }
             )
@@ -824,20 +1193,60 @@ def _serializar_aba(maquina: Maquina, tab_id: str) -> dict[str, Any]:
         }
 
     if tab_id == "fabricacao":
-        tipo_bobina, tipo_bobinado, _ = _get_contexto_bobina(maquina)
+        ctx_local = cache_ctx if cache_ctx is not None else _ContextoSerializacaoMateriais()
+        tipo_bobina, tipo_bobinado, _ = ctx_local.obter_contexto_bobina(maquina)
+        estator_fab = ctx_local.obter_estator(maquina)
         ferramentas = FerramentasFabricacao.objects.filter(maquina=maquina).first() or FerramentasFabricacao(maquina=maquina)
         if tipo_bobina == "multiespiras":
-            instancia = _obter_ou_criar_bobinagem(maquina, "unica")
+            instancia = ctx_local.obter_bobinagem(maquina, "unica")
             sobressalente_qtd = int(getattr(instancia, "sobressalente_bobinas", 0) or 0)
             titulo_posicao = "Bobina cavalete" if tipo_bobinado == "cavalete" else "Bobina multiespiras"
-            posicoes = [{"posicao": "unica", "title": titulo_posicao, "sections": _serializar_secoes_fabricacao(instancia, "unica")}]
+            posicoes = [{
+                "posicao": "unica",
+                "title": titulo_posicao,
+                "sections": _serializar_secoes_fabricacao(
+                    instancia,
+                    "unica",
+                    maquina=maquina,
+                    estator=estator_fab,
+                    cache_ctx=ctx_local,
+                ),
+            }]
         else:
-            topo = _obter_ou_criar_bobinagem(maquina, "topo")
-            fundo = _obter_ou_criar_bobinagem(maquina, "fundo")
-            sobressalente_qtd = int(getattr(fundo, "sobressalente_bobinas", None) or getattr(topo, "sobressalente_bobinas", 0) or 0)
+            topo = ctx_local.obter_bobinagem(maquina, "topo")
+            fundo = ctx_local.obter_bobinagem(maquina, "fundo")
+            sobressalente_qtd = sum(distribuir_sobressalentes_roebel(topo, fundo))
+            fundo_copia_iso = bool((fundo.copiar_topo_campos or {}).get(PREFIXO_COPIA_ETAPA + "isolacao_barras"))
             posicoes = [
-                {"posicao": "topo", "title": "Barra de Topo", "sections": _serializar_secoes_fabricacao(topo, "topo")},
-                {"posicao": "fundo", "title": "Barra de Fundo", "sections": _serializar_secoes_fabricacao(fundo, "fundo")},
+                {
+                    "posicao": "topo",
+                    "title": "Barra de Topo",
+                    "sections": _serializar_secoes_fabricacao(
+                        topo,
+                        "topo",
+                        maquina=maquina,
+                        estator=estator_fab,
+                        outra_posicao_mat=fundo,
+                        outra_posicao_nome="fundo",
+                        outra_posicao_copia_topo=fundo_copia_iso,
+                        cache_ctx=ctx_local,
+                    ),
+                },
+                {
+                    "posicao": "fundo",
+                    "title": "Barra de Fundo",
+                    "sections": _serializar_secoes_fabricacao(
+                        fundo,
+                        "fundo",
+                        pode_copiar=tipo_bobina == "barra_roebel",
+                        maquina=maquina,
+                        estator=estator_fab,
+                        outra_posicao_mat=topo,
+                        outra_posicao_nome="topo",
+                        outra_posicao_copia_topo=fundo_copia_iso,
+                        cache_ctx=ctx_local,
+                    ),
+                },
             ]
         return {
             "id": "fabricacao",
@@ -847,16 +1256,17 @@ def _serializar_aba(maquina: Maquina, tab_id: str) -> dict[str, Any]:
             "fabricacao_positions": posicoes,
             "ferramentas_sections": _serializar_secoes_ferramentas(
                 ferramentas,
-                DadosEstator.objects.filter(maquina=maquina).first(),
+                estator_fab,
                 sobressalente=sobressalente_qtd,
             ),
         }
 
     if tab_id == "bobinagem":
-        tipo_bobina, _, barras_iguais = _get_contexto_bobina(maquina)
+        ctx_local = cache_ctx if cache_ctx is not None else _ContextoSerializacaoMateriais()
+        tipo_bobina, _, barras_iguais = ctx_local.obter_contexto_bobina(maquina)
 
         if tipo_bobina == "multiespiras":
-            mat_unica = _obter_ou_criar_bobinagem(maquina, "unica")
+            mat_unica = ctx_local.obter_bobinagem(maquina, "unica")
             excluir = {
                 *CAMPOS_FABRICACAO_MATERIAIS,
                 "condutor_topo",
@@ -864,8 +1274,9 @@ def _serializar_aba(maquina: Maquina, tab_id: str) -> dict[str, Any]:
                 "isolacao_entre_colunas",
                 "comprimento_transposicao_mm",
                 "n_transposicao",
+                "sobressalente_barras",
             }
-            secoes_unica = _serializar_secoes_bobinagem(mat_unica, excluir)
+            secoes_unica = _serializar_secoes_bobinagem(mat_unica, excluir, cache_ctx=ctx_local)
             return {
                 "id": "bobinagem",
                 "title": "Bobinagem",
@@ -882,16 +1293,25 @@ def _serializar_aba(maquina: Maquina, tab_id: str) -> dict[str, Any]:
                 ],
             }
 
-        mat_topo = _obter_ou_criar_bobinagem(maquina, "topo")
-        mat_fundo = _obter_ou_criar_bobinagem(maquina, "fundo")
+        mat_topo = ctx_local.obter_bobinagem(maquina, "topo")
+        mat_fundo = ctx_local.obter_bobinagem(maquina, "fundo")
         excluir_roebel = {
             *CAMPOS_FABRICACAO_MATERIAIS,
             "condutor_topo",
             "isolacao_panqueca",
             "sobreposicao_iso_panqueca",
+            "sobressalente_bobinas",
         }
-        secoes_topo = _serializar_secoes_bobinagem(mat_topo, excluir_roebel)
-        secoes_fundo = _serializar_secoes_bobinagem(mat_fundo, excluir_roebel)
+        secoes_topo = _serializar_secoes_bobinagem(mat_topo, excluir_roebel, cache_ctx=ctx_local)
+        secoes_fundo = _serializar_secoes_bobinagem(mat_fundo, excluir_roebel, cache_ctx=ctx_local)
+        sob_fundo, sob_topo = distribuir_sobressalentes_roebel(mat_topo, mat_fundo)
+        for secoes, pos, quantidade in ((secoes_topo, "topo", sob_topo), (secoes_fundo, "fundo", sob_fundo)):
+            parametros = next(secao for secao in secoes if secao["id"] == "parametros")
+            campo = next(item for item in parametros["fields"] if item["name"] == "sobressalente_barras")
+            campo.update(
+                label=f"Nº de barras sobressalentes de {pos}", value=str(quantidade),
+                display=_fmt_num(quantidade, 0), step="1", required=True,
+            )
 
         if barras_iguais:
             # Monta visão compartilhada única: se topo e fundo divergirem, não escolhe lado silenciosamente
@@ -901,6 +1321,11 @@ def _serializar_aba(maquina: Maquina, tab_id: str) -> dict[str, Any]:
                 campos_comp: list[dict[str, Any]] = []
                 for ft in sec_t["fields"]:
                     ff = campos_f_por_nome.get(ft["name"])
+                    if ft["name"] == "sobressalente_barras":
+                        campos_comp.append({**ft, "name": "sobressalente_barras_topo"})
+                        if ff is not None:
+                            campos_comp.append({**ff, "name": "sobressalente_barras_fundo"})
+                        continue
                     val_t = ft["value"]
                     val_f = ff["value"] if ff else ""
                     if val_t != val_f:
@@ -950,7 +1375,10 @@ def _serializar_aba(maquina: Maquina, tab_id: str) -> dict[str, Any]:
                     "posicao": "fundo",
                     "title": "Barra de Fundo",
                     "sections": secoes_fundo,
-                    "copiar_topo_campos": dict(mat_fundo.copiar_topo_campos or {}),
+                    "copiar_topo_campos": {
+                        chave: valor for chave, valor in (mat_fundo.copiar_topo_campos or {}).items()
+                        if not chave.startswith(PREFIXO_COPIA_ETAPA)
+                    },
                 },
             ],
         }
@@ -958,7 +1386,175 @@ def _serializar_aba(maquina: Maquina, tab_id: str) -> dict[str, Any]:
     raise ValueError(f"Aba desconhecida: {tab_id}")
 
 
-def serializar_prontuario_completo(maquina: Maquina, active_tab: str) -> dict[str, Any]:
+def _compactar_campo_material(
+    field: dict[str, Any],
+    catalogo_materiais: dict[str, list[dict[str, Any]]],
+    catalogo_base: dict[str, list[dict[str, Any]]],
+    ids_base_por_chave: dict[str, set[str]],
+    ctx_fallback: _ContextoSerializacaoMateriais,
+) -> dict[str, Any]:
+    mat_sel = field.get("material_selecao")
+    opcoes = field.get("options")
+    if not mat_sel or not isinstance(opcoes, list):
+        return field
+
+    ctx = str(mat_sel.get("contexto") or "")
+    app = str(mat_sel.get("aplicacao") or "")
+    proc = str(mat_sel.get("processo") or "")
+    if not ctx:
+        return field
+
+    chave = f"{ctx}|{app}|{proc}"
+    lista_base = catalogo_base.get(chave)
+    if lista_base is None:
+        lista_base, ids_base = ctx_fallback.obter_opcoes_base(ctx, app, proc)
+        catalogo_base[chave] = lista_base
+        ids_base_por_chave[chave] = ids_base
+    else:
+        ids_base = ids_base_por_chave.get(chave)
+        if ids_base is None:
+            ids_base = {str(op.get("value", "")) for op in lista_base}
+            ids_base_por_chave[chave] = ids_base
+
+    ids_campo = {str(op.get("value", "")) for op in opcoes}
+    # Só substitui por options_ref quando o campo contém toda a base elegível
+    if not ids_base.issubset(ids_campo):
+        return field
+
+    catalogo_materiais[chave] = lista_base
+    extras = [op for op in opcoes if str(op.get("value", "")) not in ids_base]
+    novo_campo = dict(field)
+    novo_campo["options"] = None
+    novo_campo["options_ref"] = chave
+    novo_campo["options_extra"] = extras or None
+    return novo_campo
+
+
+def _compactar_secao(
+    section: dict[str, Any],
+    catalogo_materiais: dict[str, list[dict[str, Any]]],
+    catalogo_base: dict[str, list[dict[str, Any]]],
+    ids_base_por_chave: dict[str, set[str]],
+    ctx_fallback: _ContextoSerializacaoMateriais,
+) -> dict[str, Any]:
+    nova_secao = dict(section)
+    campos = section.get("fields")
+    if isinstance(campos, list):
+        nova_secao["fields"] = [
+            _compactar_campo_material(
+                campo,
+                catalogo_materiais,
+                catalogo_base,
+                ids_base_por_chave,
+                ctx_fallback,
+            )
+            if isinstance(campo, dict)
+            else campo
+            for campo in campos
+        ]
+    campo_ref = section.get("campo_iso_principal_ref")
+    if isinstance(campo_ref, dict):
+        nova_secao["campo_iso_principal_ref"] = _compactar_campo_material(
+            campo_ref,
+            catalogo_materiais,
+            catalogo_base,
+            ids_base_por_chave,
+            ctx_fallback,
+        )
+    return nova_secao
+
+
+def _compactar_aba(
+    tab: dict[str, Any],
+    catalogo_materiais: dict[str, list[dict[str, Any]]],
+    catalogo_base: dict[str, list[dict[str, Any]]],
+    ids_base_por_chave: dict[str, set[str]],
+    ctx_fallback: _ContextoSerializacaoMateriais,
+) -> dict[str, Any]:
+    nova_aba = dict(tab)
+    secoes_por_id_obj: dict[int, dict[str, Any]] = {}
+
+    def compactar_lista_secoes(secoes):
+        if not isinstance(secoes, list):
+            return secoes
+        res = []
+        for sec in secoes:
+            if not isinstance(sec, dict):
+                res.append(sec)
+                continue
+            sid = id(sec)
+            if sid not in secoes_por_id_obj:
+                secoes_por_id_obj[sid] = _compactar_secao(
+                    sec,
+                    catalogo_materiais,
+                    catalogo_base,
+                    ids_base_por_chave,
+                    ctx_fallback,
+                )
+            res.append(secoes_por_id_obj[sid])
+        return res
+
+    if "sections" in tab:
+        nova_aba["sections"] = compactar_lista_secoes(tab["sections"])
+    if "ferramentas_sections" in tab:
+        nova_aba["ferramentas_sections"] = compactar_lista_secoes(tab["ferramentas_sections"])
+    for chave_pos in ("fabricacao_positions", "bobinagem_positions"):
+        posicoes = tab.get(chave_pos)
+        if isinstance(posicoes, list):
+            nova_aba[chave_pos] = [
+                {**pos, "sections": compactar_lista_secoes(pos.get("sections"))}
+                if isinstance(pos, dict)
+                else pos
+                for pos in posicoes
+            ]
+    return nova_aba
+
+
+def compactar_opcoes_payload_prontuario(
+    payload: dict[str, Any],
+    *,
+    catalogo_base: dict[str, list[dict[str, Any]]] | None = None,
+) -> dict[str, Any]:
+    """Deduplica opções de campos de material para o payload HTTP sem vazar exceções por campo."""
+    resultado = dict(payload)
+    catalogo_materiais: dict[str, list[dict[str, Any]]] = dict(payload.get("catalogo_materiais") or {})
+    base_trabalho: dict[str, list[dict[str, Any]]] = dict(catalogo_base or {})
+    ids_base_por_chave: dict[str, set[str]] = {}
+    ctx_fallback = _ContextoSerializacaoMateriais()
+    abas_compactadas_por_id: dict[int, dict[str, Any]] = {}
+
+    def compactar_tab_unica(tab_obj):
+        if not isinstance(tab_obj, dict):
+            return tab_obj
+        tid = id(tab_obj)
+        if tid not in abas_compactadas_por_id:
+            abas_compactadas_por_id[tid] = _compactar_aba(
+                tab_obj,
+                catalogo_materiais,
+                base_trabalho,
+                ids_base_por_chave,
+                ctx_fallback,
+            )
+        return abas_compactadas_por_id[tid]
+
+    for chave_lista in ("tabs", "tabs_atualizadas"):
+        lista_abas = payload.get(chave_lista)
+        if isinstance(lista_abas, list):
+            resultado[chave_lista] = [compactar_tab_unica(t) for t in lista_abas]
+
+    if isinstance(payload.get("tab"), dict):
+        resultado["tab"] = compactar_tab_unica(payload["tab"])
+
+    resultado["catalogo_materiais"] = catalogo_materiais
+    return resultado
+
+
+def serializar_prontuario_completo(
+    maquina: Maquina,
+    active_tab: str,
+    *,
+    compactar_opcoes: bool = False,
+) -> dict[str, Any]:
     tab_ids = [
         "dados_gerais",
         "estator",
@@ -969,8 +1565,9 @@ def serializar_prontuario_completo(maquina: Maquina, active_tab: str) -> dict[st
         "fabricacao",
         "bobinagem",
     ]
-    tabs = [_serializar_aba(maquina, tid) for tid in tab_ids]
-    return {
+    cache_ctx = _ContextoSerializacaoMateriais()
+    tabs = [_serializar_aba(maquina, tid, cache_ctx=cache_ctx) for tid in tab_ids]
+    payload: dict[str, Any] = {
         "maquina": {
             "id": maquina.id,
             "numero_serie": maquina.numero_serie,
@@ -990,3 +1587,9 @@ def serializar_prontuario_completo(maquina: Maquina, active_tab: str) -> dict[st
             "api_calcular_bobinagem": reverse("maquinas:api_bobinagem_calcular", args=[maquina.id]),
         },
     }
+    if compactar_opcoes:
+        return compactar_opcoes_payload_prontuario(
+            payload,
+            catalogo_base=cache_ctx.obter_catalogo_base_por_chave(),
+        )
+    return payload

@@ -13,6 +13,7 @@ from decimal import Decimal, InvalidOperation, ROUND_CEILING, ROUND_HALF_UP
 from typing import Any
 
 from .massa_isolacao import anexar_massa_isolacao, obter_metros_por_kg_isolacao
+from .pendencias_material import referencia_cadastro_material
 from .rolos_fita import chave_material_fita, nome_material_fita
 
 LARGURA_TIRA_TRANSPOSICAO_MM = Decimal("16")
@@ -356,14 +357,19 @@ def calcular_isolacao_transposicao(
         })
 
     if largura_rolo_inv or largura_rolo_dec is None or largura_rolo_dec <= 0:
-        pendencias_erro.append({
+        pendencia_largura: dict[str, Any] = {
             "item": "Isolação da transposição",
             "motivo": (
                 "Campo largura_mm ausente ou inválido no material de isolação da transposição: "
                 "cadastre a largura útil do rolo em mm."
             ),
             "tipo": "erro",
-        })
+        }
+        if largura_rolo_mm is None:
+            ref_largura = referencia_cadastro_material(material, ["largura_mm"])
+            if ref_largura:
+                pendencia_largura["cadastro_material"] = ref_largura
+        pendencias_erro.append(pendencia_largura)
 
     if pendencias_erro:
         return _montar_base(
@@ -419,11 +425,16 @@ def calcular_isolacao_transposicao(
                 "Campo comprimento_rolo_m ausente ou inválido no material — cadastre o comprimento "
                 "nominal do rolo (m) para calcular os rolos equivalentes."
             )
-            pendencias_aviso.append({
+            pendencia_rolo: dict[str, Any] = {
                 "item": "Isolação da transposição",
                 "motivo": aviso_rolo,
                 "tipo": "aviso",
-            })
+            }
+            if comprimento_rolo_m is None:
+                ref_comp = referencia_cadastro_material(material, ["comprimento_rolo_m"])
+                if ref_comp:
+                    pendencia_rolo["cadastro_material"] = ref_comp
+            pendencias_aviso.append(pendencia_rolo)
 
     return _montar_base(
         calculavel=True,

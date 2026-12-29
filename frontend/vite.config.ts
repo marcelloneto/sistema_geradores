@@ -86,6 +86,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         portal: resolve(__dirname, 'src/entries/portal.tsx'),
+        projetos_documentos: resolve(__dirname, 'src/entries/projetos_documentos.tsx'),
         fotos_lista: resolve(__dirname, 'src/entries/fotos_lista.tsx'),
         fotos_os: resolve(__dirname, 'src/entries/fotos_os.tsx'),
         listagem: resolve(__dirname, 'src/entries/listagem.tsx'),

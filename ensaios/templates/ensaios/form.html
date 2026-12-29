@@ -2,6 +2,7 @@
 <html lang="pt-br">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{{ titulo }}</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <style>
@@ -9,17 +10,20 @@
         .erp-card { background: #fff; border-radius: 12px; padding: 24px; box-shadow: 0 4px 20px rgba(0,0,0,0.04); }
         .sub-form { display: none; background-color: #f8f9fa; padding: 20px; border-radius: 8px; border: 1px solid #dee2e6; margin-bottom: 20px;}
     </style>
+    {% include "portal/projetos/layout_assets.html" %}
 </head>
-<body class="p-4">
+<body{% if not request.navegacao_projeto %} class="p-4"{% endif %}>
+    {% include "portal/projetos/layout_inicio.html" %}
+    {% if request.navegacao_projeto %}<div class="p-4">{% endif %}
 
 <div class="container max-w-4xl">
     <div class="d-flex justify-content-between align-items-center mb-4">
         <h2>{{ titulo }}</h2>
-        <a href="{% url 'ensaios:lista' %}" class="btn btn-outline-secondary">Voltar</a>
+        <a href="{{ lista_ensaios_url }}" class="btn btn-outline-secondary">Voltar</a>
     </div>
 
     <div class="erp-card">
-        <form method="post" enctype="multipart/form-data">
+        <form method="post" enctype="multipart/form-data"{% if request.navegacao_projeto %} data-proteger-edicao{% endif %}>
             {% csrf_token %}
             
             <!-- Dados Gerais -->
@@ -127,6 +131,7 @@
         const blocoLoop = document.getElementById("bloco_loop");
         const selectMaquina = document.getElementById("id_maquina");
         const selectOS = document.getElementById("id_ordem_servico");
+        const osDefinida = selectOS.disabled;
 
         // Evento disparado quando o usuário escolhe/muda a máquina
         if (selectMaquina) {
@@ -135,7 +140,7 @@
                 
                 // Se a máquina ficar vazia, limpamos a OS
                 if (!maquinaId) {
-                    selectOS.innerHTML = '<option value="">---------</option>';
+                    if (!osDefinida) selectOS.innerHTML = '<option value="">---------</option>';
                     return;
                 }
 
@@ -144,13 +149,15 @@
                     .then(response => response.json())
                     .then(data => {
                         // 1. Atualizar o menu suspenso de OS
-                        selectOS.innerHTML = '<option value="">Selecione a OS...</option>';
-                        data.ordens.forEach(os => {
-                            const option = document.createElement("option");
-                            option.value = os.id;
-                            option.textContent = os.numero;
-                            selectOS.appendChild(option);
-                        });
+                        if (!osDefinida) {
+                            selectOS.innerHTML = '<option value="">Selecione a OS...</option>';
+                            data.ordens.forEach(os => {
+                                const option = document.createElement("option");
+                                option.value = os.id;
+                                option.textContent = os.numero;
+                                selectOS.appendChild(option);
+                            });
+                        }
 
                         // 2. Preencher os campos de consulta do Loop Test
                         document.getElementById("ro_diam_ext").value = data.dados.diam_ext !== '-' ? data.dados.diam_ext + ' mm' : '-';
@@ -207,5 +214,7 @@
         selectTipo.addEventListener("change", atualizarFormulario);
     });
 </script>
+    {% if request.navegacao_projeto %}</div>{% endif %}
+    {% include "portal/projetos/layout_fim.html" %}
 </body>
 </html>

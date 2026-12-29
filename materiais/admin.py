@@ -5,6 +5,7 @@ domínio (``base``, ``eletricos``, ``mecanicos`` e ``configuracoes``).
 """
 
 from .admin_modules import (  # noqa: F401
+    AptidaoTecnicaMaterialAdmin,
     BarraChataAdmin,
     BaseMaterialAdmin,
     BitolaComercialAdmin,
@@ -15,6 +16,7 @@ from .admin_modules import (  # noqa: F401
     CondutorAdmin,
     CordaoPavioAdmin,
     CunhaAdmin,
+    FamiliaMaterialAdmin,
     FinalidadeJsonListFilter,
     FitaAdmin,
     FixadorAdmin,
@@ -60,6 +62,8 @@ __all__ = [
     "FixadorAdmin",
     "TransmissaoMovimentacaoAdmin",
     "NormaTecnicaAdmin",
+    "AptidaoTecnicaMaterialAdmin",
+    "FamiliaMaterialAdmin",
     "LigaMetalicaConfigAdmin",
     "BitolaComercialAdmin",
     "RegraCodificacaoMaterialAdmin",

@@ -6,6 +6,8 @@ App de gestão de Ordens de Serviço e documentação técnica. Mantém a hierar
 
 Integra arquivos do sistema de arquivos, CAD, PDFs e planilhas. Ao alterar operações de arquivos físicos, preserve os fluxos de backup e sincronização em `sync_fs.py`.
 
+Pela Central de Projetos, Documentos abre a árvore do acervo vinculado. `os_detalhe.py`, `documentos.py` e `os_persistencia.py` validam a OS explícita quando recebida e aplicam o menu nos detalhes e na edição contextualizada. A serialização contextual preserva os links para o gerenciamento. O detalhe direto do Organizador continua disponível.
+
 ## Funcionalidades principais
 
 - Cadastro, consulta, edição, exclusão e exportação de Ordens de Serviço (Modelos 1 e 2).
@@ -130,6 +132,20 @@ Consulte **organizador/urls.py** antes de alterar rotas; o frontend usa URLs for
 - No modo **Lista**, `useListaDocumentos.ts` projeta `arvoreFiltrada` em linhas ordenáveis por **Código**, **Título**, **Responsável** ou **Data** (crescente/decrescente, mantendo registros sem responsável ou sem data ao final) e `ListaDocumental.tsx` exibe o caminho hierárquico (Modelos 1 e 2) em tabela com rolagem horizontal (`min-w-[1040px]` em container `overflow-x-auto` com `min-w-0` na coluna da grade), paginação de 25 documentos por página e aviso caso existam estruturas sem documentos cadastrados.
 - `usePreferenciasVisualizacao.ts` e `views/os_detalhe.py` persistem `{ modo, ordenar_por, direcao }` em cookie individual por usuário autenticado (`organizador_vis_u<user_id>`, fallback `organizador_vis_anon`, `path=/`, `SameSite=Lax`), garantindo que usuários diferentes no mesmo navegador mantenham preferências independentes com padrão em `hierarquia`.
 
+## Documentos de todos os projetos
+
+- `organizador/services/consulta_documental.py` fornece a consulta global para o Portal. Usa os códigos e títulos dos modelos de domínio, aplica filtros no banco e carrega em lote os códigos de conjunto, subconjunto, item e documento. A consulta da árvore é somente leitura, inclusive para componentes legados sem subconjunto técnico.
+- A árvore global acrescenta o nível OS/Projeto acima dos níveis existentes. No Modelo 2, os itens aparecem diretamente no componente, assim como no detalhe da OS.
+- O gerenciamento mantém o vínculo da OS e aceita retorno apenas ao caminho local da consulta de Documentos. O menu do projeto e os links de edição continuam usando as permissões das rotas do Organizador.
+
 ## Manutenção da documentação
 
 Atualize este arquivo uma vez ao concluir o conjunto de alterações do app. Registre as rotas, contratos e responsabilidades que mudaram no conjunto.
+
+## Cabeçalho e ordenação compartilhados na listagem
+- `OrganizadorListaApp.tsx` utiliza `frontend/src/components/CabecalhoListagem.tsx` (variante `slate`, largura `padrao` / `max-w-7xl`, link **Voltar ao Portal** via `initialData.urls.portal_home` e ação principal **Criar Nova OS** como link), `frontend/src/components/ColunaOrdenavel.tsx` (mantendo **Ações** estática) e `frontend/src/utils/useOrdenacaoTabela.ts`.
+- **Ordenação inicial e política de direção:** inicia por data de criação decrescente (`criado_em_iso`, `desc`); ao voltar para `criado_em_iso`, reinicia em `desc` (demais colunas iniciam em `asc`).
+- **Responsabilidades mantidas na tela:** pesquisa por palavras-chave/frase exata (`correspondeBusca`), comparador local pt-BR/numérico, KPIs e navegação para o detalhe de cada OS. A tela de detalhe (`ListaDocumental.tsx`) permanece independente.
+
+## Busca aprimorada do catálogo na Lista de Materiais (LM)
+- `organizador/views/bom.py` (`buscar_materiais_catalogo_view`) reutiliza a tokenização e normalização de `materiais/services/selecao_service.py`, aceitando termos parciais e múltiplos termos em qualquer ordem (mantendo o limite mínimo de 3 caracteres, a priorização por categoria da LM e o contrato `items`), acrescentando `categoria_label` e `resumo_curto` exibidos em `LmAutocompletePopover.tsx`. Coberto em `ListaMaterialMateriasPrimasTests` (`organizador/tests.py`).

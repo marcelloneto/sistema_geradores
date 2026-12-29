@@ -26,6 +26,7 @@ from .prontuario import (  # noqa: F401
     _serializar_secoes_bobinagem,
     _validar_cabos_perifericos,
     calcular_bobinagem_dinamico,
+    compactar_opcoes_payload_prontuario,
     salvar_secao_prontuario,
     serializar_prontuario_completo,
 )
@@ -48,6 +49,7 @@ __all__ = [
     "_aplicar_overrides_bobinagem",
     "_extrair_metricas_lado",
     "calcular_bobinagem_dinamico",
+    "compactar_opcoes_payload_prontuario",
     "serializar_prontuario_completo",
     "salvar_secao_prontuario",
 ]

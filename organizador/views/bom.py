@@ -180,8 +180,9 @@ def salvar_lista_material_pdf_view(request, pk):
 def buscar_materiais_catalogo_view(request):
     """
     Autocomplete para o campo Descrição do modal de Lista de Materiais.
-    Ativado a partir de 3 caracteres: retorna materiais cadastrados cujo nome
-    começa exatamente com o prefixo digitado (sem acentos, case-insensitive).
+    Ativado a partir de 3 caracteres: pesquisa por trechos e múltiplos termos em
+    qualquer ordem (ignorando acentos/caixa e normalizando vírgula decimal e x/×),
+    mantendo prioridade da categoria do item e contrato `items`.
     """
     termo = (request.GET.get("q") or "").strip()
     categoria = (request.GET.get("categoria") or "").strip().lower()
@@ -189,25 +190,32 @@ def buscar_materiais_catalogo_view(request):
         return JsonResponse({"items": []})
 
     from materiais.models import Material
+    from materiais.services.catalogo_service import RELACOES_SELECT_RELATED
+    from materiais.services.selecao_service import (
+        corresponde_busca_material,
+        normalizar_texto_busca_material,
+        obter_categoria_fisica,
+        serializar_opcao_selecao,
+        tokenizar_busca_material,
+    )
     from ..identificador_mecanico import (
-        _sem_acentos,
         categoria_lm_para_tipo_catalogo,
         tipos_catalogo_para_categoria_lm,
     )
 
-    termo_norm = _sem_acentos(termo).lower()
-    qs = Material.objects.filter(ativo=True).select_related(
-        "chapa", "barrachata", "cantoneira", "tuboperfil", "fixador", "transmissaomovimentacao"
-    )
+    tokens = tokenizar_busca_material(termo)
+    if not tokens:
+        return JsonResponse({"items": []})
+
+    qs = Material.objects.filter(ativo=True).select_related(*RELACOES_SELECT_RELATED)
 
     tipos_preferidos: set[str] = set(tipos_catalogo_para_categoria_lm(categoria))
 
     resultados_pref = []
     resultados_outros = []
-    for m in qs.order_by("nome"):
-        nome_norm = _sem_acentos(m.nome or "").lower()
-        cod_norm = _sem_acentos(m.codigo_material or "").lower()
-        if not (nome_norm.startswith(termo_norm) or cod_norm.startswith(termo_norm)):
+    for m in qs.order_by("nome", "id"):
+        ok_match, score_match = corresponde_busca_material(m, tokens)
+        if not ok_match:
             continue
 
         inst = m.instancia_especifica
@@ -220,24 +228,31 @@ def buscar_materiais_catalogo_view(request):
         elif m.tipo_material in ("barra_chata", "cantoneira", "tubo_perfil"):
             placeholder_dim = "Ex.: L = 1200"
 
+        _, cat_label = obter_categoria_fisica(inst)
+        meta = serializar_opcao_selecao(inst)
         item_dict = {
             "id": m.id,
             "codigo_material": m.codigo_material or "",
             "nome": m.nome,
             "tipo_material": m.tipo_material,
             "tipo_display": m.get_tipo_material_display(),
+            "categoria_label": cat_label,
+            "resumo_curto": meta.get("resumo_curto", ""),
             "categoria_lm_sugerida": categoria_lm_para_tipo_catalogo(m.tipo_material),
             "liga_metalica": liga,
             "norma": norma,
             "bitola_comercial": bitola,
             "placeholder_dimensoes": placeholder_dim,
         }
+        chave_ord = (score_match, normalizar_texto_busca_material(m.nome or ""), m.id)
         if not tipos_preferidos or m.tipo_material in tipos_preferidos:
-            resultados_pref.append(item_dict)
+            resultados_pref.append((chave_ord, item_dict))
         else:
-            resultados_outros.append(item_dict)
+            resultados_outros.append((chave_ord, item_dict))
 
-    combinados = (resultados_pref + resultados_outros)[:25]
+    resultados_pref.sort(key=lambda par: par[0])
+    resultados_outros.sort(key=lambda par: par[0])
+    combinados = [it for _, it in (resultados_pref + resultados_outros)[:25]]
     return JsonResponse({"items": combinados})
 
 

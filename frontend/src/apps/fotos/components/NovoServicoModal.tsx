@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { useAvisoSaida } from '../../../utils/useAvisoSaida'
 import { fotosApi } from '../services/fotosApi'
 import type { ServicoFoto } from '../types'
 
@@ -8,6 +9,7 @@ export function NovoServicoModal({ apiUrl, sugestoes, servico, onClose, onSaved 
   const [descricao, setDescricao] = useState(servico?.descricao ?? '')
   const [erro, setErro] = useState('')
   const [salvando, setSalvando] = useState(false)
+  useAvisoSaida(salvando || nome !== (servico?.nome ?? '') || descricao !== (servico?.descricao ?? ''))
   useEffect(() => { setNome(servico?.nome ?? ''); setDescricao(servico?.descricao ?? '') }, [servico])
   async function salvar(event: FormEvent) {
     event.preventDefault(); setErro(''); setSalvando(true)

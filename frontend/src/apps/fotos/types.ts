@@ -105,6 +105,7 @@ export interface FotosListaInitialData {
 }
 
 export interface FotosOSInitialData {
+  lista_os_url?: string
   os_id: number
   api_galeria: string
   csrf_token: string

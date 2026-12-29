@@ -1,4 +1,30 @@
-import type { ProntuarioField, ProntuarioSection, ProntuarioTab } from './types'
+import type { FieldOption, ProntuarioField, ProntuarioSection, ProntuarioTab } from './types'
+
+export function resolverOpcoesCampo(
+  field: Pick<ProntuarioField, 'options' | 'options_ref' | 'options_extra'> | null | undefined,
+  catalogoMateriais?: Record<string, FieldOption[]>
+): FieldOption[] {
+  if (!field) return []
+  if (Array.isArray(field.options)) return field.options
+  const base = (field.options_ref && catalogoMateriais?.[field.options_ref]) || []
+  const extras = field.options_extra || []
+  if (extras.length === 0) return base
+  const vistos = new Set(base.map((opt) => opt.value))
+  const combinadas = [...base]
+  for (const extra of extras) {
+    if (!vistos.has(extra.value)) {
+      combinadas.push(extra)
+      vistos.add(extra.value)
+    }
+  }
+  return combinadas
+}
+
+export function mostrarCampoResinaImpregnacao(section: ProntuarioSection, processo?: string): boolean {
+  const info = section.impregnacao_info
+  const efetivo = info?.obrigatorio ? info.processo_efetivo : processo ?? info?.processo_efetivo
+  return Boolean(efetivo && info?.processos_com_resina?.includes(efetivo))
+}
 
 export interface ToastMessage {
   type: 'success' | 'error'
@@ -176,7 +202,11 @@ export function splitSectionFields(
 
   let beforeBarFields = normalFields
   let afterBarFields: Array<ProntuarioField & { effectiveLabel: string }> = []
-  if (section.id === 'bobinado') {
+  if (section.fields_after_barras?.length) {
+    const camposAposBarras = new Set(section.fields_after_barras)
+    beforeBarFields = normalFields.filter((field) => !camposAposBarras.has(field.name))
+    afterBarFields = normalFields.filter((field) => camposAposBarras.has(field.name))
+  } else if (section.id === 'bobinado') {
     const idxTotal = normalFields.findIndex((f) => f.name === 'numero_barras_total')
     const idxCor = normalFields.findIndex((f) => f.name === 'cor_estator')
     const splitIdx = idxTotal >= 0 ? idxTotal : idxCor

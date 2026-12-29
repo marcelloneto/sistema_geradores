@@ -4,9 +4,13 @@ from __future__ import annotations
 
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
+from django.http import Http404
 from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+
+from portal.projetos.contexto import ordem_por_parametro, url_secao
+from portal.projetos.layout import preparar_layout
 
 from ..forms import OrdemServicoForm
 from ..models import (
@@ -307,17 +311,27 @@ def cadastrar_os(request):
 
 def editar_os(request, os_id):
     os_obj = get_object_or_404(OrdemServico, id=os_id)
+    ordem_projeto = ordem_por_parametro(request)
+    if ordem_projeto and os_obj.ordem_cadastros_id != ordem_projeto.pk:
+        raise Http404("O acervo não pertence à OS informada.")
     form = OrdemServicoForm(request.POST or None, instance=os_obj)
+    if ordem_projeto:
+        preparar_layout(request, "documentos", ordem_projeto)
+        form.fields["ordem_cadastros"].disabled = True
+    voltar_url = (
+        url_secao("documentos", ordem_projeto.pk) if ordem_projeto
+        else reverse("organizador:detalhe_os", args=[os_obj.pk])
+    )
     if "documentos_iniciais" in form.fields:
         del form.fields["documentos_iniciais"]
     if form.is_valid():
         form.save()
-        return redirect("organizador:detalhe_os", os_id=os_obj.id)
+        return redirect(voltar_url)
     return render(request, "organizador/os_form.html", {
         "form": form,
         "titulo": f"Editar OS: {os_obj.numero_os}",
         "subtitulo": "Atualize o vínculo, modelo de estruturação (se ainda não houver itens), descrição ou criador.",
-        "voltar_url": reverse("organizador:detalhe_os", args=[os_obj.id]),
+        "voltar_url": voltar_url,
         "os_cadastros_info": _montar_catalogo_os_cadastros(),
     })
 

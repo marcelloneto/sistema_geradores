@@ -17,6 +17,23 @@ export interface OrdemResumo {
 export interface OpcaoMaterial {
   id: number
   nome: string
+  codigo?: string
+  label?: string
+  tipo_material?: string
+  tipo_display?: string
+  categoria_codigo?: string
+  categoria_label?: string
+  ativo?: boolean
+  resumo_curto?: string
+  referencia?: string
+  forma?: string
+  adesivado?: boolean | null
+  tipo_fita_isolante?: string
+  tipo_fita_isolante_label?: string
+  medidas?: Record<string, string | null>
+  propriedades?: Record<string, string>
+  familia_id?: number | null
+  familia_nome?: string
 }
 
 export interface SelecaoLegadaCalculo {
@@ -27,9 +44,50 @@ export interface SelecaoLegadaCalculo {
   mensagem: string
 }
 
+export interface ImpregnacaoOpcaoProcesso {
+  value: string
+  label: string
+}
+
+export interface ImpregnacaoRoteiro {
+  codigo: string
+  rotulo: string
+  fita_exigida: string
+  fita_exigida_label: string
+  fator_compactacao: string | null
+  compactacao_label: string
+  usa_resina_impregnacao: boolean
+  etapa_impregnacao: string | null
+  roteiro: string
+}
+
+export interface ImpregnacaoPolitica {
+  tensao_v: number | null
+  tensao_formatada: string
+  faixa: string
+  obrigatorio: boolean
+  opcoes_permitidas: string[]
+  opcoes: ImpregnacaoOpcaoProcesso[]
+  processo_salvo: string
+  processo_salvo_label: string
+  processo_efetivo: string
+  processo_efetivo_label: string
+  tipo_fita_exigido: string
+  tipo_fita_exigido_label: string
+  fator_compactacao: number | null
+  compactacao_texto: string
+  usa_resina_impregnacao: boolean | null
+  processo_salvo_incompativel: boolean
+  resolvido: boolean
+  pendencia: string | null
+  aviso_tensao: string | null
+  roteiro?: ImpregnacaoRoteiro | null
+}
+
 export interface SimulacaoState {
   tem_simulacao_ativa?: boolean
   barras_iguais_estator?: boolean
+  processo_impregnacao?: string
   condutor_fundo_id: number | null
   condutor_topo_id: number | null
   iso_condutores_id: number | null
@@ -62,10 +120,37 @@ export interface SimulacaoState {
   sobreposicao_fibra_vidro_pct?: number
 }
 
+export interface EdicaoMaterialAcao {
+  material_id: number
+  nome: string
+  codigo: string
+  url: string
+  campos: string[]
+}
+
+export interface ParametroMaterialCampo {
+  nome: string
+  rotulo: string
+  unidade: string
+  valor: string | null
+  casas_decimais: number
+}
+
+export interface ParametroMaterialRespostaGet {
+  material: {
+    id: number
+    nome: string
+    codigo: string
+  }
+  campos: ParametroMaterialCampo[]
+}
+
 export interface PendenciaItem {
   lado: string
   item: string
   motivo: string
+  tipo?: 'erro' | 'aviso' | string
+  edicao_material?: EdicaoMaterialAcao | null
 }
 
 export interface CondutorDetalhe {
@@ -451,6 +536,8 @@ export interface FerramentasFabricacaoResumo {
 }
 
 export interface CalculosPayload {
+  em_projeto?: boolean
+  em_janela?: boolean
   secao_inicial: SecaoCalculos
   ordens: OrdemResumo[]
   ordem_selecionada: {
@@ -465,6 +552,7 @@ export interface CalculosPayload {
     prontuario_url: string
   } | null
   calculos: CalculosResultado | null
+  impregnacao?: ImpregnacaoPolitica | null
   lote?: LoteCalculoState | null
   ferramentas_fabricacao: FerramentasFabricacaoResumo | null
   materiais_referencia?: Record<string, string | null>
@@ -486,7 +574,9 @@ export interface CalculosPayload {
   urls: {
     portal_home: string
     api_compilar: string
+    api_selecao_material?: string
     exportar_materiais: string
+    exportar_resultados_pdf: string
     home: string
     fabricacao?: string
     bobinagem?: string

@@ -2,10 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Activity,
   AlertTriangle,
-  ArrowDown,
-  ArrowLeft,
-  ArrowUp,
-  ArrowUpDown,
   CheckCircle2,
   Eye,
   FileText,
@@ -16,7 +12,13 @@ import {
   X,
   XCircle,
 } from 'lucide-react'
+import { CabecalhoListagem } from '../../components/CabecalhoListagem'
+import { ColunaOrdenavel } from '../../components/ColunaOrdenavel'
 import { CountFilterDropdown } from '../../components/CountFilterDropdown'
+import {
+  useOrdenacaoTabela,
+  type DirecaoOrdenacao,
+} from '../../utils/useOrdenacaoTabela'
 import type { EnsaioItem, EnsaiosInitialData } from './types'
 
 type SortField =
@@ -27,7 +29,9 @@ type SortField =
   | 'responsavel_nome'
   | 'resultado'
 
-type SortDirection = 'asc' | 'desc'
+const DIRECAO_PADRAO_ENSAIOS: Partial<Record<SortField, DirecaoOrdenacao>> = {
+  data_sort: 'desc',
+}
 
 interface ToastMessage {
   type: 'success' | 'error'
@@ -70,8 +74,11 @@ export function EnsaiosApp({ initialData }: Props) {
   const [dataInicio, setDataInicio] = useState(initialData.filtros_iniciais.data_inicio || '')
   const [dataFim, setDataFim] = useState(initialData.filtros_iniciais.data_fim || '')
 
-  const [sortField, setSortField] = useState<SortField>('data_sort')
-  const [sortDir, setSortDir] = useState<SortDirection>('desc')
+  const { sortField, sortDir, handleSort } = useOrdenacaoTabela<SortField>({
+    campoInicial: 'data_sort',
+    direcaoInicial: 'desc',
+    direcaoPadraoPorCampo: DIRECAO_PADRAO_ENSAIOS,
+  })
 
   const [ensaioParaExcluir, setEnsaioParaExcluir] = useState<EnsaioItem | null>(null)
   const [excluindo, setExcluindo] = useState(false)
@@ -264,26 +271,6 @@ export function EnsaiosApp({ initialData }: Props) {
       dataFim
   )
 
-  function handleSort(field: SortField) {
-    if (sortField === field) {
-      setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'))
-    } else {
-      setSortField(field)
-      setSortDir(field === 'data_sort' ? 'desc' : 'asc')
-    }
-  }
-
-  function renderSortIcon(field: SortField) {
-    if (sortField !== field) {
-      return <ArrowUpDown className="h-3.5 w-3.5 text-slate-400" />
-    }
-    return sortDir === 'asc' ? (
-      <ArrowUp className="h-3.5 w-3.5 text-cyan-600" />
-    ) : (
-      <ArrowDown className="h-3.5 w-3.5 text-cyan-600" />
-    )
-  }
-
   function limparFiltros() {
     setBusca('')
     setMaquinaFiltro('')
@@ -320,47 +307,26 @@ export function EnsaiosApp({ initialData }: Props) {
 
   return (
     <div className="min-h-screen bg-slate-100 text-slate-900">
-      {/* Cabeçalho Hero */}
-      <header className="relative overflow-hidden bg-gradient-to-br from-slate-900 via-slate-800 to-cyan-950 text-white">
-        <div className="pointer-events-none absolute -right-20 -top-20 h-72 w-72 rounded-full border-[32px] border-cyan-400/10" />
-        <div className="mx-auto max-w-7xl px-4 pb-16 pt-7 sm:px-6 lg:px-8">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-cyan-400/30 bg-cyan-500/15 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-cyan-200">
-                <span className="h-2 w-2 rounded-full bg-cyan-400 shadow-[0_0_8px_#22d3ee]" />
-                Qualidade &amp; Diagnóstico • React
-              </div>
-              <h1 className="flex items-center gap-3 text-2xl font-bold tracking-tight sm:text-3xl">
-                <Activity className="h-7 w-7 text-cyan-400" />
-                Ensaios e Testes
-              </h1>
-              <p className="mt-1 text-sm text-slate-300">
-                Acompanhe ensaios de Hipot, Surge Test, Bump Test, Loop Test, resultados e laudos em PDF.
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5">
-              <a
-                href={initialData.urls.novo_ensaio}
-                className="inline-flex items-center gap-2 rounded-xl bg-cyan-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-cyan-500"
-              >
-                <Plus className="h-4 w-4" />
-                Novo Ensaio
-              </a>
-              <a
-                href={initialData.urls.portal_home}
-                className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-white/15"
-              >
-                <ArrowLeft className="h-4 w-4" />
-                Voltar ao Portal
-              </a>
-            </div>
-          </div>
-        </div>
-      </header>
+      <CabecalhoListagem
+        titulo="Ensaios e Testes"
+        descricao="Acompanhe ensaios de Hipot, Surge Test, Bump Test, Loop Test, resultados e laudos em PDF."
+        icone={<Activity className="h-7 w-7" />}
+        voltarHref={initialData.urls.portal_home}
+        variante="cyan"
+        largura="padrao"
+        acoes={
+          <a
+            href={initialData.urls.novo_ensaio}
+            className="inline-flex items-center gap-2 rounded-xl bg-cyan-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-cyan-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/90 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900"
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            Novo Ensaio
+          </a>
+        }
+      />
 
       {/* Conteúdo Principal */}
-      <main className="relative z-10 mx-auto -mt-10 max-w-7xl px-4 pb-12 sm:px-6 lg:px-8">
+      <main className="mx-auto mt-4 max-w-7xl px-4 pb-12 sm:mt-6 sm:px-6 lg:px-8">
         {/* KPIs Dinâmicos */}
         <section className="mb-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
           <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm">
@@ -544,7 +510,9 @@ export function EnsaiosApp({ initialData }: Props) {
               <p className="mt-1 text-sm text-slate-500">
                 {temFiltroAtivo
                   ? 'Nenhum ensaio corresponde aos filtros selecionados.'
-                  : 'Registre o primeiro ensaio clicando em "Novo Ensaio".'}
+                  : initialData.projeto_os_numero
+                    ? 'Esta OS ainda não possui ensaios registrados.'
+                    : 'Registre o primeiro ensaio clicando em "Novo Ensaio".'}
               </p>
               {temFiltroAtivo && (
                 <button
@@ -562,62 +530,48 @@ export function EnsaiosApp({ initialData }: Props) {
                 <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
                   <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
                     <tr>
-                      <th className="px-4 py-3.5">
-                        <button
-                          type="button"
-                          onClick={() => handleSort('data_sort')}
-                          className="inline-flex items-center gap-1 hover:text-slate-900"
-                        >
-                          Data {renderSortIcon('data_sort')}
-                        </button>
+                      <ColunaOrdenavel
+                        rotulo="Data"
+                        direcao={sortField === 'data_sort' ? sortDir : null}
+                        onOrdenar={() => handleSort('data_sort')}
+                        variante="cyan"
+                      />
+                      <ColunaOrdenavel
+                        rotulo="OS"
+                        direcao={sortField === 'os_numero' ? sortDir : null}
+                        onOrdenar={() => handleSort('os_numero')}
+                        variante="cyan"
+                      />
+                      <ColunaOrdenavel
+                        rotulo="Máquina"
+                        direcao={sortField === 'maquina_serie' ? sortDir : null}
+                        onOrdenar={() => handleSort('maquina_serie')}
+                        variante="cyan"
+                      />
+                      <ColunaOrdenavel
+                        rotulo="Tipo de Ensaio"
+                        direcao={sortField === 'tipo_nome' ? sortDir : null}
+                        onOrdenar={() => handleSort('tipo_nome')}
+                        variante="cyan"
+                      />
+                      <ColunaOrdenavel
+                        rotulo="Responsável"
+                        direcao={sortField === 'responsavel_nome' ? sortDir : null}
+                        onOrdenar={() => handleSort('responsavel_nome')}
+                        variante="cyan"
+                      />
+                      <ColunaOrdenavel
+                        rotulo="Resultado"
+                        direcao={sortField === 'resultado' ? sortDir : null}
+                        onOrdenar={() => handleSort('resultado')}
+                        variante="cyan"
+                      />
+                      <th scope="col" className="px-4 py-3.5 text-center">
+                        Laudo
                       </th>
-                      <th className="px-4 py-3.5">
-                        <button
-                          type="button"
-                          onClick={() => handleSort('os_numero')}
-                          className="inline-flex items-center gap-1 hover:text-slate-900"
-                        >
-                          OS {renderSortIcon('os_numero')}
-                        </button>
+                      <th scope="col" className="px-4 py-3.5 text-right">
+                        Ações
                       </th>
-                      <th className="px-4 py-3.5">
-                        <button
-                          type="button"
-                          onClick={() => handleSort('maquina_serie')}
-                          className="inline-flex items-center gap-1 hover:text-slate-900"
-                        >
-                          Máquina {renderSortIcon('maquina_serie')}
-                        </button>
-                      </th>
-                      <th className="px-4 py-3.5">
-                        <button
-                          type="button"
-                          onClick={() => handleSort('tipo_nome')}
-                          className="inline-flex items-center gap-1 hover:text-slate-900"
-                        >
-                          Tipo de Ensaio {renderSortIcon('tipo_nome')}
-                        </button>
-                      </th>
-                      <th className="px-4 py-3.5">
-                        <button
-                          type="button"
-                          onClick={() => handleSort('responsavel_nome')}
-                          className="inline-flex items-center gap-1 hover:text-slate-900"
-                        >
-                          Responsável {renderSortIcon('responsavel_nome')}
-                        </button>
-                      </th>
-                      <th className="px-4 py-3.5">
-                        <button
-                          type="button"
-                          onClick={() => handleSort('resultado')}
-                          className="inline-flex items-center gap-1 hover:text-slate-900"
-                        >
-                          Resultado {renderSortIcon('resultado')}
-                        </button>
-                      </th>
-                      <th className="px-4 py-3.5 text-center">Laudo</th>
-                      <th className="px-4 py-3.5 text-right">Ações</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 bg-white">

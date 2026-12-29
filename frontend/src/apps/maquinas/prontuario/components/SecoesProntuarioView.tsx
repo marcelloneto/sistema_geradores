@@ -1,8 +1,10 @@
 import { Pencil } from 'lucide-react'
+import type { ReactNode } from 'react'
 import {
   formatDecimalPlaces,
   getFieldDisplay,
   isMultiespirasBobinado,
+  mostrarCampoResinaImpregnacao,
   splitSectionFields,
 } from '../helpers'
 import type { ProntuarioSection, ProntuarioTab } from '../types'
@@ -11,12 +13,16 @@ interface SecoesProntuarioViewProps {
   activeTab: ProntuarioTab
   onAlternarBarrasIguais: (tabId: string, toggleField: string, novoValor: boolean) => void
   onEditarSecao: (tabId: string, section: ProntuarioSection) => void
+  renderAcaoSecao?: (section: ProntuarioSection) => ReactNode
+  podeEditarSecao?: (section: ProntuarioSection) => boolean
 }
 
 export function SecoesProntuarioView({
   activeTab,
   onAlternarBarrasIguais,
   onEditarSecao,
+  renderAcaoSecao,
+  podeEditarSecao,
 }: SecoesProntuarioViewProps) {
   return (
     <div className="space-y-5">
@@ -32,6 +38,8 @@ export function SecoesProntuarioView({
         const filtrarCampos = (fields: typeof split.beforeBarFields) =>
           fields.filter((field) => field.name !== 'potencia_unidade' &&
             !dynamicHiddenFields.has(field.name) &&
+            !(section.id === 'isolacao_barras' && field.name === 'resina_impregnacao' &&
+              !mostrarCampoResinaImpregnacao(section)) &&
             !(section.id === 'calco_geo' && tipoCalco === 'retangular' && field.name === 'calco_c'))
         const beforeBarFields = filtrarCampos(split.beforeBarFields).filter(
           (field) => !(section.id === 'passos_cavalete' && section.variacoes_bobina_ativas && field.name === 'passo')
@@ -57,6 +65,7 @@ export function SecoesProntuarioView({
               </div>
 
               <div className="flex flex-wrap items-center gap-3">
+                {renderAcaoSecao?.(section)}
                 {section.barras_toggle &&
                   !section.barras_toggle.readonly_toggle &&
                   !isMultiespirasBobinado(section) && (
@@ -80,7 +89,8 @@ export function SecoesProntuarioView({
                 <button
                   type="button"
                   onClick={() => onEditarSecao(activeTab.id, section)}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-emerald-700"
+                  disabled={podeEditarSecao && !podeEditarSecao(section)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <Pencil className="h-3.5 w-3.5" />
                   Editar

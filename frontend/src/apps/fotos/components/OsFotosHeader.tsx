@@ -4,6 +4,7 @@ import type { OrdemServicoFotos, PermissoesFotos } from '../types'
 
 interface Props {
   os: OrdemServicoFotos
+  listaOsUrl?: string
   totalServicos: number
   totalFotos: number
   filtro: string
@@ -16,6 +17,7 @@ interface Props {
 
 export function OsFotosHeader({
   os,
+  listaOsUrl = '/fotos/',
   totalServicos,
   totalFotos,
   filtro,
@@ -50,7 +52,7 @@ export function OsFotosHeader({
 
   return (
     <>
-      <a className="inline-flex items-center gap-2 text-sm font-medium text-blue-700 hover:underline" href="/fotos/">
+      <a className="inline-flex items-center gap-2 text-sm font-medium text-blue-700 hover:underline" href={listaOsUrl}>
         <ArrowLeft size={16} /> Todas as OSs
       </a>
       <header className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:p-7">

@@ -40,7 +40,7 @@ export function GerenciarDocumentoApp({ initialData }: Props) {
               className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-2 text-xs font-semibold text-white transition hover:bg-white/15"
             >
               <ArrowLeft className="h-4 w-4" />
-              Voltar para OS {doc.os_numero}
+              {initialData.consulta_global ? 'Voltar à consulta' : `Voltar para OS ${doc.os_numero}`}
             </a>
           </div>
         </div>

@@ -86,7 +86,7 @@ class AutenticacaoObrigatoriaMiddleware:
             )
 
         login_url = getattr(settings, "LOGIN_URL", "/accounts/login/")
-        next_url = quote(request.get_full_path(), safe="/?=&")
+        next_url = quote(request.get_full_path(), safe="/")
         return redirect(f"{login_url}?next={next_url}")
 
 
@@ -125,11 +125,13 @@ class BarraFlutuanteGlobalMiddleware:
         if "</body>" not in html.lower() or 'id="sg-floating-dock"' in html:
             return response
 
-        barra_html = render_to_string(
-            "portal/partials/barra_flutuante.html",
-            {"user": request.user},
-            request=request,
-        )
+        barra_html = ""
+        if not getattr(request, "janela_projeto", False):
+            barra_html = render_to_string(
+                "portal/partials/barra_flutuante.html",
+                {"user": request.user},
+                request=request,
+            )
         # Injeta script anti-flash do modo noturno no <head> antes da pintura inicial
         theme_init_script = (
             "<script>(function(){try{if(localStorage.getItem('sg-theme')==='dark'){"

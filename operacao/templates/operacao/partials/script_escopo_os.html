@@ -447,6 +447,7 @@ document.addEventListener("DOMContentLoaded", function () {
     if (btnAbrir) btnAbrir.addEventListener("click", abrirModoEdicao);
     document.querySelectorAll(".btn-abrir-edicao-extra").forEach(b => b.addEventListener("click", abrirModoEdicao));
     document.querySelectorAll(".btn-cancelar-edicao").forEach(b => b.addEventListener("click", fecharModoEdicao));
+    if (formEdicao && new URLSearchParams(window.location.search).get("editar") === "1") abrirModoEdicao();
 
     // ================= MODAL DE NOVA USINA / INSTALAÇÃO =================
     const modalEl = document.getElementById("modalNovaUsinaOs");

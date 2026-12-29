@@ -1,15 +1,22 @@
-import type { Dispatch, SetStateAction } from 'react'
+import { useState, type Dispatch, type SetStateAction } from 'react'
 import { Check, Loader2, X } from 'lucide-react'
 import {
   PRONTUARIO_INPUT_BASE,
   PROTECTION_MATERIAL_CONFIGS,
   formatDecimalPlaces,
   isMultiespirasBobinado,
+  mostrarCampoResinaImpregnacao,
+  resolverOpcoesCampo,
   splitSectionFields,
 } from '../helpers'
 import { FixacaoCuraEditor } from './FixacaoCuraEditor'
+import { ProcessoImpregnacaoSecao } from './ProcessoImpregnacaoSecao'
 import { VariacoesBobinaEditor } from './VariacoesBobinaEditor'
+import { SeletorMaterial } from '../../../../components/selecionarMaterial/SeletorMaterial'
+import { SelecionarMaterialModal } from '../../../../components/selecionarMaterial/SelecionarMaterialModal'
+import type { OpcaoMaterialSelecao } from '../../../../components/selecionarMaterial/types'
 import type {
+  FieldOption,
   FixacaoCura,
   BobinaVariacao,
   CableGroupKey,
@@ -19,8 +26,36 @@ import type {
   ProntuarioSection,
 } from '../types'
 
+function mapearOpcoesModal(options: FieldOption[] | null): OpcaoMaterialSelecao[] {
+  return (options || []).map((opt) => ({
+    id: opt.id ?? Number(opt.value),
+    codigo: opt.codigo || '',
+    nome: opt.nome || opt.label,
+    label: opt.label,
+    tipo_material: opt.tipo_material,
+    tipo_display: opt.tipo_display,
+    categoria_codigo: opt.categoria_codigo,
+    categoria_label: opt.categoria_label,
+    tipo_fita_isolante: opt.tipo_fita_isolante,
+    tipo_fita_isolante_label: opt.tipo_fita_isolante_label,
+    ativo: opt.ativo,
+    resumo_curto: opt.resumo_curto,
+    referencia: opt.referencia,
+    forma: opt.forma,
+    adesivado: opt.adesivado,
+    medidas: opt.medidas,
+    propriedades: opt.propriedades,
+    familia_id: opt.familia_id,
+    familia_nome: opt.familia_nome,
+    aptidao_status: opt.aptidao_status,
+    aptidao_motivo: opt.aptidao_motivo,
+    aptidao_revisao_ficha: opt.aptidao_revisao_ficha,
+  }))
+}
+
 interface EditarSecaoModalProps {
   editingSection: { tabId: string; section: ProntuarioSection } | null
+  catalogoMateriais?: Record<string, FieldOption[]>
   modalValues: Record<string, string | boolean>
   setModalValues: Dispatch<SetStateAction<Record<string, string | boolean>>>
   modalBarrasIguais: boolean
@@ -41,6 +76,7 @@ interface EditarSecaoModalProps {
 
 export function EditarSecaoModal({
   editingSection,
+  catalogoMateriais,
   modalValues,
   setModalValues,
   modalBarrasIguais,
@@ -58,6 +94,18 @@ export function EditarSecaoModal({
   onFechar,
   onSubmit,
 }: EditarSecaoModalProps) {
+  const [seletorMedidasCampo, setSeletorMedidasCampo] = useState<{
+    fieldName: string
+    contexto: string
+    aplicacao?: string
+    processo?: string
+    apiUrl: string
+    rotulo: string
+    tipoFitaIsolante?: string
+  } | null>(null)
+
+  const [materiaisEscolhidos, setMateriaisEscolhidos] = useState<Record<string, OpcaoMaterialSelecao>>({})
+
   if (!editingSection) return null
 
   const secaoPassosCavalete = editingSection.section.id === "passos_cavalete"
@@ -178,7 +226,8 @@ export function EditarSecaoModal({
       <div
         key={field.name}
         className={
-          field.type === 'textarea' && !field.name.startsWith('obs_calco_') ? 'sm:col-span-2' : ''
+          (field.type === 'select' && field.material_selecao) ||
+          (field.type === 'textarea' && !field.name.startsWith('obs_calco_')) ? 'sm:col-span-2' : ''
         }
       >
         <label className="mb-1 block text-xs font-semibold text-slate-700">
@@ -186,12 +235,47 @@ export function EditarSecaoModal({
           {field.required ? ' *' : ''}
         </label>
 
-        {field.type === 'select' ? (() => {
+        {field.type === 'select' && field.material_selecao ? (
+          <>
+            <SeletorMaterial
+              exibirSelecaoCompleta
+              valorAtualExtra={materiaisEscolhidos[field.name]}
+              valor={strVal}
+              valorVazio=""
+              aplicacaoLabel={rotulo}
+              ladoLabel={editingSection?.section.title}
+              opcoes={mapearOpcoesModal(resolverOpcoesCampo(field, catalogoMateriais))}
+              contexto={field.material_selecao.contexto}
+              aplicacao={field.material_selecao.aplicacao}
+              processo={field.material_selecao.processo}
+              apiSelecaoUrl={field.material_selecao.api_url}
+              suportaBuscaMedidas={field.material_selecao.suporta_busca_medidas}
+              onChange={(novoValor) => atualizarSelect(field.name, novoValor)}
+              onAbrirBuscaMedidas={() =>
+                field.material_selecao &&
+                setSeletorMedidasCampo({
+                  fieldName: field.name,
+                  contexto: field.material_selecao.contexto,
+                  aplicacao: field.material_selecao.aplicacao,
+                  processo: field.material_selecao.processo,
+                  apiUrl: field.material_selecao.api_url,
+                  rotulo,
+                })
+              }
+            />
+            {field.selecao_legada && strVal === field.selecao_legada.value && (
+              <p className="mt-1 text-xs font-medium text-amber-700">
+                {field.selecao_legada.mensagem}
+              </p>
+            )}
+          </>
+        ) : field.type === 'select' ? (() => {
           const isLegacyValue = Boolean(
             field.selecao_legada && strVal === field.selecao_legada.value
           )
+          const fieldOptions = resolverOpcoesCampo(field, catalogoMateriais)
           const hasMatchingOption =
-            !strVal || Boolean(field.options?.some((opt) => opt.value === strVal))
+            !strVal || Boolean(fieldOptions.some((opt) => opt.value === strVal))
           return (
             <>
               <select
@@ -211,7 +295,7 @@ export function EditarSecaoModal({
                 {!hasMatchingOption && !isLegacyValue && strVal && (
                   <option value={strVal}>{field.display || strVal}</option>
                 )}
-                {field.options?.map((opt) => (
+                {fieldOptions.map((opt) => (
                   <option key={opt.value} value={opt.value}>
                     {opt.label}
                   </option>
@@ -287,6 +371,7 @@ export function EditarSecaoModal({
   }
 
   const sec = editingSection.section
+  const temSeletoresMaterial = sec.fields.some((field) => field.material_selecao)
   let modalImgUrl = sec.image_url
   if (sec.image_selector_field && sec.image_map) {
     const selVal = String(modalValues[sec.image_selector_field] ?? '')
@@ -312,8 +397,32 @@ export function EditarSecaoModal({
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-[1px]"
     >
       <div
-        className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
+        className={`flex max-h-[90vh] w-full flex-col overflow-hidden rounded-2xl bg-white shadow-2xl ${
+          seletorMedidasCampo ? 'max-w-4xl' : temSeletoresMaterial ? 'max-w-3xl' : 'max-w-2xl'
+        }`}
       >
+        {seletorMedidasCampo ? (
+          <SelecionarMaterialModal
+            aberto
+            embutido
+            apiUrl={seletorMedidasCampo.apiUrl}
+            contexto={seletorMedidasCampo.contexto}
+            aplicacao={seletorMedidasCampo.aplicacao}
+            processo={seletorMedidasCampo.processo}
+            aplicacaoLabel={seletorMedidasCampo.rotulo}
+            ladoLabel={sec.title}
+            atualId={String(modalValues[seletorMedidasCampo.fieldName] ?? '') || null}
+            tipoFitaIsolante={seletorMedidasCampo.tipoFitaIsolante}
+            onConfirmar={(op) => {
+              const campo = seletorMedidasCampo.fieldName
+              setMateriaisEscolhidos((anteriores) => ({ ...anteriores, [campo]: op }))
+              atualizarSelect(campo, String(op.id))
+              setSeletorMedidasCampo(null)
+            }}
+            onFechar={() => setSeletorMedidasCampo(null)}
+          />
+        ) : (
+        <>
         <div className="flex items-center justify-between bg-emerald-700 px-5 py-3.5 text-white">
           <div>
             <span className="block text-[11px] font-semibold uppercase tracking-wider text-emerald-200">
@@ -355,7 +464,76 @@ export function EditarSecaoModal({
             </label>
           )}
 
-          {split.beforeBarFields.length > 0 && (
+          {sec.id === 'isolacao_barras' && sec.impregnacao_info ? (() => {
+            const campoIso = sec.fields.find((f) => f.name === 'isolacao_principal')
+            const campoRef = campoIso || sec.campo_iso_principal_ref || null
+            const opcoesIso = mapearOpcoesModal(resolverOpcoesCampo(campoRef, catalogoMateriais))
+            const campoCabeceiras = sec.fields.find((f) => f.name === 'isolacao_principal_cabeceira')
+            const campoResina = sec.fields.find((f) => f.name === 'resina_impregnacao')
+            const mostrarResina = mostrarCampoResinaImpregnacao(sec, String(modalValues.processo_impregnacao ?? ''))
+            return (
+              <>
+                <ProcessoImpregnacaoSecao
+                  info={sec.impregnacao_info}
+                  posicaoAtual={sec.posicao}
+                  campoIsoPrincipal={campoIso}
+                  campoIsoPrincipalRef={sec.campo_iso_principal_ref}
+                  opcoesIsoPrincipal={opcoesIso}
+                  materiaisEscolhidos={materiaisEscolhidos}
+                  modalValues={modalValues}
+                  modalErrors={modalErrors}
+                  onAtualizarValor={(fname, val) => atualizarSelect(fname, val)}
+                  onAbrirBuscaMedidas={(fname, rot, tipoFita) => {
+                    const matSel = campoRef?.material_selecao
+                    if (!matSel) return
+                    setSeletorMedidasCampo({
+                      fieldName: fname,
+                      contexto: matSel.contexto,
+                      apiUrl: matSel.api_url,
+                      rotulo: rot,
+                      tipoFitaIsolante: tipoFita || undefined,
+                    })
+                  }}
+                />
+                {campoCabeceiras?.material_selecao && (
+                  <div>
+                    <SeletorMaterial
+                      exibirSelecaoCompleta
+                      valorAtualExtra={materiaisEscolhidos[campoCabeceiras.name]}
+                      label={campoCabeceiras.label}
+                      aplicacaoLabel={campoCabeceiras.label}
+                      valor={String(modalValues[campoCabeceiras.name] ?? '')}
+                      placeholder="Mesma fita da parte reta"
+                      opcoes={mapearOpcoesModal(resolverOpcoesCampo(campoCabeceiras, catalogoMateriais))}
+                      contexto={campoCabeceiras.material_selecao.contexto}
+                      apiSelecaoUrl={campoCabeceiras.material_selecao.api_url}
+                      suportaBuscaMedidas={campoCabeceiras.material_selecao.suporta_busca_medidas}
+                      onChange={(value) => atualizarSelect(campoCabeceiras.name, value)}
+                      onAbrirBuscaMedidas={() => {
+                        const selecao = campoCabeceiras.material_selecao
+                        if (!selecao) return
+                        setSeletorMedidasCampo({
+                          fieldName: campoCabeceiras.name,
+                          contexto: selecao.contexto,
+                          apiUrl: selecao.api_url,
+                          rotulo: campoCabeceiras.label,
+                        })
+                      }}
+                    />
+                    <p className="mt-1 text-[11px] text-slate-500">
+                      Deixe vazio para usar a fita da parte reta. A fita de cabeceira usa 65% de compactação para Prepreg e cálculo nominal para mica seca.
+                    </p>
+                    {modalErrors[campoCabeceiras.name] && (
+                      <p className="mt-1 text-xs font-medium text-rose-600">
+                        {modalErrors[campoCabeceiras.name].join(' ')}
+                      </p>
+                    )}
+                  </div>
+                )}
+                {campoResina && mostrarResina && renderModalInput({ ...campoResina, effectiveLabel: campoResina.label })}
+              </>
+            )
+          })() : split.beforeBarFields.length > 0 && (
             <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
               {split.beforeBarFields.map(renderModalInput)}
             </div>
@@ -652,6 +830,8 @@ export function EditarSecaoModal({
             </button>
           </div>
         </form>
+        </>
+        )}
       </div>
     </div>
   )

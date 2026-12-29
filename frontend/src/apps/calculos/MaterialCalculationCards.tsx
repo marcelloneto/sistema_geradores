@@ -78,6 +78,7 @@ export const CONFIGURACOES: ConfiguracaoMaterial[] = [
   { id: 'iso_transposicao', grupo: 'isolacao', familia: 'isolacao', designacao: 'Isolação da transposição', materialKey: 'iso_condutores', resultadoKey: 'resultado_iso_transposicao' },
   { id: 'iso_entre_colunas', grupo: 'isolacao', familia: 'isolacao', designacao: 'Isolação entre colunas', materialKey: 'iso_entre_colunas', resultadoKey: 'resultado_iso_entre_colunas' },
   { id: 'iso_principal', grupo: 'isolacao', familia: 'isolacao', designacao: 'Isolação principal', materialKey: 'iso_principal', resultadoKey: 'resultado_iso_principal' },
+  { id: 'iso_principal_cabeceira', grupo: 'isolacao', familia: 'isolacao', designacao: 'Isolação principal — Cabeceiras', materialKey: 'iso_principal_cabeceira', resultadoKey: 'resultado_iso_principal_cabeceira' },
   { id: 'fita_condutiva', grupo: 'isolacao', familia: 'fita', designacao: 'Fita condutiva', materialKey: 'fita_condutiva', resultadoKey: 'resultado_fita_condutiva' },
   { id: 'fita_semicondutiva', grupo: 'isolacao', familia: 'fita', designacao: 'Fita semicondutiva', materialKey: 'fita_semicondutiva', resultadoKey: 'resultado_fita_semicondutiva' },
   { id: 'fita_fibra_vidro', grupo: 'isolacao', familia: 'fita', designacao: 'Cadarço de fibra de vidro / Fita de acabamento', materialKey: 'fita_fibra_vidro', resultadoKey: 'resultado_fita_fibra_vidro' },
@@ -266,7 +267,7 @@ function obterBases(id: string, lado: CalculosResultado, resultado: CalculosResu
       adicionarTexto(bases, 'Origem da altura do feixe', 'Altura manual do orçamento (sem condutor)')
     }
     adicionar(bases, 'Largura reservada para corte (+5%)', resultado.largura_corte_mm, 'mm')
-    adicionar(bases, 'Comprimento da tira (L + A + B + C + D)', resultado.comprimento_tira_mm, 'mm')
+    adicionar(bases, 'Comprimento da tira (parte reta + excedentes)', resultado.comprimento_tira_mm, 'mm')
     adicionar(bases, 'Largura útil do rolo', resultado.largura_rolo_mm, 'mm')
     adicionar(bases, 'Quantidade de barras', resultado.n_barras ?? lado.n_barras, '', true, true)
     adicionar(bases, 'Tiras por comprimento', resultado.tiras_por_comprimento, '', true)
@@ -303,13 +304,18 @@ function obterBases(id: string, lado: CalculosResultado, resultado: CalculosResu
 
   if (
     id === 'iso_panqueca' ||
-    id === 'iso_principal' ||
+    ehIsolacaoPrincipal(id) ||
     id === 'fita_condutiva' ||
     id === 'fita_semicondutiva' ||
     id === 'fita_fibra_vidro'
   ) {
+    if (ehIsolacaoPrincipal(id)) {
+      adicionarTexto(bases, 'Processo de impregnação', base.processo_impregnacao_label || resultado.processo_impregnacao_label)
+      adicionarTexto(bases, 'Classificação da fita', base.tipo_fita_isolante_label || resultado.tipo_fita_isolante_label)
+      adicionarTexto(bases, 'Compactação da isolação principal', base.compactacao_texto || resultado.compactacao_texto)
+    }
     adicionar(bases, 'Largura da fita', base.largura_fita_mm, 'mm')
-    adicionar(bases, 'Espessura da fita', base.espessura_fita_mm, 'mm')
+    adicionar(bases, ehIsolacaoPrincipal(id) ? 'Espessura nominal da fita' : 'Espessura da fita', base.espessura_fita_mm, 'mm')
     const compRolo = numero(resultado.comprimento_rolo_m ?? base.comprimento_rolo_m)
     if (compRolo !== null && compRolo > 0) {
       adicionar(bases, 'Comprimento nominal do rolo', compRolo, 'm')
@@ -319,9 +325,24 @@ function obterBases(id: string, lado: CalculosResultado, resultado: CalculosResu
       adicionar(bases, 'Perda fixa por peça', resultado.perda_por_peca_m ?? 2, 'm')
     }
     adicionar(bases, 'Sobreposição', base.sobreposicao_pct, '%')
-    adicionar(bases, 'Avanço efetivo por volta', base.passo_fita_mm, 'mm')
-    adicionar(bases, 'Camadas', base.camadas, '', true)
-    adicionar(bases, 'Parede isolante usada no cálculo', base.espessura_parede_mm, 'mm')
+    if (ehIsolacaoPrincipal(id)) {
+      adicionar(bases, 'Espessura por camada', base.espessura_por_camada_mm ?? resultado.espessura_por_camada_mm, 'mm')
+      adicionar(bases, 'Parede de projeto', base.espessura_parede_mm, 'mm')
+      if (numero(base.fator_compactacao ?? resultado.fator_compactacao) !== null) {
+        adicionar(bases, 'Meta nominal antes da compactação', base.meta_nominal_mm ?? resultado.meta_nominal_mm, 'mm')
+      }
+      adicionar(bases, 'Camadas', base.camadas ?? resultado.n_camadas ?? resultado.camadas, '', true)
+      adicionar(bases, 'Total nominal aplicado', base.espessura_nominal_aplicada_mm ?? resultado.espessura_nominal_aplicada_mm, 'mm')
+      adicionar(bases, 'Parede final estimada', base.espessura_final_estimada_mm ?? resultado.espessura_final_estimada_mm, 'mm')
+      adicionar(bases, 'Excedente de parede', base.excedente_parede_mm ?? resultado.excedente_parede_mm, 'mm')
+    } else {
+      adicionar(bases, 'Avanço efetivo por volta', base.passo_fita_mm, 'mm')
+      adicionar(bases, 'Camadas', base.camadas, '', true)
+      adicionar(bases, 'Parede isolante usada no cálculo', base.espessura_parede_mm, 'mm')
+    }
+    if (ehIsolacaoPrincipal(id)) {
+      adicionar(bases, 'Avanço efetivo por volta', base.passo_fita_mm, 'mm')
+    }
     const trechos = Array.isArray(base.trechos) ? base.trechos : []
     trechos.forEach((trecho: CalculosResultado, index: number) => {
       adicionarDimensao(
@@ -456,6 +477,7 @@ function obterResultados(id: string, resultado: CalculosResultado): DadoMaterial
   }
 
   if (id === 'verniz_condutivo' || id === 'resina_cy' || id === 'resina_f') {
+    if (resultado.calculavel === false) return saidas
     adicionar(saidas, 'Consumo por barra/bobina', resultado.gramas_barra, 'g')
     adicionar(saidas, 'Peso total calculado', resultado.kg_total, 'kg', false, true)
     adicionar(saidas, 'Peso recomendado com margem', resultado.kg_total_margem, 'kg', false, true)
@@ -537,11 +559,15 @@ function obterResultados(id: string, resultado: CalculosResultado): DadoMaterial
     return saidas
   }
 
+  if (ehIsolacaoPrincipal(id) && resultado.calculavel === false) {
+    return saidas
+  }
+
   if (usaMassaIsolacao(resultado)) {
     adicionar(saidas, 'Massa total calculada', resultado.kg_total, 'kg', false, true)
     adicionar(saidas, 'Massa total recomendada', resultado.kg_total_margem ?? resultado.kg_total, 'kg', false, true)
     if (
-      id === 'iso_principal' ||
+      ehIsolacaoPrincipal(id) ||
       id === 'iso_panqueca'
     ) {
       adicionar(saidas, 'Voltas por unidade', resultado.voltas_barra, '', true)
@@ -582,7 +608,7 @@ function obterResultados(id: string, resultado: CalculosResultado): DadoMaterial
   }
   if (
     id === 'fita_condutiva' ||
-    id === 'iso_principal' ||
+    ehIsolacaoPrincipal(id) ||
     id === 'iso_panqueca' ||
     id === 'fita_semicondutiva' ||
     id === 'fita_fibra_vidro'
@@ -590,6 +616,10 @@ function obterResultados(id: string, resultado: CalculosResultado): DadoMaterial
     adicionar(saidas, 'Voltas por unidade', resultado.voltas_barra, '', true)
   }
   return saidas
+}
+
+function ehIsolacaoPrincipal(id: string) {
+  return id === 'iso_principal' || id === 'iso_principal_cabeceira'
 }
 
 export function montarCardsPorConfigs(
@@ -616,15 +646,19 @@ export function montarCardsPorConfigs(
     if (!isMultiespira && (config.id === 'iso_espiras' || config.id === 'iso_panqueca')) continue
     for (const lado of lados) {
       const resultado = (lado.dados?.[config.resultadoKey] || {}) as CalculosResultado
+      if (config.id === 'resina_cy' && resultado.omitido_por_processo) continue
       const material = lado.dados?.[config.materialKey] || resultado.material
       const nome = material?.nome
       if (!nome) continue
 
       const idMaterial = material.id ?? material.pk ?? String(nome).trim().toLocaleLowerCase()
       const key = `${config.familia}:${idMaterial}`
+      const designacao = config.id === 'iso_principal' && resultado.trecho_isolacao === 'Parte reta'
+        ? 'Isolação principal — Parte reta'
+        : config.designacao
       const uso: UsoMaterial = {
         configId: config.id,
-        designacao: config.designacao,
+        designacao,
         lado: lado.rotulo,
         ladoChave: lado.chave,
         resultado,
@@ -642,11 +676,11 @@ export function montarCardsPorConfigs(
       const card = cardsPorMaterial.get(key)
       if (card) {
         card.usos.push(uso)
-        if (!card.designacoes.includes(config.designacao)) card.designacoes.push(config.designacao)
+        if (!card.designacoes.includes(designacao)) card.designacoes.push(designacao)
       } else {
         cardsPorMaterial.set(key, {
           key,
-          designacoes: [config.designacao],
+          designacoes: [designacao],
           nome,
           usos: [uso],
         })
@@ -885,7 +919,7 @@ function basesCorteEntreColunas(corte: IsoEntreColunasCorte): DadoMaterial[] {
     adicionarTexto(dados, 'Origem da altura do feixe', 'Altura manual do orçamento (sem condutor)')
   }
   adicionar(dados, 'Largura reservada para corte (+5%)', corte.largura_corte_mm, 'mm')
-  adicionar(dados, 'Comprimento da tira (L + A + B + C + D)', corte.comprimento_tira_mm, 'mm')
+  adicionar(dados, 'Comprimento da tira (parte reta + excedentes)', corte.comprimento_tira_mm, 'mm')
   adicionar(dados, 'Largura útil do rolo', corte.largura_rolo_mm, 'mm')
   if (corte.lados?.length > 1) {
     adicionarTexto(
@@ -1054,6 +1088,7 @@ const TOTAIS_MATERIAIS: Record<string, [string, string, string?]> = {
   iso_espiras: ['iso_espiras_metros_total', 'iso_espiras_metros_margem', 'iso_espiras_rolos_total'],
   iso_panqueca: ['iso_panqueca_metros_total', 'iso_panqueca_metros_margem', 'iso_panqueca_rolos_total'],
   iso_principal: ['iso_principal_metros_total', 'iso_principal_metros_margem', 'iso_principal_rolos_total'],
+  iso_principal_cabeceira: ['iso_principal_cabeceira_metros_total', 'iso_principal_cabeceira_metros_margem', 'iso_principal_cabeceira_rolos_total'],
   fita_condutiva: ['fita_condutiva_metros_total', 'fita_condutiva_metros_margem', 'fita_condutiva_rolos_total'],
   fita_semicondutiva: ['semicondutiva_metros_total', 'semicondutiva_metros_margem', 'semicondutiva_rolos_total'],
   fita_fibra_vidro: ['fibra_vidro_metros_total', 'fibra_vidro_metros_margem', 'fibra_vidro_rolos_total'],
@@ -1570,6 +1605,17 @@ export function MaterialCardView({
                 {designacao}
               </span>
             ))}
+            {usos.some((u) => ehIsolacaoPrincipal(u.configId) && u.resultado?.provisorio) && (
+              <span className="inline-flex rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-900 ring-1 ring-amber-300">
+                Cálculo provisório
+              </span>
+            )}
+            {usos[0]?.configId === 'iso_principal' && usos[0]?.resultado?.processo_impregnacao_label && (
+              <span className="inline-flex rounded-full bg-slate-200/80 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                {usos[0].resultado.processo_impregnacao_label}
+                {usos[0].resultado.compactacao_texto ? ` • Compactação: ${usos[0].resultado.compactacao_texto}` : ''}
+              </span>
+            )}
           </div>
           <h3 className="mt-1 truncate text-sm font-bold text-slate-900">{card.nome}</h3>
         </div>

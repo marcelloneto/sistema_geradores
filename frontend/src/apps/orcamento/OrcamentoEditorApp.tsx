@@ -108,6 +108,7 @@ export function OrcamentoEditorApp({ initialData }: { initialData: OrcamentoEdit
                 ferramentasFabricacao={editor.form.ferramentas_fabricacao}
                 quantidadePecas={Math.max(0, Number(editor.form.dados_gerais.quantidade_barras || 0) + Number(editor.form.dados_gerais.sobressalente_bobinas || 0))}
                 catalogoMateriais={editor.materiaisCache}
+                apiSelecaoUrl={initialData.urls.api_selecao_material}
                 carregandoMateriais={editor.carregandoMateriais}
                 erroMateriais={editor.erroMateriais}
                 onRecarregarMateriais={() => void editor.recarregarMateriais()}
@@ -116,6 +117,9 @@ export function OrcamentoEditorApp({ initialData }: { initialData: OrcamentoEdit
                 onToggleVariacoes={editor.setPossuiVariosTamanhosBobina}
                 quantidadeBobinas={editor.form.dados_gerais.quantidade_barras}
                 tipoBobinado={editor.form.dados_gerais.tipo_bobinado}
+                dadosGerais={editor.form.dados_gerais}
+                maquinas={initialData.maquinas}
+                onChangeDadoGeral={editor.setDadosGerais}
                 onCopiarFundoParaTopo={editor.copiarFundoParaTopo}
                 onChangeMaterial={editor.setMaterial}
                 onChangeParametro={editor.setParametro}

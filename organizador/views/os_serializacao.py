@@ -56,7 +56,7 @@ def _componentes_sugeridos_para_os(os_obj: OrdemServico) -> list[str]:
     return sugeridos
 
 
-def _serializar_conjuntos_os(os_obj: OrdemServico) -> list[dict]:
+def _serializar_conjuntos_os(os_obj: OrdemServico, *, projeto_os_id=None) -> list[dict]:
     os_fresh = (
         OrdemServico.objects.select_related("ordem_cadastros", "ordem_cadastros__cliente", "usina")
         .prefetch_related(
@@ -144,7 +144,10 @@ def _serializar_conjuntos_os(os_obj: OrdemServico) -> list[dict]:
                             "baixar_pdf_url": reverse("organizador:baixar_arquivo", args=[doc.id, "pdf"]),
                             "baixar_editavel_url": reverse("organizador:baixar_arquivo", args=[doc.id, "editavel"]),
                             "baixar_adicional_url": reverse("organizador:baixar_arquivo", args=[doc.id, "adicional"]),
-                            "gerenciar_url": reverse("organizador:gerenciar_documento_arquivos", args=[doc.id]),
+                            "gerenciar_url": reverse(
+                                "organizador:gerenciar_documento_arquivos", args=[doc.id],
+                                query={"projeto_os": projeto_os_id} if projeto_os_id is not None else None,
+                            ),
                             "editar_url": reverse("organizador:editar_documento", args=[doc.id]),
                             "excluir_url": reverse("organizador:excluir_documento", args=[doc.id]),
                         }

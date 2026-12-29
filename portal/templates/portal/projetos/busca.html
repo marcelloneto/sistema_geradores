@@ -1,0 +1,8 @@
+<form method="get" role="search" class="projetos-busca">
+  <div>
+    <label for="filtro-projeto">{{ rotulo }}</label>
+    <input type="search" name="q" id="filtro-projeto" value="{{ termo }}" placeholder="{{ placeholder }}" maxlength="150">
+  </div>
+  <button type="submit" class="projetos-acao">Buscar</button>
+  {% if termo %}<a href="{{ request.path }}">Limpar</a>{% endif %}
+</form>

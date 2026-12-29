@@ -32,4 +32,5 @@ urlpatterns = [
     path('orcamento/', include('orcamento.urls')),
     path("usinas/", include("usinas.urls")),
     path("fotos/", include("fotos.urls")),
+    path("solidworks/", include("solidworks.urls")),
 ]

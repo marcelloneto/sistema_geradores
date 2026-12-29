@@ -35,11 +35,7 @@ from .editor_service import (
     serializar_materiais_agrupados,
     simular_orcamento_payload,
 )
-from materiais.services.finalidades_service import (
-    FINALIDADES_POR_LISTA_FITA,
-    FINALIDADES_POR_LISTA_ISOLACAO,
-    filtrar_materiais_por_finalidade,
-)
+from materiais.services.selecao_service import queryset_elegivel_contexto
 from .models import DadosGeometricosRoebel, MateriaisOrcamentoRoebel, Orcamento
 
 
@@ -156,79 +152,29 @@ def get_materiais_agrupados(listas: set[str] | list[str] | None = None) -> dict:
 
     if chaves & _CHAVES_ISOLACAO:
         isolacoes_base = list(
-            Isolacao.objects.filter(ativo=True)
-            .prefetch_related(*prefetch_precos)
-            .order_by(*ordem_padrao)
+            queryset_elegivel_contexto("isolacao", prefetch_precos=True)
         )
-        if "mat_isolacao" in chaves:
-            resultado["mat_isolacao"] = isolacoes_base
-        for chave_iso, finalidades_aceitas in FINALIDADES_POR_LISTA_ISOLACAO.items():
-            if chave_iso in chaves:
-                materiais_filtrados = filtrar_materiais_por_finalidade(
-                    isolacoes_base, finalidades_aceitas, modelo_esperado="Isolacao"
-                )
-                if chave_iso == "mat_protecao_forma_sem_adesivo":
-                    materiais_filtrados = [m for m in materiais_filtrados if getattr(m, "adesivado", None) is not True]
-                resultado[chave_iso] = materiais_filtrados
+        for chave_iso in chaves & _CHAVES_ISOLACAO:
+            if chave_iso == "mat_protecao_forma_sem_adesivo":
+                resultado[chave_iso] = [
+                    m for m in isolacoes_base if getattr(m, "adesivado", None) is not True
+                ]
+            else:
+                resultado[chave_iso] = isolacoes_base
 
     if chaves & _CHAVES_RESINAS:
-        resinas_vernizes = (
-            ResinaVerniz.objects.filter(ativo=True)
-            .exclude(sistema_componentes=ResinaVerniz.SistemaComponentes.PARTE_SISTEMA)
-            .prefetch_related(*prefetch_precos)
-            .order_by(*ordem_padrao)
+        resinas_base = list(
+            queryset_elegivel_contexto("resina_verniz", prefetch_precos=True)
         )
-        if "mat_resina" in chaves:
-            resultado["mat_resina"] = resinas_vernizes.filter(
-                categoria_quimica=ResinaVerniz.CategoriaQuimica.RESINA
-            )
-        if "mat_tinta_acabamento" in chaves:
-            from materiais.services.finalidades_service import material_compativel_com_finalidades
-            resultado["mat_tinta_acabamento"] = [
-                material for material in resinas_vernizes
-                if material_compativel_com_finalidades(
-                    material,
-                    {"acabamento", "consolidacao"},
-                    modelo_esperado="ResinaVerniz",
-                )
-            ]
-        if "mat_massa" in chaves:
-            resultado["mat_massa"] = resinas_vernizes.filter(
-                categoria_quimica=ResinaVerniz.CategoriaQuimica.MASSA
-            )
-        if "mat_massa_isolante" in chaves:
-            resultado["mat_massa_isolante"] = resinas_vernizes.filter(
-                categoria_quimica=ResinaVerniz.CategoriaQuimica.MASSA,
-                finalidades__contains=[ResinaVerniz.Finalidade.ENCHIMENTO],
-            )
-        if "mat_massa_condutiva" in chaves:
-            resultado["mat_massa_condutiva"] = resinas_vernizes.filter(
-                categoria_quimica=ResinaVerniz.CategoriaQuimica.MASSA,
-                finalidades__contains=[ResinaVerniz.Finalidade.CONDUTIVO],
-            )
-        if "mat_verniz" in chaves:
-            resultado["mat_verniz"] = resinas_vernizes.filter(
-                categoria_quimica__in=[
-                    ResinaVerniz.CategoriaQuimica.VERNIZ,
-                    ResinaVerniz.CategoriaQuimica.TINTA,
-                ]
-            )
+        for chave_res in chaves & _CHAVES_RESINAS:
+            resultado[chave_res] = resinas_base
 
     if chaves & _CHAVES_FITAS:
         fitas_base = list(
-            Fita.objects.filter(ativo=True)
-            .prefetch_related(*prefetch_precos)
-            .order_by(*ordem_padrao)
+            queryset_elegivel_contexto("fita", prefetch_precos=True)
         )
-        if "mat_fita" in chaves:
-            resultado["mat_fita"] = [
-                f for f in fitas_base if f.categoria != Fita.Categoria.CADARCO
-            ]
-        for chave_fita, finalidades_aceitas in FINALIDADES_POR_LISTA_FITA.items():
-            if chave_fita in chaves:
-                resultado[chave_fita] = filtrar_materiais_por_finalidade(
-                    fitas_base, finalidades_aceitas, modelo_esperado="Fita"
-                )
+        for chave_fita in chaves & _CHAVES_FITAS:
+            resultado[chave_fita] = fitas_base
 
     if "mat_termoretratil" in chaves:
         resultado["mat_termoretratil"] = (

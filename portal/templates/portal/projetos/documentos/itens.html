@@ -1,0 +1,21 @@
+{% for item in itens %}
+  <details class="projetos-doc-no" data-nivel="item">
+    <summary><span class="projetos-doc-codigo">{{ item.acronimo_tt }}</span>
+      {% if item.titulo_3 %}{{ item.titulo_3 }}
+      {% elif item.acronimo_tt == "01" or item.acronimo_tt == "001" %}GERAL
+      {% else %}Item{% endif %}
+    </summary>
+    <ul class="projetos-doc-folhas">
+      {% for doc in item.documentos_consulta %}
+        <li>
+          {% include "portal/projetos/documentos/link.html" with retorno=retorno %}
+          <span class="projetos-doc-metadados">{{ doc.revisao }} · {{ doc.get_disciplina_display }} · {{ doc.status }}</span>
+        </li>
+      {% empty %}
+        <li class="projetos-doc-aviso">Nenhum documento cadastrado neste item.</li>
+      {% endfor %}
+    </ul>
+  </details>
+{% empty %}
+  <p class="projetos-doc-aviso">Nenhum item cadastrado.</p>
+{% endfor %}

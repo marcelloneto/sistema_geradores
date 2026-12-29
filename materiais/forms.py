@@ -1,5 +1,6 @@
 import json
 from django import forms
+from django.db.models import Q
 from django.forms import inlineformset_factory
 from .models import (
     BarraChata,
@@ -10,6 +11,7 @@ from .models import (
     Condutor,
     CordaoPavio,
     Cunha,
+    FamiliaMaterial,
     Fita,
     Fixador,
     Isolacao,
@@ -24,7 +26,7 @@ from .models import (
     TuboPerfil,
 )
 
-CAMPOS_IDENTIFICACAO = ["codigo_material", "ncm", "grupo_material", "nome", "descricao"]
+CAMPOS_IDENTIFICACAO = ["codigo_material", "ncm", "grupo_material", "familia", "nome", "descricao"]
 CAMPOS_COMERCIAIS = ["ativo"]
 
 
@@ -130,6 +132,24 @@ class BaseMaterialForm(forms.ModelForm):
         if "finalidades" in self.fields and hasattr(model_cls, "obter_opcoes_finalidades"):
             self.fields["finalidades"].widget.choices = model_cls.obter_opcoes_finalidades()
 
+        # 4) Agrupamento opcional por modelo / família
+        if "familia" in self.fields:
+            atual_familia_id = getattr(self.instance, "familia_id", None)
+            filtro_familia = Q(ativo=True)
+            if atual_familia_id:
+                filtro_familia |= Q(pk=atual_familia_id)
+            self.fields["familia"].queryset = FamiliaMaterial.objects.filter(
+                filtro_familia
+            ).order_by("nome")
+            self.fields["familia"].empty_label = "— Sem modelo agrupado —"
+
+        if "tipo_fita_isolante" in self.fields:
+            f_tfi = self.fields["tipo_fita_isolante"]
+            choices_tfi = [("", "— Não classificada / Não se aplica —")] + [
+                (k, v) for k, v in f_tfi.choices if k
+            ]
+            f_tfi.choices = choices_tfi
+
         for field_name, field in self.fields.items():
             widget = field.widget
             if isinstance(widget, MultiFinalidadesWidget):
@@ -189,6 +209,7 @@ class IsolacaoForm(BaseMaterialForm):
         model = Isolacao
         fields = CAMPOS_IDENTIFICACAO + [
             "categoria",
+            "tipo_fita_isolante",
             "finalidades",
             "substrato",
             "adesivado",
@@ -213,6 +234,7 @@ class FitaForm(BaseMaterialForm):
         model = Fita
         fields = CAMPOS_IDENTIFICACAO + [
             "categoria",
+            "tipo_fita_isolante",
             "finalidades",
             "substrato",
             "adesivada",
@@ -280,17 +302,84 @@ class ComponenteMisturaForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        from django.db.models import Q
+
         self.fields["papel"].widget.attrs["class"] = "form-select form-select-sm"
         self.fields["componente"].widget.attrs["class"] = "form-select form-select-sm"
+        self.fields["componente"].widget.attrs["data-seletor-material-select"] = "resina_componente"
         self.fields["proporcao"].widget.attrs["class"] = "form-control form-control-sm"
         self.fields["tipo_proporcao"].widget.attrs["class"] = "form-select form-select-sm"
-        self.fields["componente"].queryset = ResinaVerniz.objects.filter(ativo=True).order_by("codigo_material", "nome")
+        atual_id = getattr(self.instance, "componente_id", None) if self.instance and self.instance.pk else None
+        filtro = Q(ativo=True) | Q(pk=atual_id) if atual_id else Q(ativo=True)
+        self.fields["componente"].queryset = ResinaVerniz.objects.filter(filtro).order_by(
+            "codigo_material", "nome"
+        )
+
+    def clean(self):
+        cleaned = super().clean()
+        if cleaned.get("DELETE"):
+            return cleaned
+        comp = cleaned.get("componente")
+        prop = cleaned.get("proporcao")
+        if comp is not None:
+            atual_id = getattr(self.instance, "componente_id", None) if self.instance and self.instance.pk else None
+            if not comp.ativo and comp.pk != atual_id:
+                self.add_error(
+                    "componente",
+                    "Selecione um componente ativo para novos vínculos de mistura.",
+                )
+            sistema_id = getattr(self.instance, "sistema_id", None)
+            if sistema_id and comp.pk == sistema_id:
+                self.add_error(
+                    "componente",
+                    "Um sistema não pode referenciar a si mesmo como componente da mistura.",
+                )
+        if prop is not None and prop <= 0:
+            self.add_error("proporcao", "Informe uma proporção maior que zero.")
+        return cleaned
+
+
+class BaseComponenteMisturaFormSet(forms.BaseInlineFormSet):
+    def clean(self):
+        super().clean()
+        if any(self.errors):
+            return
+        linhas_ativas = []
+        for form in self.forms:
+            if not hasattr(form, "cleaned_data") or not form.cleaned_data:
+                continue
+            if form.cleaned_data.get("DELETE"):
+                continue
+            if form.cleaned_data.get("componente") is None and form.cleaned_data.get("proporcao") is None:
+                continue
+            linhas_ativas.append(form.cleaned_data)
+
+        if not linhas_ativas:
+            return
+
+        bases = {item.get("tipo_proporcao") for item in linhas_ativas if item.get("tipo_proporcao")}
+        if len(bases) > 1:
+            raise forms.ValidationError(
+                "Todos os componentes de uma mistura devem usar a mesma base de proporção (todos em peso ou todos em volume)."
+            )
+
+        sistema = getattr(self, "instance", None)
+        if sistema is not None and getattr(sistema, "sistema_componentes", "") == ResinaVerniz.SistemaComponentes.BICOMPONENTE:
+            papeis = {item.get("papel") for item in linhas_ativas}
+            if (
+                ComponenteMistura.PapelComponente.BASE_A not in papeis
+                or ComponenteMistura.PapelComponente.ENDURECEDOR_B not in papeis
+            ):
+                raise forms.ValidationError(
+                    "Um sistema bicomponente exige ao menos um Componente A (Base) e um Componente B (Endurecedor/Catalisador)."
+                )
 
 
 ComponenteMisturaFormSet = inlineformset_factory(
     ResinaVerniz,
     ComponenteMistura,
     form=ComponenteMisturaForm,
+    formset=BaseComponenteMisturaFormSet,
     fk_name="sistema",
     extra=2,
     can_delete=True,

@@ -32,6 +32,7 @@ export interface EnsaioItem {
 }
 
 export interface EnsaiosInitialData {
+  projeto_os_numero?: string
   ensaios: EnsaioItem[]
   resultados_choices: ChoiceOption[]
   filtros_iniciais: {

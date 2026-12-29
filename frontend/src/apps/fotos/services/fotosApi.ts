@@ -59,12 +59,13 @@ async function jsonRequest<T>(url: string, init: RequestInit = {}): Promise<T> {
 }
 
 function queryUrl(url: string, params: Record<string, string | number | boolean | undefined>): string {
-  const query = new URLSearchParams()
+  const [caminho, existente] = url.split('?', 2)
+  const query = new URLSearchParams(existente)
   Object.entries(params).forEach(([key, value]) => {
     if (value !== undefined && value !== '') query.set(key, String(value))
   })
   const encoded = query.toString()
-  return encoded ? url + '?' + encoded : url
+  return encoded ? caminho + '?' + encoded : caminho
 }
 
 export interface RespostaUploadLote {

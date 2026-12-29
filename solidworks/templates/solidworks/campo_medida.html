@@ -1,0 +1,6 @@
+<div class="campo" data-medida="{{ campo.name }}">
+    <label for="{{ campo.id_for_label }}">{{ campo.label }}{% if unidade %} ({{ unidade }}){% endif %}</label>
+    {{ campo }}
+    {{ campo.errors }}
+    <small>{{ campo.help_text }}</small>
+</div>

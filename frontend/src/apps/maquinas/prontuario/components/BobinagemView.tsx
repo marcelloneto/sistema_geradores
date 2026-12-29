@@ -1,6 +1,30 @@
-import { PRONTUARIO_INPUT_BASE, PROTECTION_MATERIAL_CONFIGS } from '../helpers'
-import type { BobinagemCalculos, BobinagemPositionData, ProntuarioTab } from '../types'
+import { PRONTUARIO_INPUT_BASE, PROTECTION_MATERIAL_CONFIGS, resolverOpcoesCampo } from '../helpers'
+import type { BobinagemCalculos, BobinagemPositionData, FieldOption, ProntuarioTab } from '../types'
 import { BobinagemSecaoSvg } from '../../../../components/BobinagemSecaoSvg'
+import { SeletorMaterial } from '../../../../components/selecionarMaterial/SeletorMaterial'
+import type { OpcaoMaterialSelecao } from '../../../../components/selecionarMaterial/types'
+
+function mapearOpcoesProntuario(options: FieldOption[] | null): OpcaoMaterialSelecao[] {
+  return (options || []).map((opt) => ({
+    id: opt.id ?? Number(opt.value),
+    codigo: opt.codigo || '',
+    nome: opt.nome || opt.label,
+    label: opt.label,
+    tipo_material: opt.tipo_material,
+    tipo_display: opt.tipo_display,
+    categoria_codigo: opt.categoria_codigo,
+    categoria_label: opt.categoria_label,
+    ativo: opt.ativo,
+    resumo_curto: opt.resumo_curto,
+    referencia: opt.referencia,
+    forma: opt.forma,
+    adesivado: opt.adesivado,
+    medidas: opt.medidas,
+    propriedades: opt.propriedades,
+    familia_id: opt.familia_id,
+    familia_nome: opt.familia_nome,
+  }))
+}
 
 type BobPosicao = 'unica' | 'topo' | 'fundo' | 'compartilhada'
 
@@ -11,6 +35,7 @@ interface BobinagemViewProps {
   bobinagemByPos: Record<string, Record<string, string>>
   copiarTopoMap: Record<string, boolean>
   bobinagemCalculos: BobinagemCalculos
+  catalogoMateriais?: Record<string, FieldOption[]>
   onSelecionarPosicao: (posicao: BobPosicao) => void
   onCampoChange: (posicao: BobPosicao, fieldName: string, newValue: string) => void
   onToggleCopiarTopo: (fieldName: string, checked: boolean) => void
@@ -23,6 +48,7 @@ export function BobinagemView({
   bobinagemByPos,
   copiarTopoMap,
   bobinagemCalculos,
+  catalogoMateriais,
   onSelecionarPosicao,
   onCampoChange,
   onToggleCopiarTopo,
@@ -120,7 +146,27 @@ export function BobinagemView({
                       </div>
 
                       <div className={ehFundoSeparado ? 'md:col-span-4' : 'md:col-span-5'}>
-                        {field.type === 'select' ? (
+                        {field.type === 'select' && field.material_selecao ? (
+                          <SeletorMaterial
+                            valor={val}
+                            valorVazio=""
+                            aplicacaoLabel={field.label}
+                            ladoLabel={activeBobPosition.title}
+                            placeholder={
+                              field.divergente && !val
+                                ? 'Valores divergentes — busque o valor comum...'
+                                : 'Buscar por nome, código ou medidas...'
+                            }
+                            opcoes={mapearOpcoesProntuario(resolverOpcoesCampo(field, catalogoMateriais))}
+                            contexto={field.material_selecao.contexto}
+                            apiSelecaoUrl={field.material_selecao.api_url}
+                            suportaBuscaMedidas={field.material_selecao.suporta_busca_medidas}
+                            disabled={copiarDoTopo}
+                            onChange={(novoValor) =>
+                              onCampoChange(activeBobPosition.posicao, field.name, novoValor)
+                            }
+                          />
+                        ) : field.type === 'select' ? (
                           <select
                             value={val}
                             disabled={copiarDoTopo}
@@ -139,7 +185,7 @@ export function BobinagemView({
                                 [Seleção legada incompatível] {field.selecao_legada.label}
                               </option>
                             )}
-                            {field.options?.map((opt) => (
+                            {resolverOpcoesCampo(field, catalogoMateriais).map((opt) => (
                               <option key={opt.value} value={opt.value}>
                                 {opt.label}
                               </option>
@@ -149,6 +195,7 @@ export function BobinagemView({
                           <input
                             type={field.type === 'number' ? 'number' : 'text'}
                             step={field.step || 'any'}
+                            min={field.name.startsWith('sobressalente_barras') ? 0 : undefined}
                             value={val}
                             disabled={copiarDoTopo}
                             onChange={(e) =>

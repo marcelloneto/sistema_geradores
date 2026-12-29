@@ -1,12 +1,25 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { ChevronDown, ChevronUp, Factory, Layers, RotateCcw, Sliders } from 'lucide-react'
-import type { CalculosPayload, OpcaoMaterial, SelecaoLegadaCalculo, SimulacaoState } from './types'
+import { SeletorMaterial } from '../../components/selecionarMaterial/SeletorMaterial'
+import type { CriterioMedidaProjeto } from '../../components/selecionarMaterial/types'
+import type {
+  CalculosPayload,
+  CalculosResultado,
+  ImpregnacaoPolitica,
+  OpcaoMaterial,
+  SelecaoLegadaCalculo,
+  SimulacaoState,
+} from './types'
 
 interface Props {
   simulacao: SimulacaoState
   opcoes: CalculosPayload['opcoes']
+  calculos?: CalculosResultado | null
+  impregnacao?: ImpregnacaoPolitica | null
+  apiSelecaoUrl?: string
   isMultiespira: boolean
   carregando: boolean
+  onEdicaoPendenteChange?: (editando: boolean) => void
   onSimular: (alteracoes: Record<string, string>) => Promise<void>
   onResetar: () => Promise<void>
 }
@@ -23,6 +36,7 @@ function numStr(val: number | null | undefined, fallback: string): string {
 
 function montarValoresIniciais(sim: SimulacaoState): Record<string, string> {
   return {
+    processo_impregnacao: sim.processo_impregnacao || '',
     condutor_fundo_id: idStr(sim.condutor_fundo_id),
     condutor_topo_id: idStr(sim.condutor_topo_id),
     iso_condutores_id: idStr(sim.iso_condutores_id, '-1'),
@@ -61,6 +75,11 @@ function SelectMaterial({
   campo,
   valor,
   opcoes,
+  contexto,
+  apiSelecaoUrl,
+  suportaBuscaMedidas = false,
+  criteriosProjeto,
+  tipoFitaIsolante,
   vazioValor = '-1',
   vazioLabel = 'Nenhum',
   legado,
@@ -71,6 +90,11 @@ function SelectMaterial({
   campo: string
   valor: string
   opcoes: OpcaoMaterial[]
+  contexto: string
+  apiSelecaoUrl?: string
+  suportaBuscaMedidas?: boolean
+  criteriosProjeto?: CriterioMedidaProjeto[]
+  tipoFitaIsolante?: string
   vazioValor?: string
   vazioLabel?: string
   legado?: SelecaoLegadaCalculo
@@ -86,21 +110,23 @@ function SelectMaterial({
         )}
         <span className="truncate">{label}</span>
       </label>
-      <select
-        value={valor}
-        onChange={(e) => onChange(campo, e.target.value)}
-        className={inputBase}
-      >
-        <option value={vazioValor}>{vazioLabel}</option>
-        {opcoes.map((op) => (
-          <option key={op.id} value={String(op.id)}>
-            {op.nome}
-          </option>
-        ))}
-      </select>
+      <SeletorMaterial
+        valor={valor}
+        valorVazio={vazioValor}
+        aplicacaoLabel={label}
+        placeholder={vazioLabel === 'Nenhum' ? 'Buscar ou deixar vazio...' : vazioLabel}
+        opcoes={opcoes}
+        contexto={contexto}
+        apiSelecaoUrl={apiSelecaoUrl}
+        suportaBuscaMedidas={suportaBuscaMedidas}
+        criteriosProjeto={criteriosProjeto}
+        tipoFitaIsolante={tipoFitaIsolante}
+        compact
+        onChange={(novoValor) => onChange(campo, novoValor)}
+      />
       {legado && (
         <p className="mt-1 text-[11px] font-medium text-amber-700">
-          Cadastro legado incompatível ({legado.nome}): ajuste a finalidade no cadastro ou escolha outro material.
+          {legado.mensagem || `Cadastro legado (${legado.nome}): selecione um material compatível.`}
         </p>
       )}
     </div>
@@ -110,8 +136,12 @@ function SelectMaterial({
 export function SimulacaoPanel({
   simulacao,
   opcoes,
+  calculos,
+  impregnacao,
+  apiSelecaoUrl,
   isMultiespira,
   carregando,
+  onEdicaoPendenteChange,
   onSimular,
   onResetar,
 }: Props) {
@@ -129,6 +159,35 @@ export function SimulacaoPanel({
 
   const barrasIguais = Boolean(simulacao.barras_iguais_estator ?? true)
   const legadas = simulacao.selecoes_legadas || {}
+
+  const processoEfetivoLocal = impregnacao?.obrigatorio
+    ? impregnacao.processo_efetivo
+    : valores.processo_impregnacao || impregnacao?.processo_efetivo || ''
+  const tipoFitaExigidoLocal =
+    processoEfetivoLocal === 'resin_rich'
+      ? 'prepreg'
+      : processoEfetivoLocal === 'vpi' || processoEfetivoLocal === 'manual'
+        ? 'mica_seca'
+        : undefined
+
+  const criteriosProjetoTransposicao = useMemo<CriterioMedidaProjeto[] | undefined>(() => {
+    const compTransp =
+      calculos?.fundo?.comprimento_transposicao_mm ??
+      calculos?.topo?.comprimento_transposicao_mm ??
+      null
+    if (typeof compTransp !== 'number' || !Number.isFinite(compTransp) || compTransp <= 0) {
+      return undefined
+    }
+    const valorBr = String(Number(compTransp.toFixed(2))).replace('.', ',')
+    return [
+      {
+        campo: 'largura_mm',
+        operador: 'min',
+        valor: valorBr,
+        explicacao: `Largura mínima útil do rolo para cortar 1 peça da transposição (${valorBr} mm).`,
+      },
+    ]
+  }, [calculos])
 
   function handleChange(campo: string, valor: string) {
     setValores((prev) => ({ ...prev, [campo]: valor }))
@@ -170,6 +229,9 @@ export function SimulacaoPanel({
   }
 
   const temAlteracaoPendente = alterados.size > 0
+  useEffect(() => {
+    onEdicaoPendenteChange?.(temAlteracaoPendente)
+  }, [onEdicaoPendenteChange, temAlteracaoPendente])
   const temSimulacaoAtiva = Boolean(simulacao.tem_simulacao_ativa)
 
   return (
@@ -396,18 +458,18 @@ export function SimulacaoPanel({
                     </span>
                     <span>{isMultiespira ? 'Condutor da Bobina' : 'Condutor (Topo e Fundo)'}</span>
                   </label>
-                  <select
-                    value={valores.condutor_fundo_id}
-                    onChange={(e) => handleCondutorUnificado(e.target.value)}
-                    className={inputBase}
-                  >
-                    <option value="">Selecione...</option>
-                    {opcoes.condutores.map((c) => (
-                      <option key={c.id} value={String(c.id)}>
-                        {c.nome}
-                      </option>
-                    ))}
-                  </select>
+                  <SeletorMaterial
+                    valor={valores.condutor_fundo_id}
+                    valorVazio=""
+                    aplicacaoLabel={isMultiespira ? 'Condutor da Bobina' : 'Condutor (Topo e Fundo)'}
+                    placeholder="Buscar condutor por nome, código ou medidas..."
+                    opcoes={opcoes.condutores}
+                    contexto="condutor"
+                    apiSelecaoUrl={apiSelecaoUrl}
+                    suportaBuscaMedidas
+                    compact
+                    onChange={(novoValor) => handleCondutorUnificado(novoValor)}
+                  />
                 </div>
               ) : (
                 <>
@@ -417,6 +479,9 @@ export function SimulacaoPanel({
                     campo="condutor_fundo_id"
                     valor={valores.condutor_fundo_id}
                     opcoes={opcoes.condutores}
+                    contexto="condutor"
+                    apiSelecaoUrl={apiSelecaoUrl}
+                    suportaBuscaMedidas
                     vazioValor=""
                     vazioLabel="Selecione..."
                     onChange={handleChange}
@@ -427,6 +492,9 @@ export function SimulacaoPanel({
                     campo="condutor_topo_id"
                     valor={valores.condutor_topo_id}
                     opcoes={opcoes.condutores}
+                    contexto="condutor"
+                    apiSelecaoUrl={apiSelecaoUrl}
+                    suportaBuscaMedidas
                     vazioValor=""
                     vazioLabel="Mesmo da Barra de Fundo"
                     onChange={handleChange}
@@ -443,6 +511,9 @@ export function SimulacaoPanel({
                     campo="iso_panqueca_id"
                     valor={valores.iso_panqueca_id}
                     opcoes={opcoes.isolacoes_secundaria}
+                    contexto="isolacao"
+                    apiSelecaoUrl={apiSelecaoUrl}
+                    suportaBuscaMedidas
                     legado={legadas.iso_panqueca_id}
                     onChange={handleChange}
                   />
@@ -452,6 +523,9 @@ export function SimulacaoPanel({
                     campo="iso_espiras_id"
                     valor={valores.iso_espiras_id}
                     opcoes={opcoes.isolacoes_espiras || opcoes.isolacoes_secundaria}
+                    contexto="isolacao"
+                    apiSelecaoUrl={apiSelecaoUrl}
+                    suportaBuscaMedidas
                     legado={legadas.iso_espiras_id}
                     onChange={handleChange}
                   />
@@ -463,6 +537,10 @@ export function SimulacaoPanel({
                   campo="iso_condutores_id"
                   valor={valores.iso_condutores_id}
                   opcoes={opcoes.isolacoes_secundaria}
+                  contexto="isolacao"
+                  apiSelecaoUrl={apiSelecaoUrl}
+                  suportaBuscaMedidas
+                  criteriosProjeto={criteriosProjetoTransposicao}
                   legado={legadas.iso_condutores_id}
                   onChange={handleChange}
                 />
@@ -475,6 +553,8 @@ export function SimulacaoPanel({
                 campo="consolidacao_condutores_id"
                 valor={valores.consolidacao_condutores_id}
                 opcoes={opcoes.quimicos || []}
+                contexto="resina_verniz"
+                apiSelecaoUrl={apiSelecaoUrl}
                 onChange={handleChange}
               />
               <SelectMaterial
@@ -483,17 +563,58 @@ export function SimulacaoPanel({
                 campo="protecao_forma_sem_adesivo_id"
                 valor={valores.protecao_forma_sem_adesivo_id}
                 opcoes={opcoes.armalon_sem_adesivo || []}
+                contexto="isolacao_sem_adesivo"
+                apiSelecaoUrl={apiSelecaoUrl}
+                suportaBuscaMedidas
                 legado={legadas.protecao_forma_sem_adesivo_id}
                 onChange={handleChange}
               />
 
-              {/* Etapa 7: Isolação das barras */}
+              {/* Etapa 7: Processo de impregnação + Isolação das barras */}
+              <div>
+                <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                  <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
+                    Etapa 7
+                  </span>
+                  <span className="truncate">Processo de impregnação</span>
+                </label>
+                {impregnacao?.obrigatorio ? (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-950">
+                    <span className="font-bold">{impregnacao.processo_efetivo_label || 'Resin Rich'}</span>
+                    <span className="ml-1.5 text-[11px] text-amber-800">
+                      (obrigatório para {impregnacao.tensao_formatada} • compactação 65%)
+                    </span>
+                  </div>
+                ) : impregnacao && impregnacao.opcoes?.length > 0 ? (
+                  <select
+                    value={valores.processo_impregnacao}
+                    onChange={(e) => handleChange('processo_impregnacao', e.target.value)}
+                    className={inputBase}
+                  >
+                    <option value="">Usar processo cadastrado / não definido</option>
+                    {impregnacao.opcoes.map((op) => (
+                      <option key={op.value} value={op.value}>
+                        {op.label}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
+                    {impregnacao?.pendencia || 'Tensão nominal sem regra automática de impregnação.'}
+                  </div>
+                )}
+              </div>
+
               <SelectMaterial
                 etapa="Etapa 7"
-                label="Isolação Principal (Prepreg)"
+                label="Isolação principal"
                 campo="iso_principal_id"
                 valor={valores.iso_principal_id}
                 opcoes={opcoes.isolacoes_principal}
+                contexto="isolacao"
+                apiSelecaoUrl={apiSelecaoUrl}
+                suportaBuscaMedidas
+                tipoFitaIsolante={tipoFitaExigidoLocal}
                 vazioValor=""
                 vazioLabel="Selecione..."
                 legado={legadas.iso_principal_id}
@@ -507,6 +628,9 @@ export function SimulacaoPanel({
                 campo="armalon_adesivado_id"
                 valor={valores.armalon_adesivado_id}
                 opcoes={opcoes.armalon_adesivado || []}
+                contexto="isolacao"
+                apiSelecaoUrl={apiSelecaoUrl}
+                suportaBuscaMedidas
                 legado={legadas.armalon_adesivado_id}
                 onChange={handleChange}
               />
@@ -518,6 +642,8 @@ export function SimulacaoPanel({
                 campo="verniz_condutivo_id"
                 valor={valores.verniz_condutivo_id}
                 opcoes={opcoes.quimicos || []}
+                contexto="resina_verniz"
+                apiSelecaoUrl={apiSelecaoUrl}
                 onChange={handleChange}
               />
               <SelectMaterial
@@ -526,6 +652,9 @@ export function SimulacaoPanel({
                 campo="fita_condutiva_id"
                 valor={valores.fita_condutiva_id}
                 opcoes={opcoes.fitas_condutiva || []}
+                contexto="fita"
+                apiSelecaoUrl={apiSelecaoUrl}
+                suportaBuscaMedidas
                 onChange={handleChange}
               />
               <SelectMaterial
@@ -534,6 +663,9 @@ export function SimulacaoPanel({
                 campo="fita_semicondutiva_id"
                 valor={valores.fita_semicondutiva_id}
                 opcoes={opcoes.fitas_semicondutiva || []}
+                contexto="fita"
+                apiSelecaoUrl={apiSelecaoUrl}
+                suportaBuscaMedidas
                 onChange={handleChange}
               />
               <SelectMaterial
@@ -542,6 +674,9 @@ export function SimulacaoPanel({
                 campo="fita_fibra_vidro_id"
                 valor={valores.fita_fibra_vidro_id}
                 opcoes={opcoes.fitas_fibra_vidro || []}
+                contexto="fita"
+                apiSelecaoUrl={apiSelecaoUrl}
+                suportaBuscaMedidas
                 onChange={handleChange}
               />
               <SelectMaterial
@@ -550,6 +685,8 @@ export function SimulacaoPanel({
                 campo="resina_f_id"
                 valor={valores.resina_f_id}
                 opcoes={opcoes.quimicos || []}
+                contexto="resina_verniz"
+                apiSelecaoUrl={apiSelecaoUrl}
                 onChange={handleChange}
               />
               <SelectMaterial
@@ -558,6 +695,8 @@ export function SimulacaoPanel({
                 campo="tinta_acabamento_id"
                 valor={valores.tinta_acabamento_id}
                 opcoes={opcoes.quimicos || []}
+                contexto="resina_verniz"
+                apiSelecaoUrl={apiSelecaoUrl}
                 onChange={handleChange}
               />
 
@@ -568,6 +707,8 @@ export function SimulacaoPanel({
                 campo="silfoscoper_id"
                 valor={valores.silfoscoper_id}
                 opcoes={opcoes.soldas || []}
+                contexto="solda"
+                apiSelecaoUrl={apiSelecaoUrl}
                 onChange={handleChange}
               />
             </div>
@@ -575,18 +716,29 @@ export function SimulacaoPanel({
 
           {aba === 'bobinagem' && (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              <SelectMaterial
-                label="Resina de impregnação (CY)"
-                campo="resina_cy_id"
-                valor={valores.resina_cy_id}
-                opcoes={opcoes.quimicos || []}
-                onChange={handleChange}
-              />
+              <div>
+                <SelectMaterial
+                  label="Resina de impregnação (CY)"
+                  campo="resina_cy_id"
+                  valor={valores.resina_cy_id}
+                  opcoes={opcoes.quimicos || []}
+                  contexto="resina_verniz"
+                  apiSelecaoUrl={apiSelecaoUrl}
+                  onChange={handleChange}
+                />
+                {processoEfetivoLocal === 'resin_rich' && (
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    Omitida no processo Resin Rich (resina já incorporada na fita prepreg).
+                  </p>
+                )}
+              </div>
               <SelectMaterial
                 label="Massa condutiva"
                 campo="massa_condutiva_id"
                 valor={valores.massa_condutiva_id}
                 opcoes={opcoes.quimicos || []}
+                contexto="resina_verniz"
+                apiSelecaoUrl={apiSelecaoUrl}
                 onChange={handleChange}
               />
               <SelectMaterial
@@ -594,6 +746,9 @@ export function SimulacaoPanel({
                 campo="termoretratil_id"
                 valor={valores.termoretratil_id}
                 opcoes={opcoes.termoretrateis || []}
+                contexto="termorretratil"
+                apiSelecaoUrl={apiSelecaoUrl}
+                suportaBuscaMedidas
                 onChange={handleChange}
               />
             </div>

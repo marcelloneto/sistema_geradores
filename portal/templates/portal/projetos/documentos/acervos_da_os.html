@@ -1,0 +1,45 @@
+{% if not ordem or acervos or termo %}
+  {% include "portal/projetos/busca.html" with rotulo="Buscar acervo" placeholder="Número da OS, projeto, cliente ou usina" %}
+{% endif %}
+{% if acervos %}
+  <section class="projetos-painel" aria-label="Acervos de documentos">
+    <ul class="projetos-lista">
+      {% for acervo in acervos %}
+        <li class="projetos-registro">
+          <div>
+            <p class="projetos-contexto">{% if acervo.ordem_cadastros %}OS {{ acervo.ordem_cadastros.numero }}{% else %}Sem OS vinculada{% endif %}</p>
+            <a class="projetos-titulo-registro" href="{{ acervo.url_projeto }}">{{ acervo.titulo_documentos|default:"Acervo documental" }}</a>
+            {% if ordem and not acervo.total_documentos %}<p class="projetos-contexto">Este acervo ainda não possui documentos cadastrados.</p>{% endif %}
+            {% if acervo.ordem_cadastros or acervo.usina %}
+              <p class="projetos-contexto">
+                {% if acervo.ordem_cadastros %}{{ acervo.ordem_cadastros.cliente.nome }}{% endif %}
+                {% if acervo.ordem_cadastros and acervo.usina %} · {% endif %}
+                {% if acervo.usina %}{{ acervo.usina.nome }}{% endif %}
+              </p>
+            {% endif %}
+          </div>
+          <div class="projetos-acoes-registro">
+            <span class="projetos-total">{{ acervo.total_documentos }} documento{{ acervo.total_documentos|pluralize }}</span>
+            {% if not ordem and acervo.ordem_cadastros_id %}
+              <a href="{% url 'portal:projetos:secao' acervo.ordem_cadastros_id 'documentos' %}">Selecionar OS</a>
+            {% endif %}
+          </div>
+        </li>
+      {% endfor %}
+    </ul>
+    {% include "portal/projetos/paginacao.html" with pagina=acervos %}
+  </section>
+{% else %}
+  <div class="projetos-painel projetos-estado">
+    {% if termo %}
+      <p>Nenhum acervo corresponde à busca.</p>
+    {% elif ordem %}
+      <p>Esta OS ainda não possui um acervo cadastrado no Organizador.</p>
+    {% else %}
+      <p>Ainda não há acervos cadastrados no Organizador.</p>
+    {% endif %}
+    {% if not termo and pode_criar_acervo %}
+      <a class="projetos-acao" href="{% url 'organizador:cadastrar_os' %}">Cadastrar acervo</a>
+    {% endif %}
+  </div>
+{% endif %}

@@ -126,7 +126,56 @@ def _extrair_metricas_lado(
             metricas.append({"label": "Rolos", "valor": f"{int(rolos)} un."})
         campos[campo_nome] = {"calculavel": bool(metricas), "metricas": metricas}
 
-    _add_linear("isolacao_principal", "resultado_iso_principal", "iso_principal_metros_total", "iso_principal_metros_margem", "iso_principal_rolos_total")
+    for campo, chave in (
+        ("isolacao_principal", "iso_principal"),
+        ("isolacao_principal_cabeceira", "iso_principal_cabeceira"),
+    ):
+        r_iso = _res(f"resultado_{chave}")
+        if not r_iso:
+            continue
+        if usar_lado_especifico:
+            m_tot = r_iso.get("metros_total")
+            m_mar = r_iso.get("metros_total_margem")
+            rolos = r_iso.get("rolos_total_margem")
+            calc_ok = bool(r_iso.get("calculavel"))
+        else:
+            m_tot = cons.get(f"{chave}_metros_total")
+            m_mar = cons.get(f"{chave}_metros_margem")
+            rolos = cons.get(f"{chave}_rolos_total")
+            calc_ok = bool(_is_positive(m_tot) or _is_positive(m_mar))
+        metricas_iso = []
+        proc_lbl = r_iso.get("processo_impregnacao_label")
+        if proc_lbl:
+            metricas_iso.append({"label": "Processo", "valor": str(proc_lbl)})
+        comp_lbl = r_iso.get("compactacao_texto")
+        if comp_lbl:
+            metricas_iso.append({"label": "Compactação", "valor": str(comp_lbl)})
+        if calc_ok:
+            if r_iso.get("n_camadas"):
+                metricas_iso.append({"label": "Camadas", "valor": f"{int(r_iso['n_camadas'])}"})
+            if _is_positive(r_iso.get("espessura_final_estimada_mm")):
+                metricas_iso.append({
+                    "label": "Parede final est.",
+                    "valor": f"{_fmt_num(r_iso['espessura_final_estimada_mm'])} mm",
+                })
+            if _is_positive(m_tot):
+                metricas_iso.append({"label": "Total", "valor": f"{_fmt_num(m_tot)} m"})
+            if _is_positive(m_mar):
+                metricas_iso.append({"label": "Com margem", "valor": f"{_fmt_num(m_mar)} m"})
+            if _is_positive(rolos):
+                metricas_iso.append({"label": "Rolos", "valor": f"{int(rolos)} un."})
+        aviso_iso = None
+        if not calc_ok:
+            aviso_iso = r_iso.get("motivo_indisponivel") or "Isolação principal sem quantitativo confirmado."
+        elif r_iso.get("provisorio"):
+            aviso_iso = r_iso.get("aviso_provisorio") or "Prévia provisória (defina processo e classificação da fita)."
+        campos[campo] = {
+            "calculavel": calc_ok,
+            "confirmado": bool(r_iso.get("confirmado")),
+            "provisorio": bool(r_iso.get("provisorio")),
+            "metricas": metricas_iso,
+            "aviso": aviso_iso,
+        }
     if is_multiespira:
         _add_linear("isolacao_panqueca", "resultado_iso_panqueca", "iso_panqueca_metros_total", "iso_panqueca_metros_margem", "iso_panqueca_rolos_total")
         _add_linear("isolacao_condutores", "resultado_iso_espiras", "iso_espiras_metros_total", "iso_espiras_metros_margem", "iso_espiras_rolos_total")
@@ -351,6 +400,10 @@ def calcular_bobinagem_dinamico(
         if overrides:
             _aplicar_overrides_bobinagem(mat_topo, overrides)
             _aplicar_overrides_bobinagem(mat_fundo, overrides)
+            for pos, materiais in (("topo", mat_topo), ("fundo", mat_fundo)):
+                chave = f"sobressalente_barras_{pos}"
+                if chave in overrides:
+                    _aplicar_overrides_bobinagem(materiais, {"sobressalente_barras": overrides[chave]})
         mat_ref = mat_topo
         maquina._materiais_bobinagem_overrides = {"topo": mat_topo, "fundo": mat_fundo}
         maquina.dados_bobinagem_roebel = mat_topo

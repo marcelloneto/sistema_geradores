@@ -159,6 +159,217 @@ class ProntuarioBarrasEBobinagemTests(TestCase):
         )
         return maq, est
 
+    def test_salva_comprimento_total_no_croqui_roebel(self):
+        self.client.force_login(get_user_model().objects.create_user(username="teste_comprimento_roebel"))
+        maquina, _ = self._criar_maquina_roebel("PRONT-ROEBEL-COMPRIMENTO")
+        url = reverse("maquinas:api_prontuario_salvar", args=[maquina.pk])
+        campo = "comprimento_total_roebel_mm"
+        for valor, status in (("2025,50", 200), ("-1", 400), ("1,234", 400), ("NaN", 400)):
+            resposta = self.client.post(
+                url, {"tab_id": "construtivos", "fields": {campo: valor}},
+                content_type="application/json",
+            )
+            self.assertEqual(resposta.status_code, status, resposta.content)
+        bobina = DadosConstrutivosBobina.objects.get(maquina=maquina)
+        self.assertEqual(bobina.comprimento_total_roebel_mm, Decimal("2025.50"))
+        prontuario = serializar_prontuario_completo(maquina, "construtivos")
+        aba = next(tab for tab in prontuario["tabs"] if tab["id"] == "construtivos")
+        secao = next(secao for secao in aba["sections"] if secao["id"] == "barras_roebel")
+        self.assertIn(campo, {entrada["name"] for entrada in secao["fields"]})
+
+    def test_salva_cotas_compartilhadas_do_croqui_roebel(self):
+        self.client.force_login(get_user_model().objects.create_user(username="teste_curvas_roebel"))
+        maquina, _ = self._criar_maquina_roebel("PRONT-ROEBEL-CURVAS", iguais=False)
+        url = reverse("maquinas:api_prontuario_salvar", args=[maquina.pk])
+        campos = {
+            "barras_topo_fundo_iguais": False,
+            "raio_desloc_radial": "210,25", "raio_tangencial_ext": "",
+            "angulo_desloc_radial": "-2,5", "topo_desloc_radial": "0",
+            "fundo_desloc_radial": "9", "desloc_tangencial": "241,75",
+        }
+        for valores, status in (
+            (campos, 200),
+            ({"raio_tangencial_int": "-1"}, 400),
+            ({"angulo_desloc_radial": "NaN"}, 400),
+        ):
+            resposta = self.client.post(
+                url, {"tab_id": "construtivos", "fields": valores}, content_type="application/json",
+            )
+            self.assertEqual(resposta.status_code, status, resposta.content)
+        bobina = DadosConstrutivosBobina.objects.get(maquina=maquina)
+        self.assertEqual(bobina.raio_desloc_radial, Decimal("210.25"))
+        self.assertEqual(bobina.angulo_desloc_radial, Decimal("-2.5"))
+        self.assertEqual(bobina.topo_desloc_radial, Decimal("0"))
+        self.assertEqual(bobina.fundo_desloc_radial, Decimal("9"))
+        self.assertEqual(bobina.desloc_tangencial, Decimal("241.75"))
+        self.assertIsNone(bobina.raio_tangencial_ext)
+        prontuario = serializar_prontuario_completo(maquina, "construtivos")
+        aba = next(tab for tab in prontuario["tabs"] if tab["id"] == "construtivos")
+        secao = next(secao for secao in aba["sections"] if secao["id"] == "barras_roebel")
+        pares = secao["barras_toggle"]["pairs"]
+        self.assertEqual(pares[4]["fundo"], "fundo_l")
+        self.assertEqual(len(pares), 5)
+        self.assertEqual(secao["fields_after_barras"], list(DadosConstrutivosBobina.COTAS_CURVAS_ROEBEL))
+        nomes = {campo["name"] for campo in secao["fields"]}
+        self.assertIn("topo_desloc_radial", nomes)
+        self.assertIn("fundo_desloc_radial", nomes)
+        self.assertNotIn("desloc_radial_dif", nomes)
+
+    def test_sobressalentes_roebel_legados_e_edicao_independente(self):
+        usuario = get_user_model().objects.create_user(username="tester_sobressalentes")
+        self.client.force_login(usuario)
+        maq, est = self._criar_maquina_roebel("PRONT-SOB-ROEBEL")
+        est.numero_barras_fundo = 10
+        est.save()
+        DadosGeometricosMaquina.objects.create(maquina=maq)
+        for posicao in ("topo", "fundo"):
+            MateriaisBobinagemRoebel.objects.update_or_create(
+                maquina=maq, posicao=posicao,
+                defaults={"sobressalente_bobinas": 5 if posicao == "fundo" else 0},
+            )
+
+        dados = serializar_prontuario_completo(maq, "bobinagem")
+        aba = next(a for a in dados["tabs"] if a["id"] == "bobinagem")
+        secao = next(s for s in aba["sections"] if s["id"] == "parametros")
+        campos = {c["name"]: c["value"] for c in secao["fields"]}
+        self.assertEqual(campos["sobressalente_barras_fundo"], "2")
+        self.assertEqual(campos["sobressalente_barras_topo"], "3")
+        self.assertNotIn("sobressalente_bobinas", campos)
+
+        url = reverse("maquinas:api_prontuario_salvar", args=[maq.pk])
+
+        def salvar(posicao, fields):
+            return self.client.post(
+                url, {"tab_id": "bobinagem", "posicao": posicao, "fields": fields},
+                content_type="application/json",
+            )
+
+        invalida = salvar("compartilhada", {"sobressalente_barras_fundo": "7", "sobressalente_barras_topo": "-1"})
+        self.assertEqual(invalida.status_code, 400)
+        self.assertIsNone(maq.materiais_bobinagem.get(posicao="fundo").sobressalente_barras)
+
+        resposta = salvar("compartilhada", {"sobressalente_barras_fundo": "0", "sobressalente_barras_topo": "4"})
+        self.assertEqual(resposta.status_code, 200, resposta.content)
+        self.assertEqual(set(a["id"] for a in resposta.json()["tabs_atualizadas"]), {"bobinagem", "fabricacao"})
+        lote = CompiladorCalculos(maquina=Maquina.objects.get(pk=maq.pk)).executar()["lote"]
+        self.assertEqual(lote["lados"]["fundo"]["aplicada"], 10)
+        self.assertEqual(lote["lados"]["topo"]["aplicada"], 14)
+        self.assertEqual(lote["quantidade_aplicada"], 24)
+
+        est.barras_topo_fundo_iguais = False
+        est.save(update_fields=["barras_topo_fundo_iguais"])
+        resposta = salvar("fundo", {"sobressalente_barras": "7"})
+        self.assertEqual(resposta.status_code, 200, resposta.content)
+        self.assertEqual(maq.materiais_bobinagem.get(posicao="fundo").sobressalente_barras, 7)
+        self.assertEqual(maq.materiais_bobinagem.get(posicao="topo").sobressalente_barras, 4)
+        self.assertEqual(maq.materiais_bobinagem.get(posicao="fundo").sobressalente_bobinas, 5)
+
+    def test_sobressalentes_roebel_copiam_topo_no_fundo_quando_marcado(self):
+        usuario = get_user_model().objects.create_user(username="tester_copia_sobressalentes")
+        self.client.force_login(usuario)
+        maq, est = self._criar_maquina_roebel("PRONT-SOB-COPIA", iguais=False)
+        est.numero_barras_fundo = est.numero_barras_topo = 10
+        est.save()
+        topo = MateriaisBobinagemRoebel.objects.create(maquina=maq, posicao="topo", sobressalente_bobinas=5)
+        fundo = MateriaisBobinagemRoebel.objects.create(maquina=maq, posicao="fundo", sobressalente_barras=2)
+        url = reverse("maquinas:api_prontuario_salvar", args=[maq.pk])
+
+        def salvar(posicao, quantidade=None, copiar=None):
+            fields = {} if quantidade is None else {"sobressalente_barras": quantidade}
+            corpo = {"tab_id": "bobinagem", "posicao": posicao, "fields": fields}
+            if copiar is not None:
+                corpo["copiar_topo_campos"] = {"sobressalente_barras": copiar}
+            resp = self.client.post(url, corpo, content_type="application/json")
+            self.assertEqual(resp.status_code, 200, resp.content)
+            return resp.json()
+
+        resposta = salvar("fundo", copiar=True)
+        self.assertEqual({aba["id"] for aba in resposta["tabs_atualizadas"]}, {"bobinagem", "fabricacao"})
+        fundo_data = next(p for p in resposta["tab"]["bobinagem_positions"] if p["posicao"] == "fundo")
+        self.assertTrue(fundo_data["copiar_topo_campos"]["sobressalente_barras"])
+        fundo.refresh_from_db()
+        topo.refresh_from_db()
+        self.assertEqual(fundo.sobressalente_barras, 3)
+        self.assertIsNone(topo.sobressalente_barras)
+
+        salvar("topo", "0")
+        fundo.refresh_from_db()
+        self.assertEqual(fundo.sobressalente_barras, 0)
+        lote = CompiladorCalculos(maquina=Maquina.objects.get(pk=maq.pk)).executar()["lote"]
+        self.assertEqual(lote["quantidade_aplicada"], 20)
+
+        salvar("fundo", "7", copiar=False)
+        salvar("topo", "4")
+        fundo.refresh_from_db()
+        self.assertEqual(fundo.sobressalente_barras, 7)
+        self.assertFalse(fundo.copiar_topo_campos["sobressalente_barras"])
+
+    def test_fabricacao_copia_materiais_por_etapa_e_persiste_a_escolha(self):
+        self.client.force_login(get_user_model().objects.create_user(username="teste_copia_fabricacao"))
+        maquina, _ = self._criar_maquina_roebel("PRONT-FAB-COPIA", iguais=False)
+        topo = MateriaisBobinagemRoebel.objects.create(
+            maquina=maquina, posicao="topo", condutor_topo=self.cond1,
+            isolacao_condutores=self.iso1, n_transposicao=80,
+        )
+        fundo = MateriaisBobinagemRoebel.objects.create(
+            maquina=maquina, posicao="fundo", condutor=self.cond2, n_transposicao=60,
+            copiar_topo_campos={"sobressalente_barras": True},
+        )
+        url = reverse("maquinas:api_prontuario_salvar", args=[maquina.pk])
+
+        def salvar(posicao, campos, tab="fabricacao", **opcoes):
+            return self.client.post(
+                url, {"tab_id": tab, "posicao": posicao, "fields": campos, **opcoes},
+                content_type="application/json",
+            )
+
+        def copiar(etapa, ativo=True, posicao="fundo"):
+            return salvar(posicao, {"copiar_etapa_topo": {"etapa": etapa, "ativo": ativo}})
+
+        self.assertEqual(copiar("identificacao").status_code, 400)
+        self.assertEqual(copiar("corte_condutores", posicao="topo").status_code, 400)
+        resposta = copiar("corte_condutores")
+        self.assertEqual(resposta.status_code, 200, resposta.content)
+        fundo.refresh_from_db()
+        self.assertEqual(fundo.condutor_id, self.cond1.pk)
+        self.assertIsNone(fundo.isolacao_condutores_id)
+        self.assertTrue(fundo.copiar_topo_campos["sobressalente_barras"])
+
+        prontuario = serializar_prontuario_completo(maquina, "fabricacao")
+        aba = next(aba for aba in prontuario["tabs"] if aba["id"] == "fabricacao")
+        posicoes = {p["posicao"]: {s["id"]: s for s in p["sections"]} for p in aba["fabricacao_positions"]}
+        self.assertTrue(posicoes["fundo"]["corte_condutores"]["copia_materiais_topo"]["ativa"])
+        self.assertFalse(posicoes["fundo"]["montagem_barras"]["copia_materiais_topo"]["ativa"])
+        self.assertNotIn("copia_materiais_topo", posicoes["topo"]["corte_condutores"])
+        self.assertNotIn("copia_materiais_topo", posicoes["fundo"]["identificacao"])
+
+        self.assertEqual(copiar("montagem_barras").status_code, 200)
+        self.assertEqual(salvar("fundo", {"n_transposicao": 64, "condutor": self.cond2.pk}).status_code, 200)
+        fundo.refresh_from_db()
+        self.assertEqual(fundo.n_transposicao, 64)
+        self.assertEqual(fundo.condutor_id, self.cond1.pk)
+        self.assertEqual(fundo.isolacao_condutores_id, self.iso1.pk)
+
+        self.assertEqual(
+            salvar("fundo", {}, tab="bobinagem", copiar_topo_campos={"sobressalente_barras": False}).status_code, 200,
+        )
+        self.assertEqual(salvar("topo", {"condutor": ""}).status_code, 200)
+        fundo.refresh_from_db()
+        self.assertIsNone(fundo.condutor_id)
+        self.assertEqual(salvar("topo", {"condutor": self.cond2.pk, "isolacao_condutores": ""}).status_code, 200)
+        fundo.refresh_from_db()
+        self.assertEqual(fundo.condutor_id, self.cond2.pk)
+        self.assertIsNone(fundo.isolacao_condutores_id)
+
+        self.assertEqual(copiar("corte_condutores", False).status_code, 200)
+        self.assertEqual(salvar("topo", {"condutor": self.cond1.pk}).status_code, 200)
+        fundo.refresh_from_db()
+        topo.refresh_from_db()
+        self.assertEqual(fundo.condutor_id, self.cond2.pk)
+        self.assertEqual(topo.condutor_id, self.cond1.pk)
+        self.assertTrue(fundo.copiar_topo_campos["fabricacao:montagem_barras"])
+        self.assertFalse(fundo.copiar_topo_campos["fabricacao:corte_condutores"])
+
     def test_rota_fabricacao_tem_16_etapas_e_mantem_rota_bobinagem(self):
         usuario = get_user_model().objects.create_user(username="tester_fabricacao_rota", password="123")
         self.client.force_login(usuario)
@@ -396,7 +607,7 @@ class ProntuarioBarrasEBobinagemTests(TestCase):
             campos_roebel["isolacao_condutores"],
             "Isola\u00e7\u00e3o da transposi\u00e7\u00e3o",
         )
-        self.assertEqual(campos_roebel["isolacao_principal"], "Isola\u00e7\u00e3o principal")
+        self.assertEqual(campos_roebel["isolacao_principal"], "Isolação da parte reta")
         self.assertEqual(
             campos_roebel["isolacao_entre_colunas"],
             "Isola\u00e7\u00e3o entre colunas (Roebel)",
@@ -438,7 +649,8 @@ class ProntuarioBarrasEBobinagemTests(TestCase):
             campos_multi["isolacao_panqueca"],
             "Isola\u00e7\u00e3o da panqueca (etapa preliminar)",
         )
-        self.assertEqual(campos_multi["isolacao_principal"], "Isola\u00e7\u00e3o principal")
+        self.assertEqual(campos_multi["isolacao_principal"], "Isolação da parte reta")
+        self.assertEqual(campos_multi["isolacao_principal_cabeceira"], "Isolação das cabeceiras")
         self.assertNotIn("condutor_topo", campos_multi)
         self.assertEqual(campos_multi["condutor"], "Condutor")
 
@@ -888,25 +1100,57 @@ class FiltroFinalidadeMaquinasTests(TestCase):
         self.maq = Maquina.objects.create(numero_serie="MAQ-FIN-001")
         DadosEstator.objects.create(maquina=self.maq, tipo_bobina="barra_roebel")
 
-    def test_form_filtra_querysets_preserva_inativo_compativel_e_rejeita_incompativel(self):
+    def test_form_filtra_por_tipo_preserva_inativo_atual_e_valida_sem_adesivo(self):
         from maquinas.forms import MateriaisBobinagemRoebelForm
+        from materiais.models import ResinaVerniz
 
-        # Novo registro: apenas ativos compatíveis
+        verniz = ResinaVerniz.objects.create(
+            codigo_material="MAQ-FIN-V1", nome="Verniz Condutivo", ativo=True
+        )
+        armalon_adesivo = Isolacao.objects.create(
+            codigo_material="MAQ-FIN-AD",
+            nome="Armalon Com Adesivo",
+            adesivado=True,
+            ativo=True,
+        )
+        armalon_sem_adesivo = Isolacao.objects.create(
+            codigo_material="MAQ-FIN-NAD",
+            nome="Armalon Sem Adesivo",
+            adesivado=False,
+            ativo=True,
+        )
+
+        # Novo registro: todas as isolações/fitas ativas sem bloqueio por finalidade, mantendo tipo concreto
         form_novo = MateriaisBobinagemRoebelForm()
-        self.assertEqual(
-            set(form_novo.fields["isolacao_principal"].queryset.values_list("id", flat=True)),
-            {self.iso_principal.id},
+        ids_iso_novo = set(
+            form_novo.fields["isolacao_principal"].queryset.values_list("id", flat=True)
         )
         self.assertEqual(
-            set(form_novo.fields["fita_condutiva"].queryset.values_list("id", flat=True)),
-            {self.fita_condutiva.id},
+            ids_iso_novo,
+            {
+                self.iso_principal.id,
+                self.iso_estrutural.id,
+                armalon_adesivo.id,
+                armalon_sem_adesivo.id,
+            },
         )
-        self.assertEqual(
-            set(form_novo.fields["fita_semicondutiva"].queryset.values_list("id", flat=True)),
-            {self.fita_semicondutiva.id},
-        )
+        self.assertNotIn(self.iso_principal_inativa.id, ids_iso_novo)
+        self.assertNotIn(self.fita_condutiva.id, ids_iso_novo)
 
-        # Registro existente com inativo compatível preserva o valor atual no queryset
+        ids_fita_novo = set(
+            form_novo.fields["fita_condutiva"].queryset.values_list("id", flat=True)
+        )
+        self.assertEqual(ids_fita_novo, {self.fita_condutiva.id, self.fita_semicondutiva.id})
+        self.assertNotIn(verniz.id, ids_fita_novo)
+
+        # protecao_forma_sem_adesivo continua excluindo isolações adesivadas
+        ids_sem_ad = set(
+            form_novo.fields["protecao_forma_sem_adesivo"].queryset.values_list("id", flat=True)
+        )
+        self.assertIn(armalon_sem_adesivo.id, ids_sem_ad)
+        self.assertNotIn(armalon_adesivo.id, ids_sem_ad)
+
+        # Registro existente com inativo atual preserva o valor atual no queryset
         mat_inativo_ok = MateriaisBobinagemRoebel.objects.create(
             maquina=self.maq,
             posicao="topo",
@@ -919,40 +1163,33 @@ class FiltroFinalidadeMaquinasTests(TestCase):
         )
         self.assertEqual(form_inativo.selecoes_legadas_incompativeis, {})
 
-        # Registro existente com material incompatível sinaliza legado e rejeita POST com ID incompatível
-        mat_incomp = MateriaisBobinagemRoebel.objects.create(
+        # Finalidade distinta não gera mais incompatibilidade nem bloqueio
+        mat_fin_livre = MateriaisBobinagemRoebel.objects.create(
             maquina=self.maq,
             posicao="fundo",
             isolacao_principal=self.iso_estrutural,
             fita_condutiva=self.fita_semicondutiva,
         )
-        form_leg = MateriaisBobinagemRoebelForm(instance=mat_incomp)
-        self.assertIn("isolacao_principal", form_leg.selecoes_legadas_incompativeis)
-        self.assertIn("fita_condutiva", form_leg.selecoes_legadas_incompativeis)
-        self.assertNotIn(
-            self.iso_estrutural.id,
-            set(form_leg.fields["isolacao_principal"].queryset.values_list("id", flat=True)),
-        )
+        form_livre = MateriaisBobinagemRoebelForm(instance=mat_fin_livre)
+        self.assertEqual(form_livre.selecoes_legadas_incompativeis, {})
 
-        form_post_invalido = MateriaisBobinagemRoebelForm(
-            data={
-                "isolacao_principal": str(self.iso_estrutural.id),
-                "fita_condutiva": str(self.fita_semicondutiva.id),
-                "sobreposicao_iso_principal": "50.00",
-                "sobreposicao_semicondutiva": "50.00",
-                "comprimento_semicondutiva_cabeceira_mm": "200.00",
-                "sobreposicao_fibra_vidro": "30.00",
-                "sobressalente_bobinas": "0",
-                "coeficiente_seguranca_bobinas": "1.00",
+        # Rejeita salvar isolação adesivada em protecao_forma_sem_adesivo e verniz em fita_condutiva
+        ok_ad, resp_ad = salvar_secao_prontuario(
+            self.maq,
+            "fabricacao",
+            {
+                "protecao_forma_sem_adesivo": str(armalon_adesivo.id),
+                "fita_condutiva": str(verniz.id),
             },
-            instance=mat_incomp,
+            posicao="fundo",
         )
-        self.assertFalse(form_post_invalido.is_valid())
-        self.assertIn("isolacao_principal", form_post_invalido.errors)
-        self.assertIn("fita_condutiva", form_post_invalido.errors)
+        self.assertFalse(ok_ad)
+        self.assertIn("protecao_forma_sem_adesivo", resp_ad["errors"])
+        self.assertIn("fita_condutiva", resp_ad["errors"])
 
-    def test_filtro_transposicao_roebel_vs_entre_espiras_multiespiras_e_limpeza_legada(self):
+    def test_prontuario_transposicao_sem_trava_finalidade_com_metadados_selecao(self):
         from maquinas.forms import MateriaisBobinagemRoebelForm
+        from maquinas.prontuario import serializar_prontuario_completo
 
         iso_transp = Isolacao.objects.create(
             codigo_material="MAQ-FIN-TR", nome="Nomex Transposição", finalidades=["condutores"], ativo=True
@@ -961,7 +1198,7 @@ class FiltroFinalidadeMaquinasTests(TestCase):
             codigo_material="MAQ-FIN-ESP", nome="Fita Entre Espiras", finalidades=["entre_espiras"], ativo=True
         )
 
-        # Roebel (topo/fundo): Isolação da transposição aceita apenas "condutores", rejeitando "entre_espiras"
+        # Roebel (topo/fundo): qualquer isolação ativa é aceita sem bloqueio por finalidade
         mat_roebel = MateriaisBobinagemRoebel.objects.create(
             maquina=self.maq,
             posicao="topo",
@@ -969,21 +1206,18 @@ class FiltroFinalidadeMaquinasTests(TestCase):
         )
         form_roebel = MateriaisBobinagemRoebelForm(instance=mat_roebel)
         ids_roebel = set(form_roebel.fields["isolacao_condutores"].queryset.values_list("id", flat=True))
-        self.assertEqual(ids_roebel, {iso_transp.id})
-        self.assertIn("isolacao_condutores", form_roebel.selecoes_legadas_incompativeis)
-        self.assertIn("condutores", form_roebel.selecoes_legadas_incompativeis["isolacao_condutores"]["mensagem"])
+        self.assertTrue({iso_transp.id, iso_espiras.id, self.iso_principal.id}.issubset(ids_roebel))
+        self.assertEqual(form_roebel.selecoes_legadas_incompativeis, {})
 
-        # Rejeita salvar material apenas entre_espiras em Roebel
-        ok_incomp, resp_incomp = salvar_secao_prontuario(
+        # Salva livremente qualquer isolação ativa e permite limpar (não preencher)
+        ok_livre, resp_livre = salvar_secao_prontuario(
             self.maq,
             "fabricacao",
             {"isolacao_condutores": str(iso_espiras.id)},
             posicao="topo",
         )
-        self.assertFalse(ok_incomp)
-        self.assertIn("isolacao_condutores", resp_incomp["errors"])
+        self.assertTrue(ok_livre, resp_livre)
 
-        # Permite limpar (não preencher) inclusive quando havia seleção legada incompatível
         ok_vazio, resp_vazio = salvar_secao_prontuario(
             self.maq,
             "fabricacao",
@@ -1001,13 +1235,22 @@ class FiltroFinalidadeMaquinasTests(TestCase):
         self.assertIsNone(mat_roebel.isolacao_entre_colunas_id)
         self.assertIsNone(mat_roebel.n_transposicao)
 
-        # Multiespiras (unica): Isolação entre espiras aceita apenas "entre_espiras", excluindo "condutores"
+        # Serialização do prontuário expõe metadados material_selecao para o seletor unificado
+        payload = serializar_prontuario_completo(self.maq, "fabricacao")
+        aba_fab = next(t for t in payload["tabs"] if t["id"] == "fabricacao")
+        campos_fab = [f for sec in aba_fab["sections"] for f in sec["fields"]]
+        campo_iso = next(c for c in campos_fab if c["name"] == "isolacao_principal")
+        self.assertEqual(campo_iso["material_selecao"]["contexto"], "isolacao")
+        self.assertTrue(campo_iso["material_selecao"]["suporta_busca_medidas"])
+        self.assertIn("/materiais/api/selecao/", campo_iso["material_selecao"]["api_url"])
+
+        # Multiespiras (unica): todas as isolações ativas elegíveis e limpeza livre
         maq_multi = Maquina.objects.create(numero_serie="MAQ-FIN-MULTI-001")
         DadosEstator.objects.create(maquina=maq_multi, tipo_bobina="multiespiras")
         mat_multi = MateriaisBobinagemRoebel.objects.create(maquina=maq_multi, posicao="unica")
         form_multi = MateriaisBobinagemRoebelForm(instance=mat_multi)
         ids_multi = set(form_multi.fields["isolacao_condutores"].queryset.values_list("id", flat=True))
-        self.assertEqual(ids_multi, {iso_espiras.id})
+        self.assertTrue({iso_transp.id, iso_espiras.id}.issubset(ids_multi))
 
         ok_multi_vazio, resp_multi_vazio = salvar_secao_prontuario(
             maq_multi,
@@ -1521,8 +1764,8 @@ class IsolacaoEntreColunasProntuarioTests(TestCase):
         self.assertIsNotNone(campo_col)
         self.assertTrue(campo_col["calculavel"])
         metricas = {m["label"]: m["valor"] for m in campo_col["metricas"]}
-        self.assertEqual(metricas["Metros necessários"], "16,5 m")
-        self.assertEqual(metricas["Com margem"], "18 m")
+        self.assertEqual(metricas["Metros necessários"], "11,44 m")
+        self.assertEqual(metricas["Com margem"], "12,48 m")
 
         resp = self.client.get(reverse("maquinas:api_listagem_materiais", args=[maq.pk]))
         self.assertEqual(resp.status_code, 200)
@@ -1530,14 +1773,14 @@ class IsolacaoEntreColunasProntuarioTests(TestCase):
         item_col = next((i for i in itens if i["aplicacao"] == "Isolação entre colunas"), None)
         self.assertIsNotNone(item_col)
         self.assertEqual(item_col["unidade"], "m")
-        self.assertEqual(item_col["qtd_calculada"], 16.5)
-        self.assertEqual(item_col["qtd_recomendada"], 18.0)
+        self.assertEqual(item_col["qtd_calculada"], 11.44)
+        self.assertEqual(item_col["qtd_recomendada"], 12.48)
 
         # Em Multiespiras não deve aparecer
         maq_m = Maquina.objects.create(numero_serie="PRONT-IEC-MULT")
         DadosEstator.objects.create(
             maquina=maq_m, tipo_bobina="multiespiras", tipo_bobinado="imbricado",
-            numero_bobinas=12, numero_espiras_bobina=4, numero_condutores_por_espira=2,
+            numero_bobinas=12, numero_espiras_por_bobina=4, numero_condutores_por_espira=2,
         )
         DadosGeometricosMaquina.objects.create(
             maquina=maq_m, ranhura_a=Decimal("60"), ranhura_b=Decimal("20"), ranhura_c=Decimal("50"),
@@ -1552,3 +1795,652 @@ class IsolacaoEntreColunasProntuarioTests(TestCase):
         self.assertNotIn("isolacao_entre_colunas", previa_m["campos"])
         resp_m = self.client.get(reverse("maquinas:api_listagem_materiais", args=[maq_m.pk]))
         self.assertFalse(any(i["aplicacao"] == "Isolação entre colunas" for i in resp_m.json()["itens"]))
+
+
+class ProcessoImpregnacaoProntuarioTests(TestCase):
+    """Valida a integração do processo de impregnação no Prontuário de Máquinas."""
+
+    def setUp(self):
+        from django.contrib.auth import get_user_model
+        from materiais.models import TipoFitaIsolante
+
+        User = get_user_model()
+        self.user = User.objects.create_user(username="pront_imp_user", password="123")
+        self.client.force_login(self.user)
+
+        self.cond = Condutor.objects.create(
+            codigo_material="PRONT-IMP-COND",
+            nome="Cobre Pront Imp",
+            largura_mm=Decimal("5.0"),
+            altura_mm=Decimal("2.0"),
+            largura_isolacao_mm=Decimal("5.5"),
+            altura_isolacao_mm=Decimal("2.5"),
+            densidade_kg_m3=Decimal("8900"),
+            ativo=True,
+        )
+        self.fita_prepreg = Isolacao.objects.create(
+            codigo_material="PRONT-IMP-PRE",
+            nome="DMI Prepreg 0,20",
+            categoria=Isolacao.Categoria.FITA_MICA,
+            tipo_fita_isolante=TipoFitaIsolante.PREPREG,
+            espessura_mm=Decimal("0.20"),
+            largura_mm=Decimal("25"),
+            comprimento_rolo_m=Decimal("30"),
+            ativo=True,
+        )
+        self.fita_mica_seca = Isolacao.objects.create(
+            codigo_material="PRONT-IMP-MS",
+            nome="Mica Seca 0,20",
+            categoria=Isolacao.Categoria.FITA_MICA,
+            tipo_fita_isolante=TipoFitaIsolante.MICA_SECA,
+            espessura_mm=Decimal("0.20"),
+            largura_mm=Decimal("25"),
+            comprimento_rolo_m=Decimal("50"),
+            ativo=True,
+        )
+        self.fita_sem_class = Isolacao.objects.create(
+            codigo_material="PRONT-IMP-NC",
+            nome="Fita Sem Classificação",
+            categoria=Isolacao.Categoria.FITA_MICA,
+            tipo_fita_isolante="",
+            espessura_mm=Decimal("0.20"),
+            largura_mm=Decimal("25"),
+            comprimento_rolo_m=Decimal("30"),
+            ativo=True,
+        )
+
+    def _criar_maquina_roebel(self, serie: str, tensao_v: Decimal | None, processo: str = "", barras_iguais: bool = True):
+        maq = Maquina.objects.create(numero_serie=serie, tensao_v=tensao_v)
+        est = DadosEstator.objects.create(
+            maquina=maq,
+            tipo_bobina="barra_roebel",
+            tipo_bobinado="ondulado",
+            tipo_construcao_roebel="simples",
+            barras_topo_fundo_iguais=barras_iguais,
+            numero_barras_fundo=20,
+            numero_barras_topo=20,
+            condutores_barra_fundo=10,
+            condutores_barra_topo=10,
+            processo_impregnacao=processo,
+        )
+        DadosGeometricosMaquina.objects.create(
+            maquina=maq,
+            ranhura_a=Decimal("80"),
+            ranhura_b=Decimal("18.40"),
+            ranhura_c=Decimal("70"),
+            folga_ranhura=Decimal("0.80"),
+        )
+        DadosConstrutivosBobina.objects.create(
+            maquina=maq,
+            barras_topo_fundo_iguais=barras_iguais,
+            topo_l=Decimal("1000"), topo_a=Decimal("200"), topo_b=Decimal("200"),
+            topo_c=Decimal("50"), topo_d=Decimal("50"),
+            fundo_l=Decimal("1000"), fundo_a=Decimal("200"), fundo_b=Decimal("200"),
+            fundo_c=Decimal("50"), fundo_d=Decimal("50"),
+        )
+        return maq, est
+
+    def test_serializacao_etapa_isolacao_barras_e_salvamento_roebel_cruzado(self):
+        from maquinas.prontuario.fabricacao import salvar_secao_fabricacao
+        from maquinas.prontuario.serializacao import serializar_prontuario_completo
+
+        maq, est = self._criar_maquina_roebel(
+            "PRONT-IMP-6600", Decimal("6600"), processo="resin_rich", barras_iguais=False
+        )
+        MateriaisBobinagemRoebel.objects.create(
+            maquina=maq, posicao="topo", condutor=self.cond, isolacao_principal=self.fita_prepreg
+        )
+        MateriaisBobinagemRoebel.objects.create(
+            maquina=maq, posicao="fundo", condutor=self.cond, isolacao_principal=self.fita_prepreg
+        )
+
+        # Serialização coloca processo_impregnacao acima de isolacao_principal em isolacao_barras
+        dados = serializar_prontuario_completo(maq, "fabricacao")
+        aba_fab = next(t for t in dados["tabs"] if t["id"] == "fabricacao")
+        pos_topo = next(p for p in aba_fab["fabricacao_positions"] if p["posicao"] == "topo")
+        etapa7 = next(s for s in pos_topo["sections"] if "isolacao_barras" in s["id"])
+        nomes_campos = [c["name"] for c in etapa7["fields"]]
+        self.assertEqual(nomes_campos[:2], ["processo_impregnacao", "isolacao_principal"])
+        self.assertEqual(etapa7["impregnacao_info"]["processo_efetivo"], "resin_rich")
+
+        # Trocar para VPI no topo sem corrigir a barra de fundo (prepreg) deve falhar sem alterar nada
+        ok_err, resp_err = salvar_secao_fabricacao(
+            maq,
+            {
+                "processo_impregnacao": "vpi",
+                "isolacao_principal": str(self.fita_mica_seca.id),
+            },
+            posicao="topo",
+        )
+        self.assertFalse(ok_err)
+        self.assertIn("outra_posicao_isolacao_principal", resp_err.get("errors", {}))
+        est.refresh_from_db()
+        self.assertEqual(est.processo_impregnacao, "resin_rich")
+
+        # Enviando correção simultânea da outra posição (outra_posicao_isolacao_principal) grava tudo atomicamente
+        ok_save, _ = salvar_secao_fabricacao(
+            maq,
+            {
+                "processo_impregnacao": "vpi",
+                "isolacao_principal": str(self.fita_mica_seca.id),
+                "outra_posicao_isolacao_principal": str(self.fita_mica_seca.id),
+            },
+            posicao="topo",
+        )
+        self.assertTrue(ok_save)
+        est.refresh_from_db()
+        self.assertEqual(est.processo_impregnacao, "vpi")
+        mat_topo = MateriaisBobinagemRoebel.objects.get(maquina=maq, posicao="topo")
+        mat_fundo = MateriaisBobinagemRoebel.objects.get(maquina=maq, posicao="fundo")
+        self.assertEqual(mat_topo.isolacao_principal_id, self.fita_mica_seca.id)
+        self.assertEqual(mat_fundo.isolacao_principal_id, self.fita_mica_seca.id)
+
+    def test_13800v_fixa_resin_rich_e_bloqueia_fita_incompativel_e_preserva_quando_omitido(self):
+        from maquinas.prontuario.fabricacao import salvar_secao_fabricacao
+        from maquinas.prontuario.bobinagem import calcular_bobinagem_dinamico
+
+        maq, est = self._criar_maquina_roebel("PRONT-IMP-13800", Decimal("13800"), processo="")
+        MateriaisBobinagemRoebel.objects.create(
+            maquina=maq, posicao="topo", condutor=self.cond, isolacao_principal=self.fita_prepreg
+        )
+        MateriaisBobinagemRoebel.objects.create(
+            maquina=maq, posicao="fundo", condutor=self.cond, isolacao_principal=self.fita_prepreg
+        )
+
+        # Tentar salvar VPI em 13.800 V é bloqueado
+        ok_vpi, _ = salvar_secao_fabricacao(
+            maq,
+            {"processo_impregnacao": "vpi", "isolacao_principal": str(self.fita_mica_seca.id)},
+            posicao="compartilhada",
+        )
+        self.assertFalse(ok_vpi)
+
+        # Tentar salvar fita sem classificação em 13.800 V é bloqueado
+        ok_nc, _ = salvar_secao_fabricacao(
+            maq,
+            {"processo_impregnacao": "resin_rich", "isolacao_principal": str(self.fita_sem_class.id)},
+            posicao="compartilhada",
+        )
+        self.assertFalse(ok_nc)
+
+        # Salvar Resin Rich com Prepreg funciona e gera prévia confirmada com compactação 65%
+        ok_rr, _ = salvar_secao_fabricacao(
+            maq,
+            {"processo_impregnacao": "resin_rich", "isolacao_principal": str(self.fita_prepreg.id)},
+            posicao="compartilhada",
+        )
+        self.assertTrue(ok_rr)
+        est.refresh_from_db()
+        self.assertEqual(est.processo_impregnacao, "resin_rich")
+
+        # Omitir processo_impregnacao do payload preserva o valor já salvo
+        ok_omit, _ = salvar_secao_fabricacao(
+            maq,
+            {"sobreposicao_iso_principal": "50"},
+            posicao="compartilhada",
+        )
+        self.assertTrue(ok_omit)
+        est.refresh_from_db()
+        self.assertEqual(est.processo_impregnacao, "resin_rich")
+
+        previa = calcular_bobinagem_dinamico(maq, posicao="topo")
+        self.assertTrue(previa["ok"])
+        campo_iso = previa["campos"]["isolacao_principal"]
+        self.assertTrue(campo_iso["calculavel"])
+        self.assertTrue(campo_iso["confirmado"])
+        self.assertFalse(campo_iso["provisorio"])
+        metricas_iso = {m["label"]: m["valor"] for m in campo_iso["metricas"]}
+        self.assertEqual(metricas_iso["Processo"], "Resin Rich")
+        self.assertEqual(metricas_iso["Compactação"], "65%")
+        self.assertEqual(metricas_iso["Camadas"], "13")
+        self.assertEqual(metricas_iso["Parede final est."], "3,38 mm")
+
+    def test_fundo_copiando_topo_permite_alterar_processo_e_legado_sem_processo(self):
+        from maquinas.prontuario.fabricacao import PREFIXO_COPIA_ETAPA, salvar_secao_fabricacao
+        from maquinas.prontuario.bobinagem import calcular_bobinagem_dinamico
+
+        maq, est = self._criar_maquina_roebel(
+            "PRONT-IMP-COPIA", Decimal("6600"), processo="resin_rich", barras_iguais=False
+        )
+        MateriaisBobinagemRoebel.objects.create(
+            maquina=maq, posicao="topo", condutor=self.cond, isolacao_principal=self.fita_prepreg
+        )
+        MateriaisBobinagemRoebel.objects.create(
+            maquina=maq,
+            posicao="fundo",
+            copiar_topo_campos={PREFIXO_COPIA_ETAPA + "isolacao_barras": True},
+            condutor=self.cond,
+            isolacao_principal=self.fita_prepreg,
+        )
+
+        # Alterando pela aba Fundo (que copia Topo), corrigindo a fita do Topo no mesmo salvamento
+        ok_cp, resp_cp = salvar_secao_fabricacao(
+            maq,
+            {
+                "processo_impregnacao": "manual",
+                "outra_posicao_isolacao_principal": str(self.fita_mica_seca.id),
+            },
+            posicao="fundo",
+        )
+        self.assertTrue(ok_cp, resp_cp)
+        est.refresh_from_db()
+        self.assertEqual(est.processo_impregnacao, "manual")
+        self.assertEqual(
+            MateriaisBobinagemRoebel.objects.get(maquina=maq, posicao="topo").isolacao_principal_id,
+            self.fita_mica_seca.id,
+        )
+        self.assertEqual(
+            MateriaisBobinagemRoebel.objects.get(maquina=maq, posicao="fundo").isolacao_principal_id,
+            self.fita_mica_seca.id,
+        )
+
+        # Máquina legada sem tensão nem processo: cálculo provisório, sem travar
+        maq_leg, _ = self._criar_maquina_roebel("PRONT-IMP-LEG", None, processo="")
+        MateriaisBobinagemRoebel.objects.create(
+            maquina=maq_leg, posicao="topo", condutor=self.cond, isolacao_principal=self.fita_sem_class
+        )
+        MateriaisBobinagemRoebel.objects.create(
+            maquina=maq_leg, posicao="fundo", condutor=self.cond, isolacao_principal=self.fita_sem_class
+        )
+        previa_leg = calcular_bobinagem_dinamico(maq_leg, posicao="topo")
+        self.assertTrue(previa_leg["ok"])
+        self.assertTrue(previa_leg["campos"]["isolacao_principal"]["provisorio"])
+
+    def test_edita_fita_das_cabeceiras_sem_filtro_de_processo_e_respeita_copia(self):
+        from maquinas.prontuario.persistencia import salvar_secao_prontuario
+        from maquinas.prontuario.serializacao import serializar_prontuario_completo
+
+        maq, _ = self._criar_maquina_roebel("PRONT-CAB", Decimal("13800"), "resin_rich", False)
+        for posicao in ("topo", "fundo"):
+            MateriaisBobinagemRoebel.objects.create(
+                maquina=maq, posicao=posicao, condutor=self.cond, isolacao_principal=self.fita_prepreg,
+            )
+
+        def fita_cab(posicao):
+            return MateriaisBobinagemRoebel.objects.get(maquina=maq, posicao=posicao).isolacao_principal_cabeceira
+
+        ok, resposta = salvar_secao_prontuario(
+            maq, "fabricacao", {"isolacao_principal_cabeceira": str(self.fita_mica_seca.pk)}, "topo",
+        )
+        self.assertTrue(ok, resposta)
+        self.assertEqual(fita_cab("topo"), self.fita_mica_seca)
+        self.assertIsNone(fita_cab("fundo"))
+
+        payload = serializar_prontuario_completo(maq, "fabricacao")
+        aba = next(tab for tab in payload["tabs"] if tab["id"] == "fabricacao")
+        for pos in aba["fabricacao_positions"]:
+            secao = next(sec for sec in pos["sections"] if sec["id"] == "isolacao_barras")
+            campo = next(c for c in secao["fields"] if c["name"] == "isolacao_principal_cabeceira")
+            if pos["posicao"] == "topo":
+                self.assertEqual(campo["value"], str(self.fita_mica_seca.pk))
+            else:
+                self.assertEqual(campo["display"], "Mesma fita da parte reta")
+
+        ok, resposta = salvar_secao_prontuario(
+            maq, "fabricacao", {"copiar_etapa_topo": {"etapa": "isolacao_barras", "ativo": True}}, "fundo",
+        )
+        self.assertTrue(ok, resposta)
+        self.assertEqual(fita_cab("fundo"), self.fita_mica_seca)
+
+        ok, resposta = salvar_secao_prontuario(
+            maq, "fabricacao", {"isolacao_principal_cabeceira": ""}, "topo",
+        )
+        self.assertTrue(ok, resposta)
+        self.assertIsNone(fita_cab("topo"))
+        self.assertIsNone(fita_cab("fundo"))
+
+    def test_resina_de_impregnacao_por_processo_e_copia_do_topo(self):
+        from materiais.models import ResinaVerniz
+        from maquinas.prontuario.persistencia import salvar_secao_prontuario
+        from maquinas.prontuario.serializacao import serializar_prontuario_completo
+
+        maq, estator = self._criar_maquina_roebel("PRONT-RESINA", Decimal("6600"), "vpi", False)
+        resina = ResinaVerniz.objects.create(
+            codigo_material="PRONT-RESINA-VPI", nome="Resina de teste",
+            categoria_quimica=ResinaVerniz.CategoriaQuimica.RESINA,
+        )
+        topo = MateriaisBobinagemRoebel.objects.create(maquina=maq, posicao="topo")
+        fundo = MateriaisBobinagemRoebel.objects.create(maquina=maq, posicao="fundo")
+
+        dados = serializar_prontuario_completo(maq, "fabricacao")
+        aba = next(t for t in dados["tabs"] if t["id"] == "fabricacao")
+        secao = next(s for s in aba["fabricacao_positions"][0]["sections"] if s["id"] == "isolacao_barras")
+        self.assertEqual(secao["impregnacao_info"]["processos_com_resina"], ["vpi", "manual"])
+        campo = next(c for c in secao["fields"] if c["name"] == "resina_impregnacao")
+        self.assertEqual(campo["display"], "Pendente de seleção")
+        self.assertIn(str(resina.pk), [op["value"] for op in campo["options"]])
+        aba_bobinagem = next(t for t in dados["tabs"] if t["id"] == "bobinagem")
+        for posicao in aba_bobinagem["bobinagem_positions"]:
+            self.assertNotIn("resina_impregnacao", [
+                c["name"] for s in posicao["sections"] for c in s["fields"]
+            ])
+
+        ok, resposta = salvar_secao_prontuario(
+            maq, "fabricacao", {"resina_impregnacao": str(resina.pk)}, "topo",
+        )
+        self.assertTrue(ok, resposta)
+        topo.refresh_from_db()
+        self.assertEqual(topo.resina_impregnacao_id, resina.pk)
+
+        ok, resposta = salvar_secao_prontuario(
+            maq, "fabricacao", {"copiar_etapa_topo": {"etapa": "isolacao_barras", "ativo": True}}, "fundo",
+        )
+        self.assertTrue(ok, resposta)
+        fundo.refresh_from_db()
+        self.assertEqual(fundo.resina_impregnacao_id, resina.pk)
+
+        ok, resposta = salvar_secao_prontuario(
+            maq, "fabricacao", {"processo_impregnacao": "resin_rich", "resina_impregnacao": ""}, "topo",
+        )
+        self.assertTrue(ok, resposta)
+        topo.refresh_from_db()
+        self.assertEqual(topo.resina_impregnacao_id, resina.pk)
+        estator.refresh_from_db()
+        self.assertEqual(estator.processo_impregnacao, "resin_rich")
+
+        ok, resposta = salvar_secao_prontuario(
+            maq, "fabricacao", {"processo_impregnacao": "manual", "resina_impregnacao": str(self.cond.pk)}, "topo",
+        )
+        self.assertFalse(ok, resposta)
+        self.assertIn("resina_impregnacao", resposta["errors"])
+        estator.refresh_from_db()
+        self.assertEqual(estator.processo_impregnacao, "resin_rich")
+
+        ok, resposta = salvar_secao_prontuario(
+            maq, "fabricacao", {"processo_impregnacao": "manual", "resina_impregnacao": ""}, "topo",
+        )
+        self.assertTrue(ok, resposta)
+        topo.refresh_from_db()
+        fundo.refresh_from_db()
+        self.assertIsNone(topo.resina_impregnacao_id)
+        self.assertIsNone(fundo.resina_impregnacao_id)
+
+    def test_prontuario_bloqueia_revestimento_em_resina_impregnacao_e_expoe_contexto(self):
+        from django.test import override_settings
+        from materiais.models import AptidaoTecnicaMaterial, ResinaVerniz
+        from maquinas.prontuario.fabricacao import salvar_secao_fabricacao
+        from maquinas.prontuario.serializacao import serializar_prontuario_completo
+
+        maq, est = self._criar_maquina_roebel("PRONT-CTX-6600", Decimal("6600"), processo="vpi")
+        MateriaisBobinagemRoebel.objects.create(
+            maquina=maq, posicao="topo", condutor=self.cond, isolacao_principal=self.fita_mica_seca
+        )
+        MateriaisBobinagemRoebel.objects.create(
+            maquina=maq, posicao="fundo", condutor=self.cond, isolacao_principal=self.fita_mica_seca
+        )
+        tinta_ac = ResinaVerniz.objects.create(
+            codigo_material="PRONT-TINTA-AC",
+            nome="Tinta Anti-corona Pront",
+            categoria_quimica=ResinaVerniz.CategoriaQuimica.TINTA,
+            finalidades=[ResinaVerniz.Finalidade.CONDUTIVO],
+            ativo=True,
+        )
+        resina_vpi = ResinaVerniz.objects.create(
+            codigo_material="PRONT-RES-VPI",
+            nome="Resina VPI Pront",
+            categoria_quimica=ResinaVerniz.CategoriaQuimica.RESINA,
+            ativo=True,
+        )
+
+        # POST adulterado tentando salvar tinta anti-corona em resina_impregnacao é bloqueado
+        ok_tinta, resp_tinta = salvar_secao_fabricacao(
+            maq, {"resina_impregnacao": str(tinta_ac.pk)}, posicao="topo",
+        )
+        self.assertFalse(ok_tinta)
+        self.assertIn("resina_impregnacao", resp_tinta.get("errors", {}))
+
+        # Serialização inclui aplicacao e processo em material_selecao e preserva cabeceira
+        dados = serializar_prontuario_completo(maq, "fabricacao")
+        aba_fab = next(t for t in dados["tabs"] if t["id"] == "fabricacao")
+        pos_topo = next(p for p in aba_fab["fabricacao_positions"] if p["posicao"] == "topo")
+        etapa7 = next(s for s in pos_topo["sections"] if s["id"] == "isolacao_barras")
+        campos_por_nome = {c["name"]: c for c in etapa7["fields"]}
+        self.assertEqual(campos_por_nome["isolacao_principal"]["material_selecao"]["aplicacao"], "isolacao_reta")
+        self.assertEqual(campos_por_nome["isolacao_principal"]["material_selecao"]["processo"], "vpi")
+        self.assertEqual(campos_por_nome["isolacao_principal_cabeceira"]["material_selecao"]["aplicacao"], "isolacao_cabeceiras")
+        self.assertEqual(campos_por_nome["resina_impregnacao"]["material_selecao"]["aplicacao"], "impregnacao_principal")
+
+        # Filtro estrito bloqueia resina sem aptidão VPI; após aprovação libera
+        with override_settings(MATERIAIS_FILTRO_APTIDAO_ATIVO={"impregnacao_principal": True}):
+            ok_bloq, resp_bloq = salvar_secao_fabricacao(
+                maq, {"resina_impregnacao": str(resina_vpi.pk)}, posicao="topo",
+            )
+            self.assertFalse(ok_bloq)
+            self.assertIn("resina_impregnacao", resp_bloq.get("errors", {}))
+
+            AptidaoTecnicaMaterial.objects.create(
+                material=resina_vpi,
+                aplicacao=AptidaoTecnicaMaterial.Aplicacao.IMPREGNACAO_PRINCIPAL,
+                processo=AptidaoTecnicaMaterial.ProcessoAplicacao.VPI,
+                decisao=AptidaoTecnicaMaterial.Decisao.APTO,
+            )
+            ok_lib, _ = salvar_secao_fabricacao(
+                maq, {"resina_impregnacao": str(resina_vpi.pk)}, posicao="topo",
+            )
+            self.assertTrue(ok_lib)
+
+
+class ProntuarioPerformanceSerializacaoTests(TestCase):
+    """Cobre ausência de N+1 na serialização do prontuário e compactação HTTP sem vazamento de exceções."""
+
+    def setUp(self):
+        from django.contrib.auth import get_user_model
+        from cadastros.models import (
+            DadosConstrutivosBobina,
+            DadosGeometricosMaquina,
+            DadosPerifericos,
+            ResIsolamento,
+        )
+        from materiais.models import (
+            AptidaoTecnicaMaterial,
+            Condutor,
+            Fita,
+            Isolacao,
+            ResinaVerniz,
+            TipoFitaIsolante,
+        )
+
+        User = get_user_model()
+        self.user = User.objects.create_user(username="perf_prontuario", password="123")
+        self.client.force_login(self.user)
+
+        self.maq = Maquina.objects.create(numero_serie="PRONT-PERF-ROEBEL", tensao_v=Decimal("6600"))
+        DadosEstator.objects.create(
+            maquina=self.maq,
+            tipo_bobina="barra_roebel",
+            processo_impregnacao="vpi",
+            barras_topo_fundo_iguais=False,
+            numero_barras_topo=24,
+            numero_barras_fundo=24,
+            condutores_barra_topo=10,
+            condutores_barra_fundo=10,
+        )
+        DadosPerifericos.objects.create(maquina=self.maq)
+        DadosGeometricosMaquina.objects.create(maquina=self.maq)
+        DadosConstrutivosBobina.objects.create(maquina=self.maq)
+        ResIsolamento.objects.create(maquina=self.maq)
+
+        self.cond = Condutor.objects.create(
+            codigo_material="PERF-C1", nome="Cobre Perf 1", forma=Condutor.Forma.RETANGULAR, ativo=True
+        )
+        self.iso_ativa = Isolacao.objects.create(
+            codigo_material="PERF-I1",
+            nome="Mica Perf Ativa",
+            categoria=Isolacao.Categoria.FITA_MICA,
+            tipo_fita_isolante=TipoFitaIsolante.MICA_SECA,
+            adesivado=False,
+            ativo=True,
+        )
+        self.iso_inativa = Isolacao.objects.create(
+            codigo_material="PERF-I-INAT",
+            nome="Mica Perf Inativa",
+            categoria=Isolacao.Categoria.FITA_MICA,
+            tipo_fita_isolante=TipoFitaIsolante.MICA_SECA,
+            adesivado=False,
+            ativo=False,
+        )
+        # Material ATIVO, porém adesivado (exceção incompatível para protecao_forma_sem_adesivo)
+        self.iso_adesivada_ativa = Isolacao.objects.create(
+            codigo_material="PERF-I-ADES",
+            nome="Armalon Adesivado Legado",
+            categoria=Isolacao.Categoria.PELICULA_ANTIADERENTE,
+            adesivado=True,
+            ativo=True,
+        )
+        self.fita_cond = Fita.objects.create(
+            codigo_material="PERF-F1", nome="Fita Cond Perf", ativo=True
+        )
+        self.resina = ResinaVerniz.objects.create(
+            codigo_material="PERF-R1",
+            nome="Resina VPI Perf",
+            categoria_quimica=ResinaVerniz.CategoriaQuimica.RESINA,
+            ativo=True,
+        )
+        AptidaoTecnicaMaterial.objects.create(
+            material=self.iso_ativa,
+            aplicacao=AptidaoTecnicaMaterial.Aplicacao.ISOLACAO_RETA,
+            processo=AptidaoTecnicaMaterial.ProcessoAplicacao.VPI,
+            decisao=AptidaoTecnicaMaterial.Decisao.APTO,
+            evidencia="Ficha técnica aprovada.",
+        )
+
+        MateriaisBobinagemRoebel.objects.create(
+            maquina=self.maq,
+            posicao="topo",
+            condutor=self.cond,
+            isolacao_principal=self.iso_inativa,
+            protecao_forma_sem_adesivo=self.iso_adesivada_ativa,
+            fita_condutiva=self.fita_cond,
+            resina_impregnacao=self.resina,
+            n_transposicao=20,
+        )
+        MateriaisBobinagemRoebel.objects.create(
+            maquina=self.maq,
+            posicao="fundo",
+            condutor=self.cond,
+            isolacao_principal=self.iso_ativa,
+            protecao_forma_sem_adesivo=None,
+            n_transposicao=20,
+        )
+
+    def test_serializacao_sem_n_plus_1_e_constante_com_crescimento_do_catalogo(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        from materiais.models import AptidaoTecnicaMaterial, Isolacao
+        from maquinas.prontuario.serializacao import serializar_prontuario_completo
+
+        with CaptureQueriesContext(connection) as ctx1:
+            dados1 = serializar_prontuario_completo(self.maq, "dados_gerais")
+        qtd_antes = len(ctx1)
+
+        # Adiciona mais 15 isolações e 15 aptidões: número de queries não pode crescer (sem N+1)
+        novas_isos = [
+            Isolacao.objects.create(
+                codigo_material=f"PERF-EXTRA-{i:02d}",
+                nome=f"Isolação Extra {i}",
+                categoria=Isolacao.Categoria.FITA_MICA,
+                adesivado=False,
+                ativo=True,
+            )
+            for i in range(15)
+        ]
+        AptidaoTecnicaMaterial.objects.bulk_create([
+            AptidaoTecnicaMaterial(
+                material=iso,
+                aplicacao=AptidaoTecnicaMaterial.Aplicacao.ISOLACAO_RETA,
+                processo=AptidaoTecnicaMaterial.ProcessoAplicacao.VPI,
+                decisao=AptidaoTecnicaMaterial.Decisao.APTO,
+            )
+            for iso in novas_isos
+        ])
+
+        with CaptureQueriesContext(connection) as ctx2:
+            dados2 = serializar_prontuario_completo(self.maq, "dados_gerais")
+        qtd_depois = len(ctx2)
+
+        self.assertEqual(qtd_antes, qtd_depois)
+        self.assertLess(qtd_depois, 120)
+
+        # Contrato Python preserva options preenchido, inativo atual e aptidão pré-carregada
+        aba_fab = next(t for t in dados2["tabs"] if t["id"] == "fabricacao")
+        pos_topo = next(p for p in aba_fab["fabricacao_positions"] if p["posicao"] == "topo")
+        etapa7 = next(s for s in pos_topo["sections"] if s["id"] == "isolacao_barras")
+        campo_iso = next(c for c in etapa7["fields"] if c["name"] == "isolacao_principal")
+        self.assertIsInstance(campo_iso["options"], list)
+        self.assertIn("(Inativo — seleção atual)", campo_iso["display"])
+        op_ativa = next(op for op in campo_iso["options"] if op["value"] == str(self.iso_ativa.pk))
+        self.assertEqual(op_ativa["aptidao_status"], "apto")
+        self.assertEqual(op_ativa["aptidao_motivo"], "Ficha técnica aprovada.")
+        self.assertIn(str(self.iso_inativa.pk), [op["value"] for op in campo_iso["options"]])
+
+    def test_compactacao_http_isola_excecao_ativa_incompativel_sem_vazar_para_catalogo(self):
+        from maquinas.prontuario.serializacao import serializar_prontuario_completo
+
+        payload = serializar_prontuario_completo(self.maq, "fabricacao", compactar_opcoes=True)
+        catalogo = payload["catalogo_materiais"]
+        self.assertTrue(len(catalogo) > 0)
+
+        aba_fab = next(t for t in payload["tabs"] if t["id"] == "fabricacao")
+        pos_topo = next(p for p in aba_fab["fabricacao_positions"] if p["posicao"] == "topo")
+        pos_fundo = next(p for p in aba_fab["fabricacao_positions"] if p["posicao"] == "fundo")
+
+        etapa4_topo = next(s for s in pos_topo["sections"] if s["id"] == "cura_condutores")
+        etapa4_fundo = next(s for s in pos_fundo["sections"] if s["id"] == "cura_condutores")
+
+        campo_topo = next(c for c in etapa4_topo["fields"] if c["name"] == "protecao_forma_sem_adesivo")
+        campo_fundo = next(c for c in etapa4_fundo["fields"] if c["name"] == "protecao_forma_sem_adesivo")
+
+        # Ambos referenciam a mesma chave de catálogo compartilhado
+        self.assertIsNone(campo_topo["options"])
+        self.assertIsNone(campo_fundo["options"])
+        self.assertEqual(campo_topo["options_ref"], campo_fundo["options_ref"])
+
+        chave = campo_topo["options_ref"]
+        ids_catalogo = {op["value"] for op in catalogo[chave]}
+
+        # Exceção ativa incompatível (adesivado=True) NÃO entra no catálogo comum nem no Fundo
+        self.assertNotIn(str(self.iso_adesivada_ativa.pk), ids_catalogo)
+        self.assertIn(str(self.iso_ativa.pk), ids_catalogo)
+        self.assertEqual(
+            [op["value"] for op in (campo_topo.get("options_extra") or [])],
+            [str(self.iso_adesivada_ativa.pk)],
+        )
+        self.assertIsNone(campo_fundo.get("options_extra"))
+
+        # Material inativo na isolação principal do Topo fica isolado em options_extra
+        etapa7_topo = next(s for s in pos_topo["sections"] if s["id"] == "isolacao_barras")
+        etapa7_fundo = next(s for s in pos_fundo["sections"] if s["id"] == "isolacao_barras")
+        iso_topo = next(c for c in etapa7_topo["fields"] if c["name"] == "isolacao_principal")
+        iso_fundo = next(c for c in etapa7_fundo["fields"] if c["name"] == "isolacao_principal")
+        self.assertNotIn(str(self.iso_inativa.pk), {op["value"] for op in catalogo[iso_topo["options_ref"]]})
+        self.assertEqual(
+            [op["value"] for op in (iso_topo.get("options_extra") or [])],
+            [str(self.iso_inativa.pk)],
+        )
+        self.assertIsNone(iso_fundo.get("options_extra"))
+
+        # Campos de seleção simples continuam com options inline
+        proc_campo = next(c for c in etapa7_topo["fields"] if c["name"] == "processo_impregnacao")
+        self.assertIsInstance(proc_campo["options"], list)
+        self.assertNotIn("options_ref", proc_campo)
+
+    def test_views_http_prontuario_retornam_catalogo_compactado(self):
+        resp_get = self.client.get(reverse("maquinas:home", args=[self.maq.pk]))
+        self.assertEqual(resp_get.status_code, 200)
+        initial_data = resp_get.context["initial_data"]
+        self.assertIn("catalogo_materiais", initial_data)
+        self.assertTrue(len(initial_data["catalogo_materiais"]) > 0)
+
+        resp_post = self.client.post(
+            reverse("maquinas:api_prontuario_salvar", args=[self.maq.pk]),
+            data=json.dumps({
+                "tab_id": "fabricacao",
+                "posicao": "fundo",
+                "fields": {"isolacao_principal": str(self.iso_ativa.pk)},
+            }),
+            content_type="application/json",
+        )
+        self.assertEqual(resp_post.status_code, 200)
+        body = resp_post.json()
+        self.assertIn("catalogo_materiais", body)
+        self.assertTrue(len(body["catalogo_materiais"]) > 0)

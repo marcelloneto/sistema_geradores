@@ -1,0 +1,38 @@
+<aside class="projetos-lateral" id="menu-projeto">
+  <a class="projetos-marca" href="{% url 'portal:projetos:entrada' %}">Projetos</a>
+  <details class="projetos-seletor" data-projetos-seletor>
+    <summary>
+      <span class="projetos-contexto">Ordem de serviço</span>
+      <strong>{% if ordem %}{{ ordem.numero }}{% else %}Todos os projetos{% endif %}</strong>
+    </summary>
+    <div class="projetos-seletor-opcoes">
+      <a class="projetos-ver-ordens" href="{{ url_todos }}"{% if not ordem and secao != "ordens" %} aria-current="true"{% endif %}>Todos os projetos</a>
+      <div data-busca-os hidden>
+        <label for="buscar-os-projetos" class="projetos-visualmente-oculto">Buscar OS por número, nome, cliente ou usina</label>
+        <input type="search" id="buscar-os-projetos" autocomplete="off" placeholder="Buscar OS..." maxlength="150"
+               data-url="{% url 'portal:projetos:buscar_ordens' %}" data-secao="{{ secao_busca }}">
+        <p class="projetos-contexto" data-busca-status aria-live="polite"></p>
+        <ul class="projetos-resultados" data-busca-resultados></ul>
+        <button type="button" class="projetos-botao projetos-carregar" data-busca-mais hidden>Mostrar mais OS</button>
+      </div>
+      <ul class="projetos-resultados" data-ordens-recentes>
+        {% if recentes %}<li class="projetos-contexto">Recentes</li>{% endif %}
+        {% for recente in recentes %}
+          <li>
+            {% url 'portal:projetos:secao' recente.pk secao_busca as url_recente %}
+            <a href="{{ url_recente }}"{% if recente.pk == ordem.pk %} aria-current="true"{% endif %}>
+              <strong>{{ recente.numero }}</strong><span>{{ recente.nome|default:recente.cliente.nome }}</span>
+            </a>
+          </li>
+        {% endfor %}
+      </ul>
+      <a class="projetos-ver-ordens" href="{% url 'portal:projetos:ordens' %}">Ver lista de OS</a>
+    </div>
+  </details>
+
+  <nav class="projetos-secoes" aria-label="Seções do projeto">
+    {% for chave, rotulo, destino in menu %}
+      <a href="{{ destino }}"{% if chave == secao %} aria-current="page"{% endif %}>{{ rotulo }}</a>
+    {% endfor %}
+  </nav>
+</aside>

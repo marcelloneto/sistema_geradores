@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { AlertTriangle, CheckCircle2, FileVideo, Plus, RotateCcw, Upload, X } from 'lucide-react'
 import { fotosApi } from '../services/fotosApi'
+import { useAvisoSaida } from '../../../utils/useAvisoSaida'
 import { ACEITE_UPLOAD_MIDIA, arquivoMidiaAceito, ehVideoMp4, formatarTamanho } from '../media'
 import type { EtapaFoto, Fotografo, ServicoFoto } from '../types'
 
@@ -130,6 +131,7 @@ export function UploadFotosModal({
   const [progresso, setProgresso] = useState(0)
   const [loteAtualInfo, setLoteAtualInfo] = useState('')
   const [enviando, setEnviando] = useState(false)
+  useAvisoSaida(enviando || salvandoServico || itens.some((item) => item.status === 'pendente' || item.status === 'erro'))
   const [arrastando, setArrastando] = useState(false)
   const [erro, setErro] = useState('')
   const [jaEnviouAlgum, setJaEnviouAlgum] = useState(false)

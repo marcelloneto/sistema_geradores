@@ -25,6 +25,7 @@ from fotos.services.storage_service import (
     renomear_pasta_servico,
 )
 from fotos.views.utils import ler_json, mensagens_validacao
+from portal.projetos.contexto import url_secao
 
 
 def _erro(mensagem: str, status: int = 400):
@@ -56,9 +57,13 @@ def api_os(request):
         page = paginador.page(pagina)
     except EmptyPage:
         page = paginador.page(paginador.num_pages or 1)
+    resultados = [serializar_os(ordem) for ordem in page.object_list]
+    if request.GET.get("contexto") == "projetos":
+        for resultado in resultados:
+            resultado["url_galeria"] = url_secao("fotos", resultado["id"])
     return JsonResponse(
         {
-            "results": [serializar_os(ordem) for ordem in page.object_list],
+            "results": resultados,
             "count": paginador.count,
             "page": page.number,
             "page_size": tamanho,

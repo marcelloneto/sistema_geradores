@@ -201,18 +201,38 @@ class ListagemMateriaisMaquinaApiView(View):
                             casas=3,
                         )
 
-            res_iso_princ = getattr(base, "resultado_iso_principal", None) or {}
-            if res_iso_princ.get("calculavel"):
-                rolos = int(cons.get("iso_principal_rolos_total") or 0)
-                adicionar_item(
-                    "Isolamento & Fitas",
-                    "Isolação Principal (Prepreg)",
-                    res_iso_princ.get("material"),
-                    cons.get("iso_principal_metros_total"),
-                    cons.get("iso_principal_metros_margem"),
-                    "m",
-                    f"{rolos} rolo(s)" if rolos > 0 else "",
-                )
+            for chave in ("iso_principal", "iso_principal_cabeceira"):
+                por_lado = [
+                    (rotulo, getattr(lado, f"resultado_{chave}", None) or {})
+                    for rotulo, lado in (("Barra de Fundo", fundo), ("Barra de Topo", topo))
+                ]
+                validos = [(rotulo, res) for rotulo, res in por_lado if res.get("calculavel")]
+                if not validos:
+                    continue
+
+                mesmo_insumo = len({
+                    (res["material"].pk, res.get("trecho_isolacao"), res.get("provisorio"))
+                    for _, res in validos
+                }) == 1
+                linhas = validos[:1] if mesmo_insumo else validos
+                for rotulo, res in linhas:
+                    usar_total = mesmo_insumo
+                    trecho = res.get("trecho_isolacao")
+                    aplicacao = f"Isolação principal — {trecho}" if trecho else "Isolação principal"
+                    if not is_multiespira and (not usar_total or len(validos) == 1):
+                        aplicacao = f"{aplicacao} — {rotulo}"
+                    if res.get("provisorio"):
+                        aplicacao = f"{aplicacao} (quantitativo provisório)"
+                    rolos = int((cons.get(f"{chave}_rolos_total") if usar_total else res.get("rolos_total_margem")) or 0)
+                    adicionar_item(
+                        "Isolamento & Fitas",
+                        aplicacao,
+                        res.get("material"),
+                        cons.get(f"{chave}_metros_total") if usar_total else res.get("metros_total"),
+                        cons.get(f"{chave}_metros_margem") if usar_total else res.get("metros_total_margem"),
+                        "m",
+                        f"{rolos} rolo(s)" if rolos > 0 else "",
+                    )
 
             res_fita_cond = getattr(base, "resultado_fita_condutiva", None) or {}
             if res_fita_cond.get("calculavel"):

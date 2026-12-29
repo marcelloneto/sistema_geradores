@@ -498,22 +498,78 @@ export function ResumoConsolidadoLista({
       unidadePrincipal: cons.protecao_forma_sem_adesivo_unidade_principal,
     })
 
-    addMetros({
-      key: 'iso_principal',
-      grupo: 'fabricacao',
-      etapaNumero: 7,
-      etapaNome: 'Isolação das barras',
-      item: 'Isolação principal',
-      materialKey: 'iso_principal',
-      resultadoKey: 'resultado_iso_principal',
-      calcVal: cons.iso_principal_metros_total,
-      margVal: cons.iso_principal_metros_margem,
-      rolosVal: cons.iso_principal_rolos_total,
-      kgCalcVal: cons.iso_principal_kg_total,
-      kgMargVal: cons.iso_principal_kg_margem,
-      metrosPorKgVal: cons.iso_principal_metros_por_kg,
-      unidadePrincipal: cons.iso_principal_unidade_principal,
-    })
+    const isolacoesPrincipais = [
+      { id: 'iso_principal', nome: 'Isolação principal' },
+      { id: 'iso_principal_cabeceira', nome: 'Isolação principal — Cabeceiras' },
+    ]
+    for (const { id, nome } of isolacoesPrincipais) {
+      const resultadoKey = `resultado_${id}`
+      const isoPrincipalInfo = nomeMaterialLados(calculos, id, resultadoKey)
+      const titulo = id === 'iso_principal' && isoPrincipalInfo.resultadoBase?.trecho_isolacao === 'Parte reta'
+        ? 'Isolação principal — Parte reta'
+        : nome
+      if (isoPrincipalInfo.temCalculo && isoPrincipalInfo.nome) {
+        const idxAntesIso = itens.length
+        addMetros({
+          key: id,
+          grupo: 'fabricacao',
+          etapaNumero: 7,
+          etapaNome: 'Isolação das barras',
+          item: titulo,
+          materialKey: id,
+          resultadoKey,
+          calcVal: cons[`${id}_metros_total`],
+          margVal: cons[`${id}_metros_margem`],
+          rolosVal: cons[`${id}_rolos_total`],
+          kgCalcVal: cons[`${id}_kg_total`],
+          kgMargVal: cons[`${id}_kg_margem`],
+          metrosPorKgVal: cons[`${id}_metros_por_kg`],
+          unidadePrincipal: cons[`${id}_unidade_principal`],
+        })
+        const linhaIso = itens[idxAntesIso]
+        if (!linhaIso) continue
+
+        const resIso = isoPrincipalInfo.resultadoBase || {}
+        const partesProc: string[] = []
+        if (resIso.processo_impregnacao_label) {
+          partesProc.push(String(resIso.processo_impregnacao_label))
+        }
+        if (resIso.compactacao_texto) {
+          partesProc.push(`Compactação: ${resIso.compactacao_texto}`)
+        }
+        const nCamadasIso = resIso.n_camadas ?? resIso.camadas
+        if (nCamadasIso) {
+          partesProc.push(`${nCamadasIso} camadas`)
+        }
+        if (resIso.espessura_final_estimada_mm !== null && resIso.espessura_final_estimada_mm !== undefined) {
+          partesProc.push(`Parede final est. ${fmt2(resIso.espessura_final_estimada_mm)} mm`)
+        }
+        if (partesProc.length) {
+          linhaIso.detalheFita = linhaIso.detalheFita
+            ? `${partesProc.join(' • ')} — ${linhaIso.detalheFita}`
+            : partesProc.join(' • ')
+        }
+        if (resIso.provisorio || (id === 'iso_principal' && cons.iso_principal_provisorio)) {
+          const avisoProv = resIso.aviso_provisorio || 'Cálculo provisório da isolação principal.'
+          linhaIso.aviso = linhaIso.aviso ? `${avisoProv} ${linhaIso.aviso}` : avisoProv
+        }
+      } else if (isoPrincipalInfo.nome) {
+        const resIsoPendente = calculos?.fundo?.[resultadoKey] || calculos?.topo?.[resultadoKey] || {}
+        if (resIsoPendente.motivo_indisponivel) {
+          itens.push({
+            key: id,
+            grupo: 'fabricacao',
+            etapaNumero: 7,
+            etapaNome: 'Isolação das barras',
+            item: titulo,
+            material: isoPrincipalInfo.nome,
+            calculado: '—',
+            recomendado: 'Indisponível',
+            aviso: String(resIsoPendente.motivo_indisponivel),
+          })
+        }
+      }
+    }
 
     addMetros({
       key: 'armalon',
@@ -872,17 +928,34 @@ export function ResumoConsolidadoLista({
     }
 
     // --- BOBINAGEM ---
-    addQuimico({
-      key: 'resina_cy',
-      grupo: 'bobinagem',
-      etapaNome: 'Bobinagem',
-      item: 'Resina de impregnação (CY)',
-      materialKey: 'resina_cy',
-      resultadoKey: 'resultado_resina_cy',
-      calcVal: cons.resina_cy_kg_total,
-      margVal: cons.resina_cy_kg_margem,
-      componentesVal: cons.resina_cy_componentes,
-    })
+    const resCyBase = calculos?.fundo?.resultado_resina_cy || calculos?.topo?.resultado_resina_cy || {}
+    if (!resCyBase.omitido_por_processo) {
+      const cyInfo = nomeMaterialLados(calculos, 'resina_cy', 'resultado_resina_cy')
+      if (cyInfo.temCalculo && cyInfo.nome) {
+        addQuimico({
+          key: 'resina_cy',
+          grupo: 'bobinagem',
+          etapaNome: 'Bobinagem',
+          item: 'Resina de impregnação (CY)',
+          materialKey: 'resina_cy',
+          resultadoKey: 'resultado_resina_cy',
+          calcVal: cons.resina_cy_kg_total,
+          margVal: cons.resina_cy_kg_margem,
+          componentesVal: cons.resina_cy_componentes,
+        })
+      } else if (cyInfo.nome && resCyBase.quantidade_pendente) {
+        itens.push({
+          key: 'resina_cy',
+          grupo: 'bobinagem',
+          etapaNome: 'Bobinagem',
+          item: 'Resina de impregnação (CY)',
+          material: cyInfo.nome,
+          calculado: '—',
+          recomendado: 'Quantitativo pendente',
+          aviso: String(resCyBase.motivo_indisponivel || 'Dosagem para VPI / Impregnação manual pendente de definição.'),
+        })
+      }
+    }
 
     const massaInfo = nomeMaterialLados(calculos, 'massa_condutiva', 'resultado_massa_condutiva')
     if (massaInfo.temCalculo && massaInfo.nome) {
@@ -988,6 +1061,14 @@ export function ResumoConsolidadoLista({
           {lote?.modo === 'simulado' && (
             <span className="rounded-lg bg-amber-100 px-2.5 py-1.5 font-semibold text-amber-900">
               Lote simulado
+            </span>
+          )}
+          {calculos?.impregnacao?.processo_efetivo_label && (
+            <span className="rounded-lg bg-indigo-50 px-3 py-1.5 font-semibold text-indigo-800">
+              {calculos.impregnacao.processo_efetivo_label}
+              {calculos.impregnacao.compactacao_texto
+                ? ` • Compactação: ${calculos.impregnacao.compactacao_texto}`
+                : ''}
             </span>
           )}
           <span className="rounded-lg bg-amber-50 px-3 py-1.5 font-mono font-bold text-amber-800">

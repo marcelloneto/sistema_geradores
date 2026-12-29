@@ -1,7 +1,7 @@
 import json
 
 from django.contrib import messages
-from django.http import JsonResponse
+from django.http import Http404, JsonResponse
 from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.decorators import method_decorator
@@ -18,6 +18,9 @@ from cadastros.models import (
     ResIsolamento,
 )
 
+from portal.projetos.contexto import maquinas_da_os, ordem_por_parametro, url_com_consulta, url_prontuario
+from portal.projetos.layout import preparar_layout
+
 from ..forms import (
     DadosBobinaForm,
     DadosEnsaiosForm,
@@ -29,11 +32,36 @@ from ..forms import (
 )
 
 
+def _escopo_prontuario(request, maquina):
+    ordem = ordem_por_parametro(request)
+    maquinas = maquinas_da_os(ordem) if ordem else []
+    if ordem and not any(item.pk == maquina.pk for item in maquinas):
+        raise Http404("A máquina não pertence à OS informada.")
+    return ordem, maquinas
+
+
+def _retorno_prontuario(rota, maquina, ordem):
+    if ordem:
+        return redirect(url_com_consulta(rota, args=[maquina.pk], projeto_os=ordem.pk))
+    return redirect(rota, pk=maquina.pk)
+
+
 def _render_prontuario_react(request, pk, active_tab: str):
     from ..prontuario_service import serializar_prontuario_completo
 
     maquina = get_object_or_404(Maquina.objects.select_related("cliente", "usina"), pk=pk)
-    initial_data = serializar_prontuario_completo(maquina, active_tab)
+    ordem, maquinas = _escopo_prontuario(request, maquina)
+    if ordem:
+        preparar_layout(
+            request, "prontuarios", ordem, maquina_id=maquina.pk,
+            maquinas=[
+                {"id": item.pk, "serie": item.numero_serie, "url": url_prontuario(ordem, item),
+                 "principal": item.pk == ordem.maquina_id}
+                for item in maquinas
+            ],
+        )
+
+    initial_data = serializar_prontuario_completo(maquina, active_tab, compactar_opcoes=True)
     initial_data["csrf_token"] = get_token(request)
     return render(
         request,
@@ -49,11 +77,12 @@ class MaquinaHomeView(View):
 
     def post(self, request, pk):
         maquina = get_object_or_404(Maquina, pk=pk)
+        ordem, _ = _escopo_prontuario(request, maquina)
         form = DadosMaquinaForm(request.POST, instance=maquina)
         if form.is_valid():
             form.save()
             messages.success(request, "Dados gerais da máquina atualizados com sucesso.")
-            return redirect("maquinas:home", pk=maquina.id)
+            return _retorno_prontuario("maquinas:home", maquina, ordem)
         return _render_prontuario_react(request, pk, "dados_gerais")
 
 
@@ -64,12 +93,13 @@ class EstatorView(View):
 
     def post(self, request, pk):
         maquina = get_object_or_404(Maquina, pk=pk)
+        ordem, _ = _escopo_prontuario(request, maquina)
         dados, _ = DadosEstator.objects.get_or_create(maquina=maquina)
         form = DadosEstatorForm(request.POST, instance=dados)
         if form.is_valid():
             form.save()
             messages.success(request, "Dados do estator atualizados com sucesso.")
-            return redirect("maquinas:estator", pk=maquina.id)
+            return _retorno_prontuario("maquinas:estator", maquina, ordem)
         return _render_prontuario_react(request, pk, "estator")
 
 
@@ -80,12 +110,13 @@ class GeometricosView(View):
 
     def post(self, request, pk):
         maquina = get_object_or_404(Maquina, pk=pk)
+        ordem, _ = _escopo_prontuario(request, maquina)
         dados, _ = DadosGeometricosMaquina.objects.get_or_create(maquina=maquina)
         form = DadosGeometricosForm(request.POST, instance=dados)
         if form.is_valid():
             form.save()
             messages.success(request, "Dados geométricos atualizados com sucesso.")
-            return redirect("maquinas:geometricos", pk=maquina.id)
+            return _retorno_prontuario("maquinas:geometricos", maquina, ordem)
         return _render_prontuario_react(request, pk, "geometricos")
 
 
@@ -96,12 +127,13 @@ class PerifericosView(View):
 
     def post(self, request, pk):
         maquina = get_object_or_404(Maquina, pk=pk)
+        ordem, _ = _escopo_prontuario(request, maquina)
         dados, _ = DadosPerifericos.objects.get_or_create(maquina=maquina)
         form = DadosPerifericosForm(request.POST, instance=dados)
         if form.is_valid():
             form.save()
             messages.success(request, "Dados periféricos atualizados com sucesso.")
-            return redirect("maquinas:perifericos", pk=maquina.id)
+            return _retorno_prontuario("maquinas:perifericos", maquina, ordem)
         return _render_prontuario_react(request, pk, "perifericos")
 
 
@@ -112,12 +144,13 @@ class EnsaiosView(View):
 
     def post(self, request, pk):
         maquina = get_object_or_404(Maquina, pk=pk)
+        ordem, _ = _escopo_prontuario(request, maquina)
         dados, _ = ResIsolamento.objects.get_or_create(maquina=maquina)
         form = DadosEnsaiosForm(request.POST, instance=dados)
         if form.is_valid():
             form.save()
             messages.success(request, "Dados de ensaios atualizados com sucesso.")
-            return redirect("maquinas:ensaios", pk=maquina.id)
+            return _retorno_prontuario("maquinas:ensaios", maquina, ordem)
         return _render_prontuario_react(request, pk, "ensaios")
 
 
@@ -128,12 +161,13 @@ class ConstrutivosView(View):
 
     def post(self, request, pk):
         maquina = get_object_or_404(Maquina, pk=pk)
+        ordem, _ = _escopo_prontuario(request, maquina)
         dados, _ = DadosConstrutivosBobina.objects.get_or_create(maquina=maquina)
         form = DadosBobinaForm(request.POST, instance=dados)
         if form.is_valid():
             form.save()
             messages.success(request, "Dados construtivos da bobina atualizados com sucesso.")
-            return redirect("maquinas:construtivos", pk=maquina.id)
+            return _retorno_prontuario("maquinas:construtivos", maquina, ordem)
         return _render_prontuario_react(request, pk, "construtivos")
 
 
@@ -144,12 +178,13 @@ class BobinagemRoebelView(View):
 
     def post(self, request, pk):
         maquina = get_object_or_404(Maquina, pk=pk)
+        ordem, _ = _escopo_prontuario(request, maquina)
         dados, _ = MateriaisBobinagemRoebel.objects.get_or_create(maquina=maquina, posicao="topo")
         form = MateriaisBobinagemRoebelForm(request.POST, instance=dados)
         if form.is_valid():
             form.save()
             messages.success(request, "Materiais de bobinagem atualizados com sucesso.")
-            return redirect("maquinas:bobinagem_roebel", pk=maquina.id)
+            return _retorno_prontuario("maquinas:bobinagem_roebel", maquina, ordem)
         return _render_prontuario_react(request, pk, "bobinagem")
 
 
@@ -185,6 +220,7 @@ class ProntuarioSalvarApiView(View):
             fields_data,
             posicao=posicao,
             copiar_topo_campos=copiar_topo_campos,
+            compactar_opcoes=True,
         )
         return JsonResponse(resp_data, status=200 if ok else 400)
 

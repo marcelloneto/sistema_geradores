@@ -9,9 +9,11 @@ App Django que mantém cadastros de referência e dados técnicos usados por Ope
 - **Maquina e OrdemServico:** equipamento, dados elétricos/de identificação e escopo do serviço, que pode relacionar máquinas e usinas.
 - **UnidadeMedida:** catálogo de unidades e fatores de conversão.
 - **DadosEstator, DadosPerifericos, DadosGeometricosMaquina e DadosConstrutivosBobina:** blocos técnicos associados à máquina.
+- A migração aditiva `0074_comprimento_total_roebel` acrescenta `DadosConstrutivosBobina.comprimento_total_roebel_mm`, comprimento total opcional informado no prontuário para modelagem CAD. As migrações aditivas `0075_curvas_barras_roebel`, `0076_deslocamentos_barras_roebel` e `0077_cotas_compartilhadas_roebel` mantêm em `DadosConstrutivosBobina` três raios, ângulo e deslocamento tangencial compartilhados, com deslocamento radial opcional por posição. As colunas de raios, ângulo e deslocamento tangencial por lado da versão anterior permanecem no banco e saíram do fluxo de edição.
 - `DadosConstrutivosBobina.raio_cabeceira_cavalete_mm` guarda o raio opcional da cabeceira para Cavalete de tamanho único. A migração `0071_raio_cabeceira_cavalete` acrescenta o campo. Para vários tamanhos, o raio é cadastrado em cada `BobinaVariacaoEstator`.
 - **CaboPeriferico:** registros múltiplos de cabos por bloco de periféricos, separados entre barra-terminal e cabo fora da carcaça.
 - **MateriaisBobinagemRoebel:** materiais e parâmetros de bobinagem por posição (única, topo ou fundo).
+- `MateriaisBobinagemRoebel.sobressalente_barras` registra a quantidade inteira por posição desde a migração aditiva `0073_materiaisbobinagemroebel_sobressalente_barras`. Ausência do valor usa a distribuição de `sobressalente_bobinas` em `cadastros/services/sobressalentes.py`.
 - **ResIsolamento:** dados de ensaio de resistência de isolamento.
 - **PerfilUsuario:** função, nível de acesso e integração do perfil com grupos/permissões do Django. APPS_SISTEMA_PERMISSOES inclui fotos; configurar_grupos_permissao() aplica as permissões do app aos grupos gerenciados.
 
@@ -49,3 +51,17 @@ Ao salvar DadosEstator, a troca entre bobina Roebel e multiespiras pode sincroni
 - `Maquina.potencia_kw` guarda a potência ativa informada. `Maquina.potencia_kva` continua representando potência aparente. Para cadastro em kW, é preenchida com `kW ÷ fator de potência` quando o fator é maior que 0 e menor ou igual a 1. Sem fator válido, fica vazia.
 - `DadosEstator.numero_elementos` guarda uma lista textual validada de inteiros, como `4, 5`. `cadastros/services/dados_nominais.py` valida a lista e normaliza os separadores. O Admin aceita números e listas também na importação do estator.
 - A migração `0072_potencia_kw_e_lista_elementos` adiciona o campo de kW, preserva potências aparentes já cadastradas e converte o número legado de elementos em um único valor textual.
+
+## Seleção de materiais no Admin e importação (`MateriaisBobinagemRoebel`)
+- `cadastros/admin.py` removeu o bloqueio por finalidade cadastrada em `MateriaisBobinagemRoebelAdmin` e `MateriaisBobinagemRoebelResource.before_save_instance`, delegando a elegibilidade a `materiais/services/selecao_service.py` (tipo concreto, status ativo com preservação do inativo já salvo e `adesivado=False` em `protecao_forma_sem_adesivo`) e habilitando `autocomplete_fields` para os campos de material. Coberto por `FiltroFinalidadeAdminResourceTests` em `cadastros/tests.py`.
+
+## Processo de impregnação da isolação principal
+- **Serviço de política (`cadastros/services/processo_impregnacao.py`)**: centraliza `ProcessoImpregnacao` (`resin_rich` = **Resin Rich**, `vpi` = **VPI**, `manual` = **Impregnação manual**), `FATOR_COMPACTACAO_RESIN_RICH = Decimal("0.65")`, normalização exata de tensão em volts (`normalizar_tensao_volts` sem arredondamento), resolução de faixa (`resolver_politica_impregnacao`), validação (`validar_processo_para_tensao`, `validar_compatibilidade_fita_processo`) e roteiro por processo (`obter_roteiro_processo`):
+  - `== 13.800 V`: **Resin Rich** obrigatório e fixo (exige `prepreg`, compactação **65%**, omite `resina_impregnacao`).
+  - `== 6.600 V`: **Resin Rich**, **VPI** ou **Impregnação manual** (escolha do projetista).
+  - `0 < V < 6.600 V`: **VPI** ou **Impregnação manual** (exige `mica_seca`, compactação **Não aplicável**, resina separada; Resin Rich bloqueado).
+  - Tensão ausente/inválida ou fora das faixas (ex.: `6.601 V`, `13.801 V`): pendência de engenharia preservando valor salvo para consulta.
+- **Persistência (`cadastros/models.py`, migração aditiva `0078_dadosestator_processo_impregnacao.py`)**: adiciona `DadosEstator.processo_impregnacao` (1 valor compartilhado por máquina, vazio permitido para legados). Coberto por `ProcessoImpregnacaoTests` em `cadastros/tests.py`.
+
+- **Isolação das cabeceiras**. A migração aditiva `0079_isolacao_principal_cabeceira` adiciona `MateriaisBobinagemRoebel.isolacao_principal_cabeceira`, FK opcional para `Isolacao` por posição (`topo`, `fundo`, `unica`). A ausência do valor usa a fita principal da parte reta.
+- `validar_compatibilidade_fita_processo` em `cadastros/services/processo_impregnacao.py` ignora eventuais valores legados de `tipo_fita_isolante` em `Isolacao`/`Fita` fora do escopo de mica para isolação principal (`eh_fita_isolante_elegivel`).

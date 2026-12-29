@@ -1,0 +1,55 @@
+{% load static %}
+<!doctype html>
+<html lang="pt-br">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ titulo }}{% if ordem %} — OS {{ ordem.numero }}{% endif %} | Projetos</title>
+  {% if secao == "visao-geral" and ordem %}
+    {% include "operacao/partials/resumo_os_assets.html" %}
+  {% endif %}
+  {% include "portal/projetos/layout_assets.html" %}
+  {% if documentos_globais %}<link rel="stylesheet" href="{% static 'react/styles.css' %}?v={{ react_build_version }}">{% endif %}
+</head>
+<body class="{% if documentos_globais %}projetos-react{% else %}projetos{% endif %}">
+  {% include "portal/projetos/layout_inicio.html" %}
+    {% if documentos_globais %}
+      {% include "portal/projetos/documentos/global.html" %}
+    {% else %}
+    <main class="projetos-conteudo{% if secao == 'visao-geral' and ordem %} projetos-visao-geral{% endif %}">
+      {% if secao == "visao-geral" and ordem %}
+        {% include "portal/projetos/visao_geral/cabecalho.html" %}
+      {% else %}
+        <header class="projetos-cabecalho">
+          <div>
+            <p class="projetos-contexto">{% if ordem %}OS {{ ordem.numero }} · {{ ordem.nome|default:ordem.cliente.nome }}{% elif secao == "ordens" %}Projetos{% else %}Todos os projetos{% endif %}</p>
+            <h1>{{ titulo }}</h1>
+          </div>
+          {% if secao == "ordens" and perms.cadastros.add_ordemservico %}
+            <a class="projetos-acao" href="{% url 'operacao:nova_os' %}">Nova OS</a>
+          {% endif %}
+        </header>
+      {% endif %}
+      {% if secao == "documentos" %}
+        {% include "portal/projetos/documentos.html" %}
+      {% elif secao == "ordens" %}
+        {% include "portal/projetos/ordens.html" %}
+      {% elif secao == "visao-geral" and ordem %}
+        {% include "portal/projetos/visao_geral.html" %}
+      {% elif maquinas %}
+        {% include "portal/projetos/maquinas.html" %}
+      {% else %}
+        <div class="projetos-painel projetos-estado">
+          {% if url %}
+            <a class="projetos-acao" href="{{ url }}">{{ acao }}</a>
+          {% else %}
+            <p>{{ mensagem }}</p>
+            {% if not ordem and not request.janela_projeto %}<a href="{% url 'portal:projetos:ordens' %}">Consultar ordens de serviço</a>{% endif %}
+          {% endif %}
+        </div>
+      {% endif %}
+    </main>
+    {% endif %}
+  {% include "portal/projetos/layout_fim.html" %}
+</body>
+</html>

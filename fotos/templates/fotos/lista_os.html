@@ -6,10 +6,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Registro Fotográfico | Sistema de Geradores</title>
   <link rel="stylesheet" href="{% static 'react/styles.css' %}?v={{ react_build_version }}">
+  {% include "portal/projetos/layout_assets.html" %}
 </head>
 <body class="bg-slate-50">
+  {% include "portal/projetos/layout_inicio.html" %}
   <main id="fotos-lista-root"></main>
   {{ initial_data|json_script:"fotos-lista-initial-data" }}
   <script type="module" src="{% static 'react/fotos_lista.js' %}?v={{ react_build_version }}"></script>
+  {% include "portal/projetos/layout_fim.html" %}
 </body>
 </html>

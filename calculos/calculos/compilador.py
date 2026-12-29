@@ -1,5 +1,7 @@
 from decimal import Decimal
 import math
+from cadastros.services.processo_impregnacao import resolver_politica_impregnacao
+from cadastros.services.sobressalentes import distribuir_sobressalentes_roebel
 from calculos.calculos.roebel_ondulada import BarraRoebelOndulada
 from calculos.calculos.bobina_multiespira import BobinaMultiespira
 from calculos.calculos.insumos_corte_condutores import (
@@ -92,6 +94,8 @@ class CompiladorCalculos:
             "Isolação de Espiras": ("isolacao_panqueca",),
             "Isolação Entre Espiras / Panqueca": ("isolacao_panqueca",),
             "Isolação Principal": ("isolacao_principal",),
+            "Isolação Principal — Parte reta": ("isolacao_principal",),
+            "Isolação Principal — Cabeceiras": ("isolacao_principal",),
             "Isolação Principal (Mica / Prepreg)": ("isolacao_principal",),
             "Parede de Isolação": ("isolacao_principal", "fita_semicondutiva", "cadarco_fibra_vidro", "fita_acabamento"),
             "Fita Condutiva": ("fita_condutiva",),
@@ -108,6 +112,7 @@ class CompiladorCalculos:
             "Verniz Condutivo": ("verniz_condutivo",),
             "Resina CY (Impregnação)": ("resina_impregnacao",),
             "Resina de Impregnação (CY)": ("resina_impregnacao",),
+            "Resina de Impregnação": ("resina_impregnacao",),
             "Resina F (Acabamento)": ("resina_acabamento",),
             "Resina / Tinta de Acabamento (F)": ("resina_acabamento",),
             "Massa Condutiva": ("massa_condutiva",),
@@ -270,7 +275,31 @@ class CompiladorCalculos:
                 "materiais": mat,
                 "materiais_topo": mat,
                 "materiais_fundo": mat,
-                "eletrica": {},
+                "eletrica": {
+                    "tensao_v": (
+                        ov.get("tensao_nominal_v")
+                        if "tensao_nominal_v" in ov
+                        else (
+                            getattr(self.orcamento, "tensao_nominal_v", None)
+                            if getattr(self.orcamento, "tensao_nominal_v", None) is not None
+                            else getattr(getattr(self.orcamento, "maquina", None), "tensao_v", None)
+                        )
+                    ),
+                },
+                "politica_impregnacao": resolver_politica_impregnacao(
+                    ov.get("tensao_nominal_v")
+                    if "tensao_nominal_v" in ov
+                    else (
+                        getattr(self.orcamento, "tensao_nominal_v", None)
+                        if getattr(self.orcamento, "tensao_nominal_v", None) is not None
+                        else getattr(getattr(self.orcamento, "maquina", None), "tensao_v", None)
+                    ),
+                    processo_salvo=(
+                        ov.get("processo_impregnacao")
+                        if "processo_impregnacao" in ov
+                        else getattr(self.orcamento, "processo_impregnacao", "")
+                    ),
+                ),
             }
 
         # --- FONTE: MÁQUINA REGISTRADA ---
@@ -289,27 +318,19 @@ class CompiladorCalculos:
         barras_iguais_estator = bool(getattr(estator, "barras_topo_fundo_iguais", True))
         barras_iguais_bobina = bool(getattr(bobina, "barras_topo_fundo_iguais", True)) if bobina else True
 
-        sobressalente = int(getattr(mat, "sobressalente_bobinas", 0) or 0)
-        # Na máquina, `numero_bobinas` costuma representar os pares/bobinas (2 barras por bobina) ou barras diretas
+        sob_fundo, sob_topo = distribuir_sobressalentes_roebel(mat_topo, mat_fundo)
+        sobressalente = sob_fundo + sob_topo
+        # Na máquina, `numero_bobinas` costuma representar pares (2 barras por bobina).
         if estator.numero_barras_fundo or estator.numero_barras_topo:
             n_fundo_base = int(estator.numero_barras_fundo or 0)
             n_topo_base = n_fundo_base if barras_iguais_estator else int(estator.numero_barras_topo or 0)
-            sob_fundo = sobressalente // 2
-            sob_topo = sobressalente - sob_fundo
-            qtd_fundo_padrao = n_fundo_base + sob_fundo
-            qtd_topo_padrao = n_topo_base + sob_topo
-            qtd_padrao_base = n_fundo_base + n_topo_base
-            qtd_padrao_total = qtd_fundo_padrao + qtd_topo_padrao
         else:
-            n_bobinas = int(estator.numero_bobinas or 0)
-            n_fundo_base = n_bobinas
-            n_topo_base = n_bobinas
-            sob_fundo = sobressalente // 2
-            sob_topo = sobressalente - sob_fundo
-            qtd_padrao_base = n_bobinas * 2
-            qtd_padrao_total = qtd_padrao_base + sobressalente
-            qtd_fundo_padrao = qtd_padrao_total // 2
-            qtd_topo_padrao = qtd_padrao_total - qtd_fundo_padrao
+            n_fundo_base = n_topo_base = int(estator.numero_bobinas or 0)
+
+        qtd_fundo_padrao = n_fundo_base + sob_fundo
+        qtd_topo_padrao = n_topo_base + sob_topo
+        qtd_padrao_base = n_fundo_base + n_topo_base
+        qtd_padrao_total = qtd_fundo_padrao + qtd_topo_padrao
 
         qtd_fundo = qtd_fundo_padrao
         qtd_topo = qtd_topo_padrao
@@ -427,10 +448,18 @@ class CompiladorCalculos:
             "materiais_fundo": mat_fundo,
             "lote": lote_info,
             "eletrica": {
-                "tensao_v": self.maquina.tensao_v,
+                "tensao_v": ov.get("tensao_v") if "tensao_v" in ov else self.maquina.tensao_v,
                 "corrente_a": self.maquina.corrente_a,
                 "numero_paralelos": estator.numero_paralelos or 1,
             },
+            "politica_impregnacao": resolver_politica_impregnacao(
+                ov.get("tensao_v") if "tensao_v" in ov else self.maquina.tensao_v,
+                processo_salvo=(
+                    ov.get("processo_impregnacao")
+                    if "processo_impregnacao" in ov
+                    else getattr(estator, "processo_impregnacao", "")
+                ),
+            ),
         }
 
     def _obter_materiais_maquina(self, posicao: str):
@@ -503,6 +532,7 @@ class CompiladorCalculos:
             condutor=condutor,
             iso_condutores=(ov.get("iso_condutores") if "iso_condutores" in ov else getattr(mat, "isolacao_condutores", None)) if self._item_ativo("isolacao_condutores") else None,
             iso_principal=(ov.get("iso_principal") if "iso_principal" in ov else getattr(mat, "isolacao_principal", None)) if self._item_ativo("isolacao_principal") else None,
+            iso_principal_cabeceira=getattr(mat, "isolacao_principal_cabeceira", None) if self._item_ativo("isolacao_principal") else None,
             isolacao_entre_colunas=getattr(mat, "isolacao_entre_colunas", None) if self._item_ativo("isolacao_entre_colunas") else None,
             tipo_construcao=tipo_construcao,
             comprimento_transposicao_mm=comprimento_transposicao,
@@ -532,6 +562,7 @@ class CompiladorCalculos:
                 if ctx.get("modo_sem_condutor") and ctx.get("feixe_altura_manual_mm") is not None
                 else "geometria_roebel"
             ),
+            politica_impregnacao=ctx.get("politica_impregnacao"),
         )
 
     def _calcular_indicadores_eletricos(self, ctx: dict, lado_ref: BarraRoebelOndulada | None) -> dict:
@@ -595,14 +626,10 @@ class CompiladorCalculos:
                 if iso_col is None:
                     continue
                 croqui_l = ctx.get(f"croqui_{lado_chave}") or {}
-                comp_tot = sum(
-                    (Decimal(str(croqui_l.get(k) or 0)) for k in ("L", "A", "B", "C", "D")),
-                    Decimal("0"),
-                )
                 res_indisp = calcular_isolacao_entre_colunas(
                     material=iso_col,
                     altura_feixe_reta_mm=None,
-                    comprimento_total_barra_mm=comp_tot,
+                    comprimento_parte_reta_mm=croqui_l.get("L"),
                     n_barras=qtd_lado,
                     motivo_altura_indisponivel=(
                         "Condutor não selecionado para calcular a altura interna do feixe."
@@ -639,6 +666,7 @@ class CompiladorCalculos:
             "status": "ok",
             "tipo": rotulo_tipo,
             "politica_rolos_fita": self.politica_rolos_fita,
+            "impregnacao": ctx.get("politica_impregnacao"),
             "quantidade_barras_considerada": ctx["qtd_total"],
             "barras_iguais": barras_iguais,
             "fundo": res_fundo,
@@ -857,6 +885,7 @@ class CompiladorCalculos:
         armalon_rolos_total, armalon_rolos_margem, armalon_tiras_total, armalon_pecas_por_rolo = consolidar_manta("resultado_armalon")
         prot_rolos_total, prot_rolos_margem, prot_tiras_total, prot_pecas_por_rolo = consolidar_manta("resultado_protecao_forma_sem_adesivo")
         iso_princ_kg, iso_princ_kg_m, iso_princ_mkg, iso_princ_un = consolidar_massa_isolacao("resultado_iso_principal")
+        iso_cab_kg, iso_cab_kg_m, iso_cab_mkg, iso_cab_un = consolidar_massa_isolacao("resultado_iso_principal_cabeceira")
         iso_panq_kg, iso_panq_kg_m, iso_panq_mkg, iso_panq_un = consolidar_massa_isolacao("resultado_iso_panqueca")
         iso_esp_kg, iso_esp_kg_m, iso_esp_mkg, iso_esp_un = consolidar_massa_isolacao("resultado_iso_espiras")
         armalon_kg, armalon_kg_m, armalon_mkg, armalon_un = consolidar_massa_isolacao("resultado_armalon")
@@ -873,6 +902,13 @@ class CompiladorCalculos:
             "iso_principal_kg_margem": iso_princ_kg_m,
             "iso_principal_metros_por_kg": iso_princ_mkg,
             "iso_principal_unidade_principal": iso_princ_un,
+            "iso_principal_cabeceira_metros_total": soma_attr("resultado_iso_principal_cabeceira.metros_total"),
+            "iso_principal_cabeceira_metros_margem": soma_attr("resultado_iso_principal_cabeceira.metros_total_margem"),
+            "iso_principal_cabeceira_rolos_total": consolidar_fita_linear("iso_principal_cabeceira", "resultado_iso_principal_cabeceira"),
+            "iso_principal_cabeceira_kg_total": iso_cab_kg,
+            "iso_principal_cabeceira_kg_margem": iso_cab_kg_m,
+            "iso_principal_cabeceira_metros_por_kg": iso_cab_mkg,
+            "iso_principal_cabeceira_unidade_principal": iso_cab_un,
             "semicondutiva_metros_total": soma_attr("resultado_fita_semicondutiva.metros_total"),
             "semicondutiva_metros_margem": soma_attr("resultado_fita_semicondutiva.metros_total_margem"),
             "semicondutiva_rolos_total": consolidar_fita_linear("fita_semicondutiva", "resultado_fita_semicondutiva"),
@@ -947,6 +983,42 @@ class CompiladorCalculos:
             "fita_condutiva_metros_total": soma_attr("resultado_fita_condutiva.metros_total"),
             "fita_condutiva_metros_margem": soma_attr("resultado_fita_condutiva.metros_total_margem"),
             "fita_condutiva_rolos_total": consolidar_fita_linear("fita_condutiva", "resultado_fita_condutiva"),
+            "iso_principal_confirmado": all(
+                bool((getattr(lado, "resultado_iso_principal", {}) or {}).get("confirmado"))
+                for lado in lados
+                if (getattr(lado, "resultado_iso_principal", {}) or {}).get("calculavel")
+            ) and any(
+                bool((getattr(lado, "resultado_iso_principal", {}) or {}).get("calculavel"))
+                for lado in lados
+            ),
+            "iso_principal_provisorio": any(
+                bool((getattr(lado, "resultado_iso_principal", {}) or {}).get("provisorio"))
+                for lado in lados
+            ),
+            "iso_principal_processo": next(
+                (
+                    (getattr(lado, "resultado_iso_principal", {}) or {}).get("processo_impregnacao") or ""
+                    for lado in lados
+                    if isinstance(getattr(lado, "resultado_iso_principal", None), dict)
+                ),
+                "",
+            ),
+            "iso_principal_processo_label": next(
+                (
+                    (getattr(lado, "resultado_iso_principal", {}) or {}).get("processo_impregnacao_label") or ""
+                    for lado in lados
+                    if isinstance(getattr(lado, "resultado_iso_principal", None), dict)
+                ),
+                "",
+            ),
+            "iso_principal_compactacao_texto": next(
+                (
+                    (getattr(lado, "resultado_iso_principal", {}) or {}).get("compactacao_texto") or ""
+                    for lado in lados
+                    if isinstance(getattr(lado, "resultado_iso_principal", None), dict)
+                ),
+                "",
+            ),
         }
         eh_roebel = (not is_multiespira) and any(
             isinstance(lado, BarraRoebelOndulada) for lado in lados
@@ -1088,7 +1160,27 @@ class CompiladorCalculos:
                 "croqui_l": roebel.croqui_l if roebel.croqui_l is not None else (roebel.fundo_b or 0),
                 "croqui_ponta": roebel.croqui_ponta if roebel.croqui_ponta is not None else (roebel.fundo_c or 0),
             }
-            ctx_eletrica = {"eletrica": {}}
+            ctx_eletrica = {
+                "eletrica": {
+                    "tensao_v": (
+                        ov.get("tensao_nominal_v")
+                        if "tensao_nominal_v" in ov
+                        else (
+                            getattr(self.orcamento, "tensao_nominal_v", None)
+                            if getattr(self.orcamento, "tensao_nominal_v", None) is not None
+                            else getattr(getattr(self.orcamento, "maquina", None), "tensao_v", None)
+                        )
+                    ),
+                }
+            }
+            politica_impregnacao = resolver_politica_impregnacao(
+                ctx_eletrica["eletrica"]["tensao_v"],
+                processo_salvo=(
+                    ov.get("processo_impregnacao")
+                    if "processo_impregnacao" in ov
+                    else getattr(self.orcamento, "processo_impregnacao", "")
+                ),
+            )
         else:
             estator = getattr(self.maquina, "dados_estator", None)
             geom = getattr(self.maquina, "dados_geometricos", None)
@@ -1134,11 +1226,19 @@ class CompiladorCalculos:
             }
             ctx_eletrica = {
                 "eletrica": {
-                    "tensao_v": self.maquina.tensao_v,
+                    "tensao_v": ov.get("tensao_v") if "tensao_v" in ov else self.maquina.tensao_v,
                     "corrente_a": self.maquina.corrente_a,
                     "numero_paralelos": estator.numero_paralelos or 1,
                 }
             }
+            politica_impregnacao = resolver_politica_impregnacao(
+                ctx_eletrica["eletrica"]["tensao_v"],
+                processo_salvo=(
+                    ov.get("processo_impregnacao")
+                    if "processo_impregnacao" in ov
+                    else getattr(estator, "processo_impregnacao", "")
+                ),
+            )
 
         iso_espiras = (
             ov.get("iso_espiras")
@@ -1194,6 +1294,7 @@ class CompiladorCalculos:
             "iso_espiras": iso_espiras,
             "iso_panqueca": iso_panqueca,
             "iso_principal": iso_principal,
+            "iso_principal_cabeceira": getattr(mat, "isolacao_principal_cabeceira", None) if self._item_ativo("isolacao_principal") else None,
             "consolidacao_condutores": (ov.get("consolidacao_condutores") if "consolidacao_condutores" in ov else getattr(mat, "consolidacao_condutores", None)) if self._item_ativo("consolidacao_condutores") else None,
             "fita_condutiva": fita_condutiva,
             "fita_semicondutiva": fita_semicondutiva,
@@ -1210,6 +1311,7 @@ class CompiladorCalculos:
             "massa_enchimento": getattr(mat, "massa_enchimento", None) if self._item_ativo("massa_enchimento") else None,
             "massa_condutiva": (ov.get("massa_condutiva") if "massa_condutiva" in ov else getattr(mat, "massa_condutiva", None)) if self._item_ativo("massa_condutiva") else None,
             "silfoscoper": (ov.get("silfoscoper") if "silfoscoper" in ov else getattr(mat, "material_solda", None)) if self._item_ativo("material_solda") else None,
+            "politica_impregnacao": politica_impregnacao,
         }
 
         calculos_variacoes = []
@@ -1422,6 +1524,7 @@ class CompiladorCalculos:
             "status": "ok",
             "tipo": rotulo_tipo,
             "politica_rolos_fita": self.politica_rolos_fita,
+            "impregnacao": politica_impregnacao,
             "is_multiespira": True,
             "quantidade_barras_considerada": qtd_total_efetiva,
             "barras_iguais": True,

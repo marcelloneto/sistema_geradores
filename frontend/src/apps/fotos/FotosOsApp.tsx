@@ -131,7 +131,7 @@ export function FotosOsApp({ initialData }: Props) {
         <p role="alert" className="rounded bg-red-50 p-4 text-red-700">
           {erro}
         </p>
-        <a className="mt-4 inline-block text-blue-700" href="/fotos/">
+        <a className="mt-4 inline-block text-blue-700" href={initialData.lista_os_url || '/fotos/'}>
           Voltar para as OSs
         </a>
       </main>
@@ -144,6 +144,7 @@ export function FotosOsApp({ initialData }: Props) {
     <main ref={mainRef} tabIndex={-1} className="mx-auto max-w-7xl space-y-5 p-4 outline-none md:p-8">
       <OsFotosHeader
         os={os}
+        listaOsUrl={initialData.lista_os_url}
         totalServicos={os.total_servicos}
         totalFotos={os.total_fotos}
         filtro={filtro}

@@ -58,3 +58,9 @@ Prefixo global: /usinas/.
 ## Manuten��o da documenta��o
 
 Ao alterar este app, atualize este arquivo para refletir arquivos novos/removidos, rotas, contratos e responsabilidades afetadas.
+
+
+## Cabeçalho e ordenação compartilhados
+- `UsinasApp.tsx` utiliza `frontend/src/components/CabecalhoListagem.tsx` (variante `teal`, largura `larga` / `max-w-[1440px]`, link **Voltar ao Portal** via `initialData.urls.portal_home` e ação principal **Nova Instalação** abrindo o painel lateral `UsinaDrawer`), `frontend/src/components/ColunaOrdenavel.tsx` e `frontend/src/utils/useOrdenacaoTabela.ts`.
+- **Ordenação inicial:** nome crescente (`nome`, `asc`); demais colunas iniciam em `asc` ao serem selecionadas.
+- **Responsabilidades mantidas na tela:** resolução da coluna `unidades` (`n_maquinas ?? total_ugs_cadastradas`), comparadores pt-BR com nulos ao final, sidebar por tipo, filtro de UF com contagens, paginação, KPIs e operações do drawer.

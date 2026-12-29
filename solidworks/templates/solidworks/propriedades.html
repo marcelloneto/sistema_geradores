@@ -1,0 +1,37 @@
+{{ desenhos|json_script:"desenhos-solidworks" }}
+<section class="card">
+    <h2>2. Propriedades dos arquivos</h2>
+    <p>Vincule um desenho técnico da OS por configuração ou marque “Preencher propriedades” para inserir os dados manualmente.</p>
+    <p>As propriedades preenchidas usam Marcello Cesar como projetista e desenhista, a data de hoje e revisão 00 — Emissão Inicial.</p>
+</section>
+{% for grupo in grupos_propriedades %}
+    <section class="card" data-modelo>
+        <h2>{{ grupo.modelo.titulo }}</h2>
+        {% if grupo.configuracoes|length > 1 %}
+            <p><small>PROP. PART. INSIGHT.prtprp · {{ grupo.configuracoes|length }} configurações</small></p>
+        {% else %}
+            <p><small>PROP. PART. INSIGHT 1.prtprp</small></p>
+        {% endif %}
+        {{ grupo.nome.nome.label_tag }}
+        {{ grupo.nome.nome }}
+        {{ grupo.nome.nome.errors }}
+        {% for nome, configuracao in grupo.configuracoes %}
+            <details class="configuracao" data-configuracao{% if configuracao.errors or grupo.configuracoes|length == 1 %} open{% endif %}>
+                <summary>{{ nome }}{% if configuracao.desenho.value %} · desenho selecionado{% endif %}</summary>
+                {{ configuracao.non_field_errors }}
+                <div class="campos">
+                    {% for campo in configuracao %}
+                        <div class="campo">
+                            {% if campo.name == "preencher" %}{{ campo }} {{ campo.label_tag }}{% else %}{{ campo.label_tag }} {{ campo }}{% endif %}
+                            {{ campo.errors }}
+                        </div>
+                    {% endfor %}
+                </div>
+            </details>
+        {% endfor %}
+    </section>
+{% endfor %}
+<div class="acoes">
+    <button type="submit" name="acao" value="medidas" formnovalidate>Voltar às medidas</button>
+    <button type="submit" name="acao" value="gerar">Gerar modelos</button>
+</div>

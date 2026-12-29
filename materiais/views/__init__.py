@@ -20,6 +20,8 @@ from .crud import (
     MaterialUpdateView,
 )
 from .painel import MaterialNovoPainelView, MaterialPainelView
+from .parametros_tecnicos import MaterialCompletarParametrosApiView
+from .selecao import MaterialSelecaoApiView
 
 __all__ = [
     "BitolaApiCriarView",
@@ -31,6 +33,8 @@ __all__ = [
     "MaterialListView",
     "MaterialApiListView",
     "MaterialApiLoteView",
+    "MaterialCompletarParametrosApiView",
+    "MaterialSelecaoApiView",
     "MaterialPainelView",
     "MaterialNovoPainelView",
     "MaterialCreateView",

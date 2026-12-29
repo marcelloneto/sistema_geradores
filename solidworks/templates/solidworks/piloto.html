@@ -1,0 +1,134 @@
+{% load static %}
+<!doctype html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Modelagem SolidWorks</title>
+    <link rel="stylesheet" href="{% static 'solidworks/piloto.css' %}?v=2">
+    {% include "portal/projetos/layout_assets.html" %}
+</head>
+<body>
+    {% include "portal/projetos/layout_inicio.html" %}
+    <main class="pagina">
+        <header class="cabecalho">
+            {% if not ordem_projeto %}<a class="voltar" href="{% url 'portal:home' %}">← Voltar ao Portal</a>{% endif %}
+            <div>
+                <h1>Modelagem SolidWorks</h1>
+                {% if piloto %}<p>OS {{ piloto.ordem.numero }} · {{ piloto.ordem.nome }} · Série {{ piloto.maquina.numero_serie }}</p>{% endif %}
+            </div>
+        </header>
+
+        {% if mensagem_projeto %}
+            <p class="mensagem" role="status">{{ mensagem_projeto }}</p>
+        {% endif %}
+        {% if not ordem_projeto %}
+        <form class="card seletor-projeto" method="get">
+            <div class="campos">
+                <div class="campo">
+                    <label for="projeto">Ordem de serviço</label>
+                    <select id="projeto" name="projeto">
+                        <option value="">Selecione uma OS</option>
+                        {% for item in projetos %}
+                            <option value="{{ item.pk }}"{% if item.pk == projeto.pk %} selected{% endif %}>{{ item.numero_os }} — {{ item.nome_os }}{% if item.usina %} · {{ item.usina }}{% endif %}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+            </div>
+            <button type="submit">Carregar OS</button>
+        </form>
+        {% endif %}
+        {% if maquinas %}
+            <form class="card seletor-projeto" method="get">
+                {% if request.janela_projeto %}<input type="hidden" name="janela" value="1">{% endif %}
+                {% if not ordem_projeto %}<input type="hidden" name="projeto" value="{{ projeto.pk }}">{% endif %}
+                <div class="campo">
+                    <label for="maquina">Máquina</label>
+                    <select id="maquina" name="maquina" required>
+                        <option value="">Selecione uma máquina</option>
+                        {% for contexto in maquinas %}
+                            <option value="{{ contexto.maquina.pk }}"{% if contexto.maquina.pk == piloto.maquina.pk %} selected{% endif %}>{{ contexto.maquina.numero_serie }} — {{ contexto.modelo.titulo }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <button type="submit">Carregar máquina</button>
+            </form>
+        {% elif projeto %}
+            <p class="mensagem erro" role="alert">Esta OS não tem máquinas com modelo SolidWorks compatível.</p>
+        {% endif %}
+        {% if piloto %}
+            <form class="formulario" method="post" data-proteger-edicao>
+                {% csrf_token %}
+                {% if modelo %}
+                    <section class="mensagem sucesso" role="status">
+                        <strong>Geração concluída e verificada no SolidWorks.</strong>
+                        <ul>
+                            {% for peca in modelo.pecas %}<li>{{ peca.name }}</li>{% endfor %}
+                            {% for txt in modelo.equacoes %}<li>{{ txt.name }}</li>{% endfor %}
+                        </ul>
+                        <p>{{ modelo.pecas.0.parent }}</p>
+                    </section>
+                {% endif %}
+                {{ form.non_field_errors }}
+                {% for aviso in avisos_medidas %}
+                    <p class="mensagem aviso" role="status">{{ aviso }}</p>
+                {% endfor %}
+                {% if grupos_propriedades %}
+                    <input type="hidden" name="configuracoes" value="{{ token_configuracoes }}">
+                    {% for opcao in opcoes_modelos %}{{ opcao.as_hidden }}{% endfor %}
+                    {% for campo in form.medidas_selecionadas %}{{ campo.as_hidden }}{% endfor %}
+                    {{ form.revisar.as_hidden }}
+                    {% include "solidworks/propriedades.html" %}
+                {% else %}
+                <section class="card">
+                    <h2>1. Medidas · {{ piloto.modelo.titulo }}</h2>
+                    <p>Cada modelo e seu TXT serão gravados em <strong>Modelos SW</strong>, na pasta da OS.</p>
+                    <p>Informe medidas sem separador de milhar. Exemplo: 1266,5 mm.</p>
+                    {% for opcao in opcoes_modelos %}
+                        <p>{{ opcao }} {{ opcao.label_tag }}</p>
+                    {% endfor %}
+                    {% if opcoes_modelos|length == 1 %}
+                        <p>O enchimento e a forma disponíveis são específicos para barra Roebel.</p>
+                    {% endif %}
+                </section>
+
+                {{ form.mapa_medidas|json_script:"mapa-medidas" }}
+                {{ form.detalhes_medidas|json_script:"detalhes-medidas" }}
+                {% for item, selecionado, grupos in form.secoes_medidas %}
+                    <section class="card" data-secao-medidas="{{ item.chave }}"{% if not selecionado %} hidden{% endif %}>
+                        <h2>{{ item.titulo }}</h2>
+                        <p data-medidas-compartilhadas hidden>Todas as medidas deste modelo já aparecem nos modelos acima.</p>
+                        {% for grupo, campos in grupos %}
+                            <fieldset class="grupo-medidas" data-grupo-medidas="{{ grupo }}"{% if not campos %} hidden{% endif %}>
+                                <legend>{{ grupo }}</legend>
+                                <div class="campos">
+                                    {% for campo, unidade in campos %}
+                                        {% include "solidworks/campo_medida.html" %}
+                                    {% endfor %}
+                                </div>
+                            </fieldset>
+                        {% endfor %}
+                    </section>
+                {% endfor %}
+                <div id="medidas-nao-exibidas" hidden>
+                    {% for campo, unidade in form.medidas_nao_exibidas %}
+                        {% include "solidworks/campo_medida.html" %}
+                    {% endfor %}
+                </div>
+                <script src="{% static 'solidworks/medidas.js' %}?v=3" defer></script>
+
+                <div class="acoes">
+                    <div>{{ form.revisar }} {{ form.revisar.label_tag }} {{ form.revisar.errors }}</div>
+                    <button type="submit" name="acao" value="propriedades">Continuar para propriedades</button>
+                </div>
+                {% endif %}
+            </form>
+        {% endif %}
+        {% include "solidworks/historico.html" %}
+        {% if grupos_propriedades %}
+            <script src="{% static 'solidworks/propriedades.js' %}" defer></script>
+        {% endif %}
+    </main>
+    {% include "portal/projetos/layout_fim.html" %}
+</body>
+</html>

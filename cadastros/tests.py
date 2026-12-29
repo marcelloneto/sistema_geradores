@@ -67,13 +67,14 @@ class SincronizacaoMateriaisBobinagemTests(TestCase):
     def _criar_maquina(self, serie: str) -> Maquina:
         return Maquina.objects.create(numero_serie=serie)
 
-    def _todos_27_fks_preenchidos(self) -> dict:
+    def _todos_fks_preenchidos(self) -> dict:
         return {
             "condutor": self.cond1,
             "isolacao_panqueca": self.iso1,
             "consolidacao_condutores": self.res1,
             "massa_enchimento": self.res1,
             "isolacao_condutores": self.iso1,
+            "isolacao_entre_colunas": self.iso1,
             "isolacao_principal": self.iso1,
             "fita_sacrificio": self.fita1,
             "verniz_condutivo": self.res1,
@@ -91,6 +92,9 @@ class SincronizacaoMateriaisBobinagemTests(TestCase):
             "sensor": self.sensor1,
             "aros_amarracao": self.mat1,
             "isolacao_antiaderente": self.iso1,
+            "protecao_forma_sem_adesivo": self.iso1,
+            "tinta_acabamento": self.res1,
+            "lamina_solda": self.solda1,
             "resina_impregnacao": self.res1,
             "resina_acabamento": self.res1,
             "massa_condutiva": self.res1,
@@ -98,9 +102,11 @@ class SincronizacaoMateriaisBobinagemTests(TestCase):
             "material_solda": self.solda1,
         }
 
-    def _todos_6_parametros_personalizados(self) -> dict:
+    def _todos_parametros_personalizados(self) -> dict:
         return {
             "sobreposicao_iso_principal": Decimal("60.00"),
+            "sobreposicao_iso_panqueca": Decimal("45.00"),
+            "comprimento_transposicao_mm": Decimal("42.50"),
             "sobreposicao_semicondutiva": Decimal("40.00"),
             "comprimento_semicondutiva_cabeceira_mm": Decimal("250.00"),
             "sobreposicao_fibra_vidro": Decimal("35.00"),
@@ -108,11 +114,11 @@ class SincronizacaoMateriaisBobinagemTests(TestCase):
             "coeficiente_seguranca_bobinas": Decimal("1.15"),
         }
 
-    def test_mudar_multiespiras_para_roebel_todos_27_fks_6_parametros_e_condutor_topo(self):
+    def test_mudar_multiespiras_para_roebel_todos_fks_parametros_e_condutor_topo(self):
         maq = self._criar_maquina("SYNC-ALL-M2R")
         est = DadosEstator.objects.create(maquina=maq, tipo_bobina="multiespiras")
-        dados_fk = self._todos_27_fks_preenchidos()
-        dados_param = self._todos_6_parametros_personalizados()
+        dados_fk = self._todos_fks_preenchidos()
+        dados_param = self._todos_parametros_personalizados()
 
         MateriaisBobinagemRoebel.objects.create(
             maquina=maq,
@@ -129,16 +135,16 @@ class SincronizacaoMateriaisBobinagemTests(TestCase):
         topo = MateriaisBobinagemRoebel.objects.get(maquina=maq, posicao="topo")
         fundo = MateriaisBobinagemRoebel.objects.get(maquina=maq, posicao="fundo")
 
-        # Todos os 27 FKs diretos copiados para topo e fundo, e preservados em unica
-        self.assertEqual(len(CAMPOS_MATERIAIS_DIRETOS), 27)
+        # Todos os FKs diretos copiados para topo e fundo, e preservados em unica
+        self.assertEqual(set(dados_fk.keys()), set(CAMPOS_MATERIAIS_DIRETOS))
         for campo in CAMPOS_MATERIAIS_DIRETOS:
             esperado_id = dados_fk[campo].id
             self.assertEqual(getattr(unica, f"{campo}_id"), esperado_id)
             self.assertEqual(getattr(topo, f"{campo}_id"), esperado_id)
             self.assertEqual(getattr(fundo, f"{campo}_id"), esperado_id)
 
-        # Todos os 6 parâmetros copiados para topo e fundo
-        self.assertEqual(len(CAMPOS_PARAMETROS_DECIMAIS), 6)
+        # Todos os parâmetros decimais copiados para topo e fundo
+        self.assertEqual(set(dados_param.keys()), set(CAMPOS_PARAMETROS_DECIMAIS))
         for param, val in dados_param.items():
             self.assertEqual(getattr(topo, param), val)
             self.assertEqual(getattr(fundo, param), val)
@@ -267,10 +273,12 @@ class SincronizacaoMateriaisBobinagemTests(TestCase):
             coeficiente_seguranca_bobinas=Decimal("1.25"),
         )
 
-        with connection.schema_editor() as schema_editor:
-            migration_0063.completar_transferencia_materiais(apps, schema_editor)
-            # Segunda execução (idempotência)
-            migration_0063.completar_transferencia_materiais(apps, schema_editor)
+        from types import SimpleNamespace
+
+        schema_editor = SimpleNamespace(connection=connection)
+        migration_0063.completar_transferencia_materiais(apps, schema_editor)
+        # Segunda execução (idempotência)
+        migration_0063.completar_transferencia_materiais(apps, schema_editor)
 
         fundo_r = MateriaisBobinagemRoebel.objects.get(maquina=maq_r, posicao="fundo")
         self.assertEqual(fundo_r.condutor_id, self.cond1.id)
@@ -301,27 +309,43 @@ class FiltroFinalidadeAdminResourceTests(TestCase):
         )
         self.maq = Maquina.objects.create(numero_serie="ADM-FIN-01")
 
-    def test_admin_formfield_filtra_por_finalidade_e_sinaliza_legado(self):
+    def test_admin_formfield_filtra_por_tipo_preserva_inativo_e_usa_autocomplete(self):
         from django.contrib.admin.sites import AdminSite
         from django.test import RequestFactory
         from cadastros.admin import MateriaisBobinagemRoebelAdmin
+
+        armalon_adesivo = Isolacao.objects.create(
+            codigo_material="ADM-AD", nome="Armalon Adesivado", adesivado=True, ativo=True
+        )
+        armalon_sem_ad = Isolacao.objects.create(
+            codigo_material="ADM-NAD", nome="Armalon Sem Adesivo", adesivado=False, ativo=True
+        )
 
         rf = RequestFactory()
         request = rf.get("/admin/cadastros/materiaisbobinagemroebel/")
         admin_obj = MateriaisBobinagemRoebelAdmin(MateriaisBobinagemRoebel, AdminSite())
 
-        # Novo registro: apenas ativos compatíveis
+        self.assertIn("isolacao_principal", admin_obj.autocomplete_fields)
+        self.assertIn("fita_condutiva", admin_obj.autocomplete_fields)
+
+        # Novo registro: apenas ativos do tipo concreto, sem trava por finalidade
         form_novo = admin_obj.get_form(request, obj=None)()
         self.assertEqual(
             set(form_novo.fields["isolacao_principal"].queryset.values_list("id", flat=True)),
-            {self.iso_principal.id},
+            {self.iso_principal.id, self.iso_estrutural.id, armalon_adesivo.id, armalon_sem_ad.id},
         )
         self.assertEqual(
             set(form_novo.fields["fita_condutiva"].queryset.values_list("id", flat=True)),
-            {self.fita_condutiva.id},
+            {self.fita_condutiva.id, self.fita_semicondutiva.id},
         )
+        # protecao_forma_sem_adesivo mantém restrição adesivado=False
+        ids_sem_ad = set(
+            form_novo.fields["protecao_forma_sem_adesivo"].queryset.values_list("id", flat=True)
+        )
+        self.assertIn(armalon_sem_ad.id, ids_sem_ad)
+        self.assertNotIn(armalon_adesivo.id, ids_sem_ad)
 
-        # Registro existente com inativo compatível preserva opção atual
+        # Registro existente com inativo preserva opção atual
         reg_inativo = MateriaisBobinagemRoebel.objects.create(
             maquina=self.maq, posicao="topo", isolacao_principal=self.iso_principal_inativa
         )
@@ -331,35 +355,132 @@ class FiltroFinalidadeAdminResourceTests(TestCase):
             set(form_inativo.fields["isolacao_principal"].queryset.values_list("id", flat=True)),
         )
 
-        # Registro existente com incompatível não entra no queryset e recebe help_text de aviso
-        reg_incomp = MateriaisBobinagemRoebel.objects.create(
-            maquina=self.maq, posicao="fundo", isolacao_principal=self.iso_estrutural
-        )
-        form_incomp = admin_obj.get_form(request, obj=reg_incomp)()
-        self.assertNotIn(
-            self.iso_estrutural.id,
-            set(form_incomp.fields["isolacao_principal"].queryset.values_list("id", flat=True)),
-        )
-        self.assertIn("incompatível", form_incomp.fields["isolacao_principal"].help_text.lower())
-
-    def test_resource_importacao_rejeita_atribuicao_incompativel(self):
+    def test_resource_importacao_aceita_qualquer_finalidade_e_rejeita_inativo_ou_adesivado(self):
         from django.core.exceptions import ValidationError
         from cadastros.admin import MateriaisBobinagemRoebelResource
 
+        armalon_adesivo = Isolacao.objects.create(
+            codigo_material="ADM-RES-AD", nome="Armalon Adesivado", adesivado=True, ativo=True
+        )
         resource = MateriaisBobinagemRoebelResource()
-        inst_invalida = MateriaisBobinagemRoebel(
+
+        # Finalidade distinta é aceita livremente
+        inst_valida = MateriaisBobinagemRoebel(
             maquina=self.maq,
             isolacao_principal=self.iso_estrutural,
             fita_condutiva=self.fita_semicondutiva,
         )
+        resource.before_save_instance(inst_valida)
+
+        # Inativo novo e adesivado em protecao_forma_sem_adesivo continuam rejeitados
+        inst_invalida = MateriaisBobinagemRoebel(
+            maquina=self.maq,
+            isolacao_principal=self.iso_principal_inativa,
+            protecao_forma_sem_adesivo=armalon_adesivo,
+        )
         with self.assertRaises(ValidationError) as ctx:
             resource.before_save_instance(inst_invalida)
         self.assertIn("isolacao_principal", ctx.exception.message_dict)
-        self.assertIn("fita_condutiva", ctx.exception.message_dict)
+        self.assertIn("protecao_forma_sem_adesivo", ctx.exception.message_dict)
 
-        inst_valida = MateriaisBobinagemRoebel(
-            maquina=self.maq,
-            isolacao_principal=self.iso_principal,
-            fita_condutiva=self.fita_condutiva,
+
+class ProcessoImpregnacaoTests(TestCase):
+    """Valida a política única de tensão -> processo de impregnação -> fita exigida."""
+
+    def test_limites_exatos_de_tensao(self):
+        from decimal import Decimal
+        from cadastros.services.processo_impregnacao import (
+            ProcessoImpregnacao,
+            resolver_politica_impregnacao,
+            validar_processo_para_tensao,
         )
-        resource.before_save_instance(inst_valida)
+
+        # 6.599 V -> abaixo de 6.600 V: VPI ou Impregnação manual (Resin Rich proibido)
+        pol_6599 = resolver_politica_impregnacao(Decimal("6599"), processo_salvo="vpi")
+        self.assertEqual(pol_6599["opcoes_permitidas"], ["vpi", "manual"])
+        self.assertFalse(pol_6599["obrigatorio"])
+        self.assertEqual(pol_6599["processo_efetivo"], "vpi")
+        self.assertEqual(pol_6599["tipo_fita_exigido"], "mica_seca")
+        self.assertIsNone(pol_6599["fator_compactacao"])
+        self.assertEqual(pol_6599["compactacao_texto"], "Não aplicável")
+        self.assertTrue(pol_6599["usa_resina_impregnacao"])
+
+        _, err_rr_6599 = validar_processo_para_tensao(ProcessoImpregnacao.RESIN_RICH, Decimal("6599"))
+        self.assertIsNotNone(err_rr_6599)
+
+        # 6.600 V -> Resin Rich, VPI ou Impregnação manual
+        pol_6600 = resolver_politica_impregnacao(Decimal("6600"), processo_salvo="resin_rich")
+        self.assertEqual(pol_6600["opcoes_permitidas"], ["resin_rich", "vpi", "manual"])
+        self.assertFalse(pol_6600["obrigatorio"])
+        self.assertEqual(pol_6600["processo_efetivo"], "resin_rich")
+        self.assertEqual(pol_6600["tipo_fita_exigido"], "prepreg")
+        self.assertEqual(pol_6600["fator_compactacao"], Decimal("0.65"))
+        self.assertEqual(pol_6600["compactacao_texto"], "65%")
+        self.assertFalse(pol_6600["usa_resina_impregnacao"])
+
+        pol_6600_manual = resolver_politica_impregnacao(Decimal("6600"), processo_salvo="manual")
+        self.assertEqual(pol_6600_manual["tipo_fita_exigido"], "mica_seca")
+        self.assertIsNone(pol_6600_manual["fator_compactacao"])
+
+        # 6.601 V -> fora de faixa (sem arredondamento)
+        pol_6601 = resolver_politica_impregnacao(Decimal("6601"), processo_salvo="resin_rich")
+        self.assertEqual(pol_6601["faixa"], "fora_faixa")
+        self.assertEqual(pol_6601["opcoes_permitidas"], [])
+        self.assertEqual(pol_6601["processo_efetivo"], "")
+        self.assertEqual(pol_6601["processo_salvo"], "resin_rich")
+
+        # 13.800 V -> Resin Rich obrigatório e fixo
+        pol_13800 = resolver_politica_impregnacao(Decimal("13800"), processo_salvo="")
+        self.assertEqual(pol_13800["opcoes_permitidas"], ["resin_rich"])
+        self.assertTrue(pol_13800["obrigatorio"])
+        self.assertEqual(pol_13800["processo_efetivo"], "resin_rich")
+        self.assertEqual(pol_13800["tipo_fita_exigido"], "prepreg")
+        self.assertEqual(pol_13800["fator_compactacao"], Decimal("0.65"))
+
+        proc_ok, err_ok = validar_processo_para_tensao("", Decimal("13800"), permitir_vazio=True)
+        self.assertEqual(proc_ok, "resin_rich")
+        self.assertIsNone(err_ok)
+
+        _, err_vpi_13800 = validar_processo_para_tensao("vpi", Decimal("13800"))
+        self.assertIsNotNone(err_vpi_13800)
+
+        # 13.801 V -> fora de faixa (sem arredondamento)
+        pol_13801 = resolver_politica_impregnacao(Decimal("13801"), processo_salvo="resin_rich")
+        self.assertEqual(pol_13801["faixa"], "fora_faixa")
+        self.assertEqual(pol_13801["opcoes_permitidas"], [])
+        self.assertEqual(pol_13801["processo_efetivo"], "")
+
+        # Tensão ausente / inválida
+        pol_none = resolver_politica_impregnacao(None, processo_salvo="")
+        self.assertEqual(pol_none["faixa"], "sem_tensao")
+        self.assertEqual(pol_none["processo_efetivo"], "")
+
+    def test_compatibilidade_fita_processo(self):
+        from cadastros.services.processo_impregnacao import validar_compatibilidade_fita_processo
+        from materiais.models import Isolacao, TipoFitaIsolante
+
+        fita_pre = Isolacao.objects.create(
+            codigo_material="IMP-PRE-1",
+            nome="Prepreg 0,20",
+            tipo_fita_isolante=TipoFitaIsolante.PREPREG,
+        )
+        fita_ms = Isolacao.objects.create(
+            codigo_material="IMP-MS-1",
+            nome="Mica Seca 0,20",
+            tipo_fita_isolante=TipoFitaIsolante.MICA_SECA,
+        )
+        fita_nc = Isolacao.objects.create(
+            codigo_material="IMP-NC-1",
+            nome="Fita Sem Classificação",
+            tipo_fita_isolante="",
+        )
+
+        self.assertTrue(validar_compatibilidade_fita_processo(fita_pre, "resin_rich")[0])
+        self.assertFalse(validar_compatibilidade_fita_processo(fita_ms, "resin_rich")[0])
+        self.assertFalse(validar_compatibilidade_fita_processo(fita_nc, "resin_rich")[0])
+
+        self.assertTrue(validar_compatibilidade_fita_processo(fita_ms, "vpi")[0])
+        self.assertTrue(validar_compatibilidade_fita_processo(fita_ms, "manual")[0])
+        self.assertFalse(validar_compatibilidade_fita_processo(fita_pre, "vpi")[0])
+        self.assertFalse(validar_compatibilidade_fita_processo(fita_nc, "manual")[0])
+

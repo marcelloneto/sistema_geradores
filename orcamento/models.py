@@ -3,6 +3,7 @@ from decimal import Decimal
 from django.db import models
 from django.utils import timezone
 from cadastros.models import Cliente, Maquina, TipoAcionamento, TipoPlanta, Usinas
+from cadastros.services.processo_impregnacao import ProcessoImpregnacao
 from materiais.models import (
     Condutor,
     Fita,
@@ -133,6 +134,23 @@ class Orcamento(models.Model):
     data_validade = models.DateField("Validade", default=validade_padrao)
 
     observacoes = models.TextField("Observações", blank=True)
+
+    tensao_nominal_v = models.DecimalField(
+        "Tensão nominal (V)",
+        max_digits=12,
+        decimal_places=2,
+        null=True,
+        blank=True,
+    )
+
+    processo_impregnacao = models.CharField(
+        "Processo de impregnação",
+        max_length=20,
+        choices=ProcessoImpregnacao.choices,
+        blank=True,
+        default="",
+        db_index=True,
+    )
 
     escopo_setores = models.JSONField(
         "Setores selecionados no escopo",

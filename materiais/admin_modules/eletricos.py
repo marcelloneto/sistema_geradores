@@ -1,6 +1,7 @@
 from django.contrib import admin
 
 from ..models import (
+    AptidaoTecnicaMaterial,
     Calco,
     ComponenteMistura,
     Condutor,
@@ -73,12 +74,21 @@ class CondutorAdmin(BaseMaterialAdmin):
     )
 
 
+class AptidaoTecnicaMaterialInline(admin.TabularInline):
+    model = AptidaoTecnicaMaterial
+    fk_name = "material"
+    extra = 0
+    fields = ("aplicacao", "processo", "decisao", "revisao_ficha", "evidencia", "responsavel", "data_decisao")
+
+
 @admin.register(Isolacao)
 class IsolacaoAdmin(BaseMaterialAdmin):
+    inlines = (AptidaoTecnicaMaterialInline, PrecoFornecedorMaterialInline)
     list_display = (
         "codigo_material",
         "nome",
         "categoria",
+        "tipo_fita_isolante",
         "finalidades_texto",
         "substrato",
         "adesivado",
@@ -93,6 +103,7 @@ class IsolacaoAdmin(BaseMaterialAdmin):
     )
     list_filter = (
         "categoria",
+        "tipo_fita_isolante",
         FinalidadeJsonListFilter,
         "substrato",
         "adesivado",
@@ -107,7 +118,7 @@ class IsolacaoAdmin(BaseMaterialAdmin):
             "Especificações da Isolação / Manta",
             {
                 "fields": (
-                    ("categoria", "substrato", "classe_termica"),
+                    ("categoria", "tipo_fita_isolante", "substrato", "classe_termica"),
                     "finalidades",
                     ("adesivado", "tipo_adesivo"),
                     ("espessura_mm", "largura_mm", "comprimento_rolo_m", "metros_por_kg"),
@@ -122,10 +133,12 @@ class IsolacaoAdmin(BaseMaterialAdmin):
 
 @admin.register(Fita)
 class FitaAdmin(BaseMaterialAdmin):
+    inlines = (AptidaoTecnicaMaterialInline, PrecoFornecedorMaterialInline)
     list_display = (
         "codigo_material",
         "nome",
         "categoria",
+        "tipo_fita_isolante",
         "finalidades_texto",
         "substrato",
         "adesivada",
@@ -140,6 +153,7 @@ class FitaAdmin(BaseMaterialAdmin):
     )
     list_filter = (
         "categoria",
+        "tipo_fita_isolante",
         FinalidadeJsonListFilter,
         "substrato",
         "adesivada",
@@ -154,7 +168,7 @@ class FitaAdmin(BaseMaterialAdmin):
             "Especificações da Fita / Cadarço",
             {
                 "fields": (
-                    ("categoria", "substrato", "classe_termica"),
+                    ("categoria", "tipo_fita_isolante", "substrato", "classe_termica"),
                     "finalidades",
                     ("adesivada", "tipo_adesivo", "material_base"),
                     ("espessura_mm", "largura_mm", "comprimento_rolo_m"),
@@ -255,7 +269,7 @@ class ResinaVernizAdmin(BaseMaterialAdmin):
         "precos_fornecedores__fornecedor",
     )
     readonly_fields = ("tipo_material", "requer_mistura", "data_registro", "data_atualizacao")
-    inlines = (ComponenteMisturaInline, PrecoFornecedorMaterialInline)
+    inlines = (AptidaoTecnicaMaterialInline, ComponenteMisturaInline, PrecoFornecedorMaterialInline)
     fieldsets = (
         ("Identificação", {"fields": (("codigo_material", "ncm", "grupo_material"), "nome", "descricao")}),
         (

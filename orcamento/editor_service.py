@@ -11,6 +11,13 @@ from django.urls import reverse
 from django.utils import timezone
 
 from cadastros.models import (Cliente, DadosGeometricosMaquina, DadosPerifericos, FerramentasFabricacao, Maquina, MateriaisBobinagemRoebel, TipoAcionamento, TipoPlanta, Usinas)
+from cadastros.services.processo_impregnacao import (
+    ProcessoImpregnacao,
+    obter_tipo_fita_exigido,
+    resolver_politica_impregnacao,
+    validar_compatibilidade_fita_processo,
+    validar_processo_para_tensao,
+)
 from calculos.calculos.compilador import CompiladorCalculosOrcamento
 from calculos.calculos.isolacao_transposicao import (
     formatar_metros_transposicao,
@@ -28,11 +35,10 @@ from materiais.models import (
     SensorTemperatura,
     Termorretratil,
 )
-from materiais.services.finalidades_service import (
-    MAPA_FINALIDADES_CAMPO_TECNICO,
-    descrever_incompatibilidade,
-    material_compativel_com_campo,
-    obter_finalidades_efetivas,
+from materiais.services.selecao_service import (
+    CONTEXTO_POR_CAMPO_TECNICO,
+    serializar_opcao_selecao,
+    validar_material_para_campo,
 )
 from .custos import calcular_valores_orcamento, fmt_moeda_br, fmt_num_br
 from .escopo import (
@@ -53,96 +59,195 @@ class ValidacaoMateriaisError(ValueError):
         super().__init__(" ".join(erros_campos.values()))
 
 
-def _validar_finalidades_materiais(mats: dict) -> None:
+def _validar_finalidades_materiais(
+    mats: dict,
+    *,
+    mat_atual: MateriaisOrcamentoRoebel | None = None,
+    geom: dict | None = None,
+    roebel_atual: DadosGeometricosRoebel | None = None,
+    processo_efetivo: str | None = None,
+    isolacao_principal_no_escopo: bool = True,
+    familia_construtiva: str = "",
+) -> None:
     """
-    Valida no backend que cada material técnico (Isolacao ou Fita) selecionado
-    possui finalidade compatível com o campo correspondente (via serviço compartilhado).
-    Campos sem material escolhido não geram erro.
+    Valida no backend os materiais selecionados no orçamento por tipo concreto,
+    existência, status ativo (preservando o mesmo registro inativo já vinculado),
+    política contextual (aplicação/processo) e requisitos técnicos explícitos
+    (ex.: sem adesivo, exclusão de revestimentos em impregnação principal e tipo
+    de fita exigido exclusivamente na isolação principal de mica).
     """
-    if not isinstance(mats, dict):
-        return
-
-    ids_isolacao: dict[str, int] = {}
-    ids_fita: dict[str, int] = {}
-    for campo, spec in MAPA_FINALIDADES_CAMPO_TECNICO.items():
-        mat_id = _to_int(mats.get(campo))
-        if not mat_id:
-            continue
-        if spec["modelo"] == "Isolacao":
-            ids_isolacao[campo] = mat_id
-        elif spec["modelo"] == "Fita":
-            ids_fita[campo] = mat_id
-
-    tinta_id = _to_int(mats.get("tinta_acabamento"))
-    if not ids_isolacao and not ids_fita and not tinta_id:
-        return
-
-    isolacoes_por_id = (
-        {iso.id: iso for iso in Isolacao.objects.filter(pk__in=set(ids_isolacao.values()))}
-        if ids_isolacao
-        else {}
-    )
-    fitas_por_id = (
-        {fita.id: fita for fita in Fita.objects.filter(pk__in=set(ids_fita.values()))}
-        if ids_fita
-        else {}
-    )
-
     erros_campos: dict[str, str] = {}
-    for campo, mat_id in ids_isolacao.items():
-        rotulo = MAPA_FINALIDADES_CAMPO_TECNICO[campo]["rotulo"]
-        iso = isolacoes_por_id.get(mat_id)
-        if iso is None:
-            erros_campos[campo] = (
-                f"{rotulo}: o material selecionado (ID {mat_id}) não é uma isolação válida e precisa ser substituído."
-            )
-        elif not material_compativel_com_campo(iso, campo):
-            erros_campos[campo] = descrever_incompatibilidade(iso, campo)
+    tipo_fita_principal = (
+        obter_tipo_fita_exigido(processo_efetivo) or None
+        if isolacao_principal_no_escopo and processo_efetivo
+        else None
+    )
 
-    for campo, mat_id in ids_fita.items():
-        rotulo = MAPA_FINALIDADES_CAMPO_TECNICO[campo]["rotulo"]
-        fita = fitas_por_id.get(mat_id)
-        if fita is None:
-            erros_campos[campo] = (
-                f"{rotulo}: o material selecionado (ID {mat_id}) não é uma fita válida e precisa ser substituído."
+    if isinstance(mats, dict):
+        for campo, raw_id in mats.items():
+            if campo not in CONTEXTO_POR_CAMPO_TECNICO:
+                continue
+            mat_id = _to_int(raw_id)
+            if not mat_id:
+                continue
+            atual_id = getattr(mat_atual, f"{campo}_id", None) if mat_atual is not None else None
+            _, erro = validar_material_para_campo(
+                mat_id,
+                campo,
+                atual_id=atual_id,
+                rotulo_campo=campo,
+                tipo_fita_isolante=tipo_fita_principal if campo == "isolacao_principal" else None,
+                processo=processo_efetivo or "",
+                familia_construtiva=familia_construtiva,
             )
-        elif not material_compativel_com_campo(fita, campo):
-            erros_campos[campo] = descrever_incompatibilidade(fita, campo)
+            if erro:
+                erros_campos[campo] = erro
 
-    if tinta_id:
-        tinta = ResinaVerniz.objects.filter(pk=tinta_id, ativo=True).first()
-        finalidades_tinta = set(getattr(tinta, "finalidades", []) or []) if tinta else set()
-        if tinta is None:
-            erros_campos["tinta_acabamento"] = f"Tinta: material ID {tinta_id} n\u00e3o encontrado."
-        elif not (finalidades_tinta & {"acabamento", "consolidacao"}):
-            erros_campos["tinta_acabamento"] = "Tinta: selecione material com finalidade de acabamento ou consolida\u00e7\u00e3o."
+    if isinstance(geom, dict):
+        for campo_cond in ("fundo_condutor", "topo_condutor"):
+            cond_id = _to_int(geom.get(campo_cond))
+            if not cond_id:
+                continue
+            atual_cond_id = (
+                getattr(roebel_atual, f"{campo_cond}_id", None)
+                if roebel_atual is not None
+                else None
+            )
+            _, erro = validar_material_para_campo(
+                cond_id,
+                campo_cond,
+                atual_id=atual_cond_id,
+                rotulo_campo=campo_cond,
+            )
+            if erro:
+                erros_campos[campo_cond] = erro
 
     if erros_campos:
         raise ValidacaoMateriaisError(erros_campos)
 
 
-def _extrair_selecoes_legadas(mat: MateriaisOrcamentoRoebel | None) -> dict[str, dict]:
+def _extrair_selecoes_legadas(
+    mat: MateriaisOrcamentoRoebel | None,
+    *,
+    politica_impregnacao: dict | None = None,
+) -> dict[str, dict]:
     """
-    No modo de edição, retorna metadados mínimos (id, código, nome, finalidades)
-    somente para campos técnicos de Isolacao/Fita já salvos cuja finalidade atual
-    seja incompatível ou não reconhecida, sem carregar listas completas no bootstrap.
+    No modo de edição, retorna metadados mínimos apenas para materiais já salvos
+    que estejam inativos ou violem requisito técnico explícito (ex.: adesivado em
+    proteção sem adesivo, ou fita incompatível com o processo de impregnação ativo).
+    Finalidade diferente ou vazia não gera alerta legado.
     """
     if mat is None:
         return {}
 
     selecoes: dict[str, dict] = {}
-    for campo in MAPA_FINALIDADES_CAMPO_TECNICO:
+    processo_efetivo = (politica_impregnacao or {}).get("processo_efetivo") or ""
+    for campo in CONTEXTO_POR_CAMPO_TECNICO:
+        if not hasattr(mat, campo):
+            continue
         obj = getattr(mat, campo, None)
         if obj is None:
             continue
-        if not material_compativel_com_campo(obj, campo):
+        if campo == "protecao_forma_sem_adesivo" and getattr(obj, "adesivado", None) is True:
             selecoes[campo] = {
                 "id": obj.id,
                 "codigo": obj.codigo_material or "",
                 "nome": obj.nome,
-                "finalidades": sorted(obter_finalidades_efetivas(obj)),
+                "finalidades": [],
+                "motivo": "Material salvo atualmente está marcado como adesivado.",
+            }
+        elif campo == "isolacao_principal" and processo_efetivo:
+            compativel, motivo_comp = validar_compatibilidade_fita_processo(obj, processo_efetivo)
+            if not compativel:
+                selecoes[campo] = {
+                    "id": obj.id,
+                    "codigo": obj.codigo_material or "",
+                    "nome": obj.nome,
+                    "finalidades": [],
+                    "inativo": not getattr(obj, "ativo", True),
+                    "motivo": motivo_comp,
+                }
+        elif not getattr(obj, "ativo", True):
+            selecoes[campo] = {
+                "id": obj.id,
+                "codigo": obj.codigo_material or "",
+                "nome": obj.nome,
+                "finalidades": [],
+                "inativo": True,
+                "motivo": "Inativo — seleção atual",
             }
     return selecoes
+
+
+def _resolver_tensao_e_validar_impregnacao(
+    dg: dict,
+    *,
+    maquina: Maquina | None,
+    escopo_itens: list[str],
+    orcamento_atual: Orcamento | None = None,
+) -> tuple[Decimal | None, str, dict]:
+    """
+    Normaliza `tensao_nominal_v` e `processo_impregnacao` do orçamento.
+    Não exige tensão nem processo quando `isolacao_principal` não está no escopo.
+    """
+    tensao_raw = dg.get("tensao_nominal_v")
+    tensao_nominal_v: Decimal | None = None
+    if tensao_raw not in (None, ""):
+        tensao_nominal_v = _to_dec(tensao_raw)
+        if tensao_nominal_v is None or tensao_nominal_v <= 0:
+            raise ValidacaoMateriaisError(
+                {"tensao_nominal_v": "Informe uma tensão nominal em volts maior que zero."}
+            )
+
+    tensao_efetiva = (
+        tensao_nominal_v
+        if tensao_nominal_v is not None
+        else getattr(maquina, "tensao_v", None)
+    )
+    proc_raw = str(dg.get("processo_impregnacao") or "").strip()
+    iso_no_escopo = (not escopo_itens) or ("isolacao_principal" in escopo_itens)
+
+    if not iso_no_escopo:
+        if proc_raw and proc_raw not in ProcessoImpregnacao.values:
+            raise ValidacaoMateriaisError(
+                {"processo_impregnacao": "Processo de impregnação inválido."}
+            )
+        politica = resolver_politica_impregnacao(tensao_efetiva, processo_salvo=proc_raw)
+        return tensao_nominal_v, proc_raw, politica
+
+    proc_salvo_anterior = (
+        str(getattr(orcamento_atual, "processo_impregnacao", "") or "").strip()
+        if orcamento_atual is not None
+        else ""
+    )
+    if proc_raw == "":
+        proc_norm, erro_proc = validar_processo_para_tensao(
+            "",
+            tensao_efetiva,
+            permitir_vazio=True,
+        )
+        if erro_proc:
+            raise ValidacaoMateriaisError({"processo_impregnacao": erro_proc})
+    else:
+        proc_norm, erro_proc = validar_processo_para_tensao(
+            proc_raw,
+            tensao_efetiva,
+            permitir_vazio=False,
+        )
+        if erro_proc:
+            # Permite preservar processo legado salvo se não foi alterado em tensão pendente
+            politica_tmp = resolver_politica_impregnacao(tensao_efetiva, processo_salvo=proc_raw)
+            if (
+                orcamento_atual is not None
+                and proc_raw == proc_salvo_anterior
+                and politica_tmp.get("faixa") in ("sem_tensao", "fora_faixa")
+            ):
+                proc_norm = proc_raw
+            else:
+                raise ValidacaoMateriaisError({"processo_impregnacao": erro_proc})
+
+    politica = resolver_politica_impregnacao(tensao_efetiva, processo_salvo=proc_norm)
+    return tensao_nominal_v, proc_norm, politica
 
 
 def _to_dec(val, default=None) -> Decimal | None:
@@ -247,7 +352,9 @@ def _serializar_opcao_material(obj) -> dict:
             pass
     codigo = getattr(inst, "codigo_material", "") or ""
     nome = getattr(inst, "nome", str(inst))
+    meta = serializar_opcao_selecao(inst)
     return {
+        **meta,
         "id": obj.id,
         "codigo": codigo,
         "nome": nome,
@@ -284,6 +391,8 @@ def serializar_orcamento_para_editor(orcamento: Orcamento | None = None) -> dict
                 "unidade_fabril": "",
                 "tag_equipamento": "",
                 "maquina": "",
+                "tensao_nominal_v": "",
+                "processo_impregnacao": "",
                 "tipo_acionamento": "",
                 "quantidade_barras": "1",
                 "tipo_bobina": Orcamento.TipoBobina.BARRA_ROEBEL,
@@ -333,6 +442,15 @@ def serializar_orcamento_para_editor(orcamento: Orcamento | None = None) -> dict
     roebel = getattr(orcamento, "dados_roebel", None)
     mat = getattr(orcamento, "materiais_roebel", None)
     escopo = resolver_escopo_orcamento(orcamento)
+    tensao_efetiva = (
+        orcamento.tensao_nominal_v
+        if orcamento.tensao_nominal_v is not None
+        else getattr(getattr(orcamento, "maquina", None), "tensao_v", None)
+    )
+    politica_impregnacao = resolver_politica_impregnacao(
+        tensao_efetiva,
+        processo_salvo=orcamento.processo_impregnacao or "",
+    )
 
     materiais_dict = {}
     if mat:
@@ -351,6 +469,8 @@ def serializar_orcamento_para_editor(orcamento: Orcamento | None = None) -> dict
             "unidade_fabril": orcamento.unidade_fabril or "",
             "tag_equipamento": orcamento.tag_equipamento or "",
             "maquina": str(orcamento.maquina_id or ""),
+            "tensao_nominal_v": _dec_str(orcamento.tensao_nominal_v),
+            "processo_impregnacao": orcamento.processo_impregnacao or "",
             "tipo_acionamento": orcamento.tipo_acionamento or "",
             "quantidade_barras": str(orcamento.quantidade_barras or 1),
             "tipo_bobina": orcamento.tipo_bobina or Orcamento.TipoBobina.BARRA_ROEBEL,
@@ -410,7 +530,7 @@ def serializar_orcamento_para_editor(orcamento: Orcamento | None = None) -> dict
             "feixe_altura_mm": _dec_str(getattr(roebel, "feixe_altura_mm", None)),
         },
         "materiais": materiais_dict,
-        "selecoes_legadas": _extrair_selecoes_legadas(mat),
+        "selecoes_legadas": _extrair_selecoes_legadas(mat, politica_impregnacao=politica_impregnacao),
         "parametros": {
             "sobreposicao_iso_principal": _dec_str(getattr(mat, "sobreposicao_iso_principal", Decimal("50.00"))),
             "sobreposicao_iso_panqueca": _dec_str(getattr(mat, "sobreposicao_iso_panqueca", Decimal("50.00"))),
@@ -491,6 +611,24 @@ def construir_importacao_maquina(maquina_id: int, cliente_id: int | None = None)
             for item in ferramentas_modelo.fixacoes_cura_isolacao.all()
         ]
     dados_gerais = {}
+    if maquina.tensao_v is not None:
+        dados_gerais["tensao_nominal_v"] = str(maquina.tensao_v)
+    proc_maquina = getattr(estator, "processo_impregnacao", "") or ""
+    politica_importacao = resolver_politica_impregnacao(maquina.tensao_v, processo_salvo=proc_maquina)
+    if politica_importacao.get("obrigatorio") and politica_importacao.get("processo_efetivo"):
+        dados_gerais["processo_impregnacao"] = politica_importacao["processo_efetivo"]
+    elif proc_maquina:
+        dados_gerais["processo_impregnacao"] = proc_maquina
+
+    proc_efetivo_imp = politica_importacao.get("processo_efetivo") or ""
+    if proc_efetivo_imp and materiais.get("isolacao_principal"):
+        iso_obj = Isolacao.objects.filter(pk=_to_int(materiais["isolacao_principal"])).first()
+        if iso_obj is not None:
+            compativel, motivo_comp = validar_compatibilidade_fita_processo(iso_obj, proc_efetivo_imp)
+            if not compativel:
+                materiais.pop("isolacao_principal", None)
+                avisos.append(f"isolacao_principal: {motivo_comp} Deixada sem importar para seleção compatível.")
+
     for campo in ("sobressalente_bobinas", "coeficiente_seguranca_bobinas"):
         valores = [getattr(fonte, campo, None) for fonte in fontes]
         unicos = list(dict.fromkeys(valor for valor in valores if valor is not None))
@@ -502,26 +640,39 @@ def construir_importacao_maquina(maquina_id: int, cliente_id: int | None = None)
             "ferramentas_fabricacao": ferramentas, "avisos": avisos}
 
 def construir_bootstrap_editor(orcamento: Orcamento | None = None) -> dict:
+    maquinas_raw = (
+        Maquina.objects.select_related("cliente")
+        .order_by("numero_serie")
+        .values("id", "numero_serie", "cliente_id", "cliente__nome", "tensao_v")
+    )
+    maquinas_list = [
+        {
+            "id": m["id"],
+            "numero_serie": m["numero_serie"],
+            "cliente_id": m["cliente_id"],
+            "cliente__nome": m["cliente__nome"],
+            "tensao_v": str(m["tensao_v"]) if m["tensao_v"] is not None else "",
+        }
+        for m in maquinas_raw
+    ]
     return {
         "modo": "editar" if orcamento is not None else "novo",
         "orcamento": serializar_orcamento_para_editor(orcamento),
         "catalogo": serializar_catalogo_escopo(),
         "clientes": list(Cliente.objects.order_by("nome").values("id", "nome")),
-        "maquinas": list(
-            Maquina.objects.select_related("cliente")
-            .order_by("numero_serie")
-            .values("id", "numero_serie", "cliente_id", "cliente__nome")
-        ),
+        "maquinas": maquinas_list,
         "usinas": list(Usinas.objects.order_by("nome").values("id", "nome")),
         "tipos_planta": [{"value": v, "label": l} for v, l in TipoPlanta.choices],
         "tipos_acionamento": [{"value": v, "label": l} for v, l in TipoAcionamento.choices],
         "tipos_bobina": [{"value": v, "label": l} for v, l in Orcamento.TipoBobina.choices],
         "tipos_bobinado": [{"value": v, "label": l} for v, l in Orcamento.TipoBobinado.choices],
+        "processos_impregnacao": [{"value": v, "label": l} for v, l in ProcessoImpregnacao.choices],
         "status_choices": [{"value": v, "label": l} for v, l in Orcamento.Status.choices],
         "materiais": {},
         "urls": {
             "lista": reverse("orcamento:lista"),
             "materiais": reverse("orcamento:api_materiais"),
+            "api_selecao_material": reverse("materiais:api_selecao"),
             "importar_maquina": reverse("orcamento:api_importar_maquina"),
             "simular": reverse("orcamento:api_simular"),
             "salvar": reverse("orcamento:api_salvar", args=[orcamento.id]) if orcamento else reverse("orcamento:api_criar"),
@@ -697,7 +848,6 @@ def salvar_orcamento_payload(payload: dict, orcamento: Orcamento | None = None) 
     ):
         raise ValueError("Cavalete só está disponível para bobinas multiespiras.")
 
-    _validar_finalidades_materiais(mats)
     escopo_setores = [s for s in (payload.get("escopo_setores") or []) if any(x["id"] == s for x in SETORES_CATALOGO)]
     escopo_itens = list(dict.fromkeys(
         ALIASES_ITENS.get(i, i) for i in (payload.get("escopo_itens") or [])
@@ -709,18 +859,37 @@ def salvar_orcamento_payload(payload: dict, orcamento: Orcamento | None = None) 
         raise ValueError("Selecione o cliente antes de salvar o or\u00e7amento.")
 
     maquina_id = _to_int(dg.get("maquina"))
+    maquina_vinculada = None
     if maquina_id:
-        maquina_vinculada = Maquina.objects.filter(pk=maquina_id).only("id", "cliente_id").first()
+        maquina_vinculada = Maquina.objects.filter(pk=maquina_id).only("id", "cliente_id", "tensao_v").first()
         if maquina_vinculada is None:
             raise ValueError("A m\u00e1quina selecionada n\u00e3o existe.")
         if maquina_vinculada.cliente_id and maquina_vinculada.cliente_id != cliente_id:
             raise ValueError("A m\u00e1quina selecionada pertence a outro cliente.")
 
+    tensao_nominal_v, processo_impregnacao_norm, politica_impregnacao = _resolver_tensao_e_validar_impregnacao(
+        dg,
+        maquina=maquina_vinculada,
+        escopo_itens=escopo_itens,
+        orcamento_atual=orcamento,
+    )
+    iso_no_escopo = (not escopo_itens) or ("isolacao_principal" in escopo_itens)
+
+    mat_existente = getattr(orcamento, "materiais_roebel", None) if orcamento is not None else None
+    roebel_existente = getattr(orcamento, "dados_roebel", None) if orcamento is not None else None
+    _validar_finalidades_materiais(
+        mats,
+        mat_atual=mat_existente,
+        geom=geom,
+        roebel_atual=roebel_existente,
+        processo_efetivo=politica_impregnacao.get("processo_efetivo") or None,
+        isolacao_principal_no_escopo=iso_no_escopo,
+        familia_construtiva=dg.get("tipo_bobina") or "",
+    )
+
     tipo_bobina = dg.get("tipo_bobina") or Orcamento.TipoBobina.BARRA_ROEBEL
     if tipo_bobina not in (Orcamento.TipoBobina.BARRA_ROEBEL, Orcamento.TipoBobina.MULTIESPIRAS):
         raise ValueError("Tipo de bobina inválido.")
-
-    _validar_finalidades_materiais(mats)
 
     tipo_planta = dg.get("tipo_planta") or Orcamento.TipoPlanta.USINA
     tipo_bobinado = dg.get("tipo_bobinado") or ""
@@ -744,6 +913,8 @@ def salvar_orcamento_payload(payload: dict, orcamento: Orcamento | None = None) 
 
         orcamento.cliente_id = cliente_id
         orcamento.maquina_id = maquina_id
+        orcamento.tensao_nominal_v = tensao_nominal_v
+        orcamento.processo_impregnacao = processo_impregnacao_norm
         orcamento.tipo_planta = tipo_planta
         orcamento.usina_id = _to_int(dg.get("usina")) if tipo_planta == Orcamento.TipoPlanta.USINA else None
         orcamento.unidade_fabril = (
@@ -818,6 +989,8 @@ def _serializar_valores_json(valores: dict) -> dict:
             "subtotal_rec_fmt": linha.get("subtotal_rec_fmt", "—"),
             "sem_preco": bool(linha.get("sem_preco")),
             "contabilizado": bool(linha.get("contabilizado")),
+            "pendente_tecnico": bool(linha.get("pendente_tecnico")),
+            "situacao_tecnica": linha.get("situacao_tecnica", ""),
             "grupo_processo": linha.get("grupo_processo", "bobinagem"),
             "etapa_fabricacao": linha.get("etapa_fabricacao"),
             "etapa_nome": linha.get("etapa_nome"),
@@ -827,6 +1000,8 @@ def _serializar_valores_json(valores: dict) -> dict:
         "total_itens": valores.get("total_itens", 0),
         "qtd_precificados": valores.get("qtd_precificados", 0),
         "qtd_sem_preco": valores.get("qtd_sem_preco", 0),
+        "qtd_pendentes_tecnicos": valores.get("qtd_pendentes_tecnicos", 0),
+        "subtotal_parcial": bool(valores.get("subtotal_parcial")),
         "tem_sem_preco": bool(valores.get("tem_sem_preco")),
         "total_calculado_fmt": valores.get("total_calculado_fmt", "—"),
         "total_recomendado_fmt": valores.get("total_recomendado_fmt", "—"),
@@ -921,13 +1096,39 @@ def _serializar_resumo_tecnico(calculos: dict, escopo_set: set[str], mat=None) -
                 ],
             )
 
-    if base and getattr(base, "resultado_iso_principal", {}).get("calculavel"):
+    res_iso_principal = getattr(base, "resultado_iso_principal", {}) if base else {}
+    if res_iso_principal.get("calculavel"):
+        detalhes_iso_extra = []
+        proc_lbl = cons.get("iso_principal_processo_label") or res_iso_principal.get("processo_impregnacao_label")
+        comp_txt = cons.get("iso_principal_compactacao_texto") or res_iso_principal.get("compactacao_texto")
+        if proc_lbl:
+            detalhes_iso_extra.append(
+                f"Processo: {proc_lbl}" + (f" • Compactação: {comp_txt}" if comp_txt else "")
+            )
+        n_camadas_iso = res_iso_principal.get("n_camadas") or res_iso_principal.get("camadas")
+        if n_camadas_iso:
+            parede_est = res_iso_principal.get("espessura_final_estimada_mm")
+            detalhes_iso_extra.append(
+                f"Camadas: {n_camadas_iso}"
+                + (f" • Parede final est.: {fmt_num_br(parede_est)} mm" if parede_est is not None else "")
+            )
+        if cons.get("iso_principal_provisorio") or res_iso_principal.get("provisorio"):
+            detalhes_iso_extra.append("Cálculo provisório (processo de impregnação pendente).")
         _card_isolacao_linear_ou_kg(
             "isolacao_principal",
             "isolacao",
             "Isolação Principal",
             "iso_principal",
             "iso_principal_rolos_total",
+            detalhes_extras=detalhes_iso_extra,
+        )
+    elif res_iso_principal.get("motivo_indisponivel") and (mat and getattr(mat, "isolacao_principal", None)):
+        add_card(
+            "isolacao_principal",
+            "isolacao",
+            "Isolação Principal",
+            "Indisponível",
+            [str(res_iso_principal["motivo_indisponivel"])],
         )
 
     if base and getattr(base, "resultado_iso_panqueca", {}).get("calculavel"):
@@ -1206,13 +1407,22 @@ def _serializar_resumo_tecnico(calculos: dict, escopo_set: set[str], mat=None) -
             "protecao_forma_sem_adesivo_rolos_margem",
         )
 
-    if base and getattr(base, "resultado_resina_cy", {}).get("calculavel"):
+    res_cy = getattr(base, "resultado_resina_cy", {}) if base else {}
+    if res_cy.get("calculavel") and not res_cy.get("omitido_por_processo"):
         add_card(
             "resina_impregnacao",
             "quimicos",
             "Resina de Impregnação",
             f"{fmt_num_br(cons.get('resina_cy_kg_margem'))} kg",
             [f"Líquido: {fmt_num_br(cons.get('resina_cy_kg_total'))} kg"],
+        )
+    elif res_cy.get("quantidade_pendente") and mat and getattr(mat, "resina_impregnacao", None):
+        add_card(
+            "resina_impregnacao",
+            "quimicos",
+            "Resina de Impregnação",
+            "Quantitativo pendente",
+            [str(res_cy.get("motivo_indisponivel") or "Dosagem para VPI / Impregnação manual pendente de definição.")],
         )
 
     if base and getattr(base, "resultado_resina_f", {}).get("calculavel"):
@@ -1358,7 +1568,14 @@ def simular_orcamento_payload(payload: dict) -> dict:
     ):
         raise ValueError("Cavalete só está disponível para bobinas multiespiras.")
 
-    _validar_finalidades_materiais(mats)
+    orc_id_sim = _to_int(payload.get("id"))
+    orc_existente = (
+        Orcamento.objects.select_related("materiais_roebel", "dados_roebel")
+        .filter(pk=orc_id_sim)
+        .first()
+        if orc_id_sim
+        else None
+    )
     escopo_setores = [s for s in (payload.get("escopo_setores") or []) if any(x["id"] == s for x in SETORES_CATALOGO)]
     escopo_itens = list(dict.fromkeys(
         ALIASES_ITENS.get(i, i) for i in (payload.get("escopo_itens") or [])
@@ -1375,8 +1592,27 @@ def simular_orcamento_payload(payload: dict) -> dict:
         if cliente_id and maquina.cliente_id and maquina.cliente_id != cliente_id:
             raise ValueError("A m\u00e1quina selecionada pertence a outro cliente.")
 
+    tensao_nominal_v, processo_impregnacao_norm, politica_impregnacao = _resolver_tensao_e_validar_impregnacao(
+        dg,
+        maquina=maquina,
+        escopo_itens=escopo_itens,
+        orcamento_atual=orc_existente,
+    )
+    iso_no_escopo = (not escopo_itens) or ("isolacao_principal" in escopo_itens)
+    _validar_finalidades_materiais(
+        mats,
+        mat_atual=getattr(orc_existente, "materiais_roebel", None) if orc_existente else None,
+        geom=geom,
+        roebel_atual=getattr(orc_existente, "dados_roebel", None) if orc_existente else None,
+        processo_efetivo=politica_impregnacao.get("processo_efetivo") or None,
+        isolacao_principal_no_escopo=iso_no_escopo,
+        familia_construtiva=dg.get("tipo_bobina") or "",
+    )
+
     orc = Orcamento(
         maquina=maquina,
+        tensao_nominal_v=tensao_nominal_v,
+        processo_impregnacao=processo_impregnacao_norm,
         quantidade_barras=max(1, _to_int(dg.get("quantidade_barras"), 1) or 1),
         tipo_bobina=dg.get("tipo_bobina") or Orcamento.TipoBobina.BARRA_ROEBEL,
         tipo_bobinado=dg.get("tipo_bobinado") or "",
@@ -1463,6 +1699,7 @@ def simular_orcamento_payload(payload: dict) -> dict:
         "tipo": (calculos or {}).get("tipo", ""),
         "mensagem": (calculos or {}).get("mensagem", ""),
         "quantidade_barras_considerada": (calculos or {}).get("quantidade_barras_considerada", orc.quantidade_barras),
+        "impregnacao": (calculos or {}).get("impregnacao"),
         "pendencias": (calculos or {}).get("pendencias", []),
         "visualizacao": (calculos or {}).get("visualizacao"),
         "cards_tecnicos": _serializar_resumo_tecnico(calculos, set(escopo_itens), mat),

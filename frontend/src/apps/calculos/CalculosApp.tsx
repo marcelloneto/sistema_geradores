@@ -1,22 +1,24 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useAvisoSaida } from '../../utils/useAvisoSaida'
 import {
-  AlertTriangle,
   ArrowLeft,
   Calculator,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   ExternalLink,
   Factory,
   FileSpreadsheet,
+  FileText,
   FolderOpen,
   LayoutGrid,
   Layers,
   Loader2,
+  RefreshCw,
 } from 'lucide-react'
 import { BobinagemCalculosView } from './BobinagemCalculosView'
 import { fmt2 } from './CardDimensoesBarra'
+import { EditarParametrosMaterialModal } from './EditarParametrosMaterialModal'
 import { FabricacaoEtapasView } from './FabricacaoEtapasView'
+import { PendenciasCalculo, calcularChavesPendencias } from './PendenciasCalculo'
 import { QuantidadeLoteCalculo } from './QuantidadeLoteCalculo'
 import { ResumoConsolidadoLista } from './ResumoConsolidadoLista'
 import { SimulacaoPanel } from './SimulacaoPanel'
@@ -40,6 +42,28 @@ function getCookie(name: string): string {
   return match ? decodeURIComponent(match[2]) : ''
 }
 
+function preservarReferenciasEquivalentes(
+  anterior: CalculosPayload,
+  novo: CalculosPayload,
+): CalculosPayload {
+  const mesmaSimulacao =
+    JSON.stringify(anterior.simulacao) === JSON.stringify(novo.simulacao)
+  const loteAnterior = anterior.lote ?? anterior.calculos?.lote ?? null
+  const loteNovo = novo.lote ?? novo.calculos?.lote ?? null
+  const mesmoLote = JSON.stringify(loteAnterior) === JSON.stringify(loteNovo)
+  if (!mesmaSimulacao && !mesmoLote) return novo
+  return {
+    ...novo,
+    simulacao: mesmaSimulacao ? anterior.simulacao : novo.simulacao,
+    lote: mesmoLote ? loteAnterior : novo.lote,
+  }
+}
+
+interface PendenciaSelecionadaEdicao {
+  pendencia: PendenciaItem
+  chaveLinha: string
+}
+
 interface Props {
   initialData: CalculosPayload
 }
@@ -54,10 +78,34 @@ export function CalculosApp({ initialData }: Props) {
   const [toast, setToast] = useState<string | null>(null)
   const [loteErrosCampos, setLoteErrosCampos] = useState<Record<string, string>>({})
   const [loteEditando, setLoteEditando] = useState(false)
+  const [simulacaoEditando, setSimulacaoEditando] = useState(false)
+  useAvisoSaida(loteEditando || simulacaoEditando || carregando)
+  const [pendenciaEmEdicao, setPendenciaEmEdicao] = useState<PendenciaSelecionadaEdicao | null>(null)
+  const [recalculoPendente, setRecalculoPendente] = useState(false)
+  const [erroRecalculo, setErroRecalculo] = useState<string | null>(null)
 
   const [osNumero, setOsNumero] = useState(initialData.ordem_selecionada?.numero || '')
+  const osAtivaRef = useRef<string>(initialData.ordem_selecionada?.numero || '')
+  const seqRequisicaoRef = useRef<number>(0)
+  const togglePendenciasBtnRef = useRef<HTMLButtonElement | null>(null)
+  const botoesLinhaRefs = useRef<Map<string, HTMLButtonElement>>(new Map())
+  const tituloSecaoRef = useRef<HTMLHeadingElement | null>(null)
+  const focoAposFecharRef = useRef<{
+    chaveLinha: string
+    lado: string
+    item: string
+    materialId: number
+  } | null>(null)
 
   const csrfToken = getCookie('csrftoken') || payload.csrf_token
+
+  const registrarBotaoLinhaRef = useCallback(
+    (chave: string, el: HTMLButtonElement | null) => {
+      if (el) botoesLinhaRefs.current.set(chave, el)
+      else botoesLinhaRefs.current.delete(chave)
+    },
+    [],
+  )
 
   useEffect(() => {
     if (!toast) return
@@ -65,18 +113,85 @@ export function CalculosApp({ initialData }: Props) {
     return () => window.clearTimeout(t)
   }, [toast])
 
+  useEffect(() => {
+    if (pendenciaEmEdicao !== null || carregando || !focoAposFecharRef.current) return
+    const alvo = focoAposFecharRef.current
+    focoAposFecharRef.current = null
+
+    const id = window.requestAnimationFrame(() => {
+      const pendenciasAtuais: PendenciaItem[] = payload.calculos?.pendencias || []
+      const chavesAtuais = calcularChavesPendencias(pendenciasAtuais)
+
+      const botaoExato = botoesLinhaRefs.current.get(alvo.chaveLinha)
+      if (botaoExato && document.contains(botaoExato)) {
+        botaoExato.focus()
+        return
+      }
+
+      const idxEquivalente = pendenciasAtuais.findIndex(
+        (p) =>
+          p.lado === alvo.lado &&
+          p.item === alvo.item &&
+          p.edicao_material?.material_id === alvo.materialId,
+      )
+      if (idxEquivalente >= 0) {
+        const botaoEquiv = botoesLinhaRefs.current.get(chavesAtuais[idxEquivalente])
+        if (botaoEquiv && document.contains(botaoEquiv)) {
+          botaoEquiv.focus()
+          return
+        }
+      }
+
+      if (pendenciasAtuais.length > 0 && togglePendenciasBtnRef.current) {
+        togglePendenciasBtnRef.current.focus()
+        return
+      }
+
+      tituloSecaoRef.current?.focus()
+    })
+
+    return () => window.cancelAnimationFrame(id)
+  }, [pendenciaEmEdicao, carregando, payload])
+
+  function urlDaOperacao(url: string, parametros: Record<string, string>): string {
+    const destino = new URL(url, window.location.origin)
+    for (const [chave, valor] of Object.entries(parametros)) destino.searchParams.set(chave, valor)
+    return destino.pathname + destino.search
+  }
+
+  function trocarSecao(novaSecao: typeof secao) {
+    setSecao(novaSecao)
+    if (payload.em_projeto) {
+      const url = new URL(window.location.href)
+      url.searchParams.set('secao', novaSecao)
+      window.history.replaceState(window.history.state, '', url)
+      for (const link of document.querySelectorAll<HTMLAnchorElement>('[data-projeto-maquina]')) {
+        link.href = urlDaOperacao(link.href, { secao: novaSecao })
+      }
+    }
+  }
+
   async function selecionarProjeto(novoNumeroOs: string) {
+    if ((loteEditando || simulacaoEditando) && !window.confirm('Descartar alterações antes de trocar de OS?')) return
+    const seq = ++seqRequisicaoRef.current
+    osAtivaRef.current = novoNumeroOs
     setOsNumero(novoNumeroOs)
+    setPendenciaEmEdicao(null)
+    setRecalculoPendente(false)
+    setErroRecalculo(null)
     setCarregando(true)
     try {
-      const url = novoNumeroOs
-        ? `${payload.urls.api_compilar}?os=${encodeURIComponent(novoNumeroOs)}`
-        : payload.urls.api_compilar
+      const url = urlDaOperacao(payload.urls.api_compilar, { os: novoNumeroOs, secao })
       const resp = await fetch(url, { credentials: 'same-origin' })
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
       const data = (await resp.json()) as CalculosPayload
+      if (seq !== seqRequisicaoRef.current || osAtivaRef.current !== novoNumeroOs) {
+        return
+      }
       setPayload(data)
-      setOsNumero(data.ordem_selecionada?.numero || '')
+      const osConfirmada = data.ordem_selecionada?.numero || ''
+      osAtivaRef.current = osConfirmada
+      setOsNumero(osConfirmada)
       setLoteErrosCampos({})
       setLoteEditando(false)
 
@@ -86,17 +201,107 @@ export function CalculosApp({ initialData }: Props) {
       else nextUrl.searchParams.delete('os')
       window.history.replaceState({}, '', nextUrl.toString())
     } catch {
-      setToast('Erro ao carregar cálculos da OS selecionada.')
+      if (seq === seqRequisicaoRef.current) {
+        const anterior = payload.ordem_selecionada?.numero || ''
+        osAtivaRef.current = anterior
+        setOsNumero(anterior)
+        setToast('Erro ao carregar cálculos da OS selecionada.')
+      }
     } finally {
-      setCarregando(false)
+      if (seq === seqRequisicaoRef.current) {
+        setCarregando(false)
+      }
     }
+  }
+
+  async function recalcularOsAtual(origem: 'pos_salvamento' | 'retentativa' | 'conflito' | 'manual') {
+    const osAlvo = osAtivaRef.current || osNumero || payload.ordem_selecionada?.numero || ''
+    if (!osAlvo) return
+    const aguardaRecalculoMaterial = origem === 'pos_salvamento' || origem === 'retentativa' || recalculoPendente
+
+    const seq = ++seqRequisicaoRef.current
+    setCarregando(true)
+    setErroRecalculo(null)
+    try {
+      const url = urlDaOperacao(payload.urls.api_compilar, { os: osAlvo, secao })
+      const resp = await fetch(url, {
+        method: 'GET',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { Accept: 'application/json' },
+      })
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
+      const data = (await resp.json()) as CalculosPayload
+      if (seq !== seqRequisicaoRef.current || osAtivaRef.current !== osAlvo) {
+        return
+      }
+      setPayload((anterior) => preservarReferenciasEquivalentes(anterior, data))
+      setRecalculoPendente(false)
+      setErroRecalculo(null)
+      if (origem === 'manual') {
+        setToast(data.calculos?.status === 'ok'
+          ? 'Cálculos atualizados.'
+          : 'Dados atualizados. Confira as pendências do cálculo.')
+      } else if (aguardaRecalculoMaterial) {
+        setToast('Material atualizado e cálculos recalculados.')
+      } else {
+        setToast('Lista de pendências atualizada com o cadastro atual.')
+      }
+    } catch (err) {
+      if (seq !== seqRequisicaoRef.current || osAtivaRef.current !== osAlvo) {
+        return
+      }
+      const detalhe = err instanceof Error ? err.message : 'Falha de comunicação'
+      if (aguardaRecalculoMaterial) {
+        setRecalculoPendente(true)
+        setErroRecalculo(detalhe)
+      }
+      if (origem === 'manual') {
+        setToast('Não foi possível atualizar os cálculos. Os resultados anteriores foram mantidos.')
+      } else if (!aguardaRecalculoMaterial) {
+        setToast('Não foi possível atualizar a lista de pendências agora.')
+      }
+    } finally {
+      if (seq === seqRequisicaoRef.current) {
+        setCarregando(false)
+      }
+    }
+  }
+
+  function abrirEdicaoMaterial(pendencia: PendenciaItem, chaveLinha: string) {
+    if (!pendencia.edicao_material) return
+    focoAposFecharRef.current = {
+      chaveLinha,
+      lado: pendencia.lado,
+      item: pendencia.item,
+      materialId: pendencia.edicao_material.material_id,
+    }
+    setPendenciaEmEdicao({ pendencia, chaveLinha })
+  }
+
+  function fecharEdicaoMaterial() {
+    setPendenciaEmEdicao(null)
+  }
+
+  async function concluirEdicaoMaterialSalvo() {
+    setCarregando(true)
+    setPendenciaEmEdicao(null)
+    await recalcularOsAtual('pos_salvamento')
+  }
+
+  async function atualizarPendenciasAposConflito() {
+    setCarregando(true)
+    setPendenciaEmEdicao(null)
+    await recalcularOsAtual('conflito')
   }
 
   async function aplicarSimulacao(alteracoes: Record<string, string>) {
     if (!osNumero) return
+    const osAlvo = osNumero
+    const seq = ++seqRequisicaoRef.current
     setCarregando(true)
     try {
-      const resp = await fetch(payload.urls.api_compilar, {
+      const resp = await fetch(urlDaOperacao(payload.urls.api_compilar, { secao }), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -104,32 +309,44 @@ export function CalculosApp({ initialData }: Props) {
         },
         credentials: 'same-origin',
         body: JSON.stringify({
-          os: osNumero,
+          os: osAlvo,
           ...alteracoes,
         }),
       })
       const data = await resp.json()
+      if (seq !== seqRequisicaoRef.current || osAtivaRef.current !== osAlvo) return
       if (!resp.ok) {
         setToast(data?.erro || 'Não foi possível aplicar a simulação.')
         return
       }
-      setPayload(data as CalculosPayload)
-      setOsNumero((data as CalculosPayload).ordem_selecionada?.numero || '')
+      const novoPayload = data as CalculosPayload
+      setPayload(novoPayload)
+      const osConfirmada = novoPayload.ordem_selecionada?.numero || ''
+      osAtivaRef.current = osConfirmada
+      setOsNumero(osConfirmada)
       setLoteErrosCampos({})
+      setRecalculoPendente(false)
+      setErroRecalculo(null)
       setToast('Simulação recalculada em tempo real.')
     } catch {
-      setToast('Não foi possível aplicar a simulação.')
+      if (seq === seqRequisicaoRef.current) {
+        setToast('Não foi possível aplicar a simulação.')
+      }
     } finally {
-      setCarregando(false)
+      if (seq === seqRequisicaoRef.current) {
+        setCarregando(false)
+      }
     }
   }
 
   async function aplicarLote(lotePayload: LotePayloadRequest) {
     if (!osNumero) return
+    const osAlvo = osNumero
+    const seq = ++seqRequisicaoRef.current
     setCarregando(true)
     setLoteErrosCampos({})
     try {
-      const resp = await fetch(payload.urls.api_compilar, {
+      const resp = await fetch(urlDaOperacao(payload.urls.api_compilar, { secao }), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -137,11 +354,12 @@ export function CalculosApp({ initialData }: Props) {
         },
         credentials: 'same-origin',
         body: JSON.stringify({
-          os: osNumero,
+          os: osAlvo,
           lote: lotePayload,
         }),
       })
       const data = await resp.json()
+      if (seq !== seqRequisicaoRef.current || osAtivaRef.current !== osAlvo) return
       if (!resp.ok) {
         if (data?.erros_campos && typeof data.erros_campos === 'object') {
           setLoteErrosCampos(data.erros_campos)
@@ -149,19 +367,28 @@ export function CalculosApp({ initialData }: Props) {
         setToast(data?.erro || 'Não foi possível aplicar a quantidade informada.')
         return
       }
-      setPayload(data as CalculosPayload)
-      setOsNumero((data as CalculosPayload).ordem_selecionada?.numero || '')
+      const novoPayload = data as CalculosPayload
+      setPayload(novoPayload)
+      const osConfirmada = novoPayload.ordem_selecionada?.numero || ''
+      osAtivaRef.current = osConfirmada
+      setOsNumero(osConfirmada)
       setLoteErrosCampos({})
       setLoteEditando(false)
+      setRecalculoPendente(false)
+      setErroRecalculo(null)
       setToast(
         lotePayload === null
           ? 'Quantidade restaurada para o padrão cadastrado na máquina.'
           : 'Quantidade do lote aplicada e cálculos atualizados.',
       )
     } catch {
-      setToast('Não foi possível aplicar a quantidade informada.')
+      if (seq === seqRequisicaoRef.current) {
+        setToast('Não foi possível aplicar a quantidade informada.')
+      }
     } finally {
-      setCarregando(false)
+      if (seq === seqRequisicaoRef.current) {
+        setCarregando(false)
+      }
     }
   }
 
@@ -171,42 +398,58 @@ export function CalculosApp({ initialData }: Props) {
 
   async function resetarSimulacao() {
     if (!osNumero) return
+    const osAlvo = osNumero
+    const seq = ++seqRequisicaoRef.current
     setCarregando(true)
     try {
-      const resp = await fetch(payload.urls.api_compilar, {
+      const resp = await fetch(urlDaOperacao(payload.urls.api_compilar, { secao }), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'X-CSRFToken': csrfToken,
         },
         credentials: 'same-origin',
-        body: JSON.stringify({ os: osNumero, reset: true }),
+        body: JSON.stringify({ os: osAlvo, reset: true }),
       })
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
       const data = (await resp.json()) as CalculosPayload
+      if (seq !== seqRequisicaoRef.current || osAtivaRef.current !== osAlvo) return
       setPayload(data)
-      setOsNumero(data.ordem_selecionada?.numero || '')
+      const osConfirmada = data.ordem_selecionada?.numero || ''
+      osAtivaRef.current = osConfirmada
+      setOsNumero(osConfirmada)
       setLoteErrosCampos({})
       setLoteEditando(false)
+      setRecalculoPendente(false)
+      setErroRecalculo(null)
       setToast('Parâmetros restaurados para o cadastro original da máquina.')
     } catch {
-      setToast('Não foi possível restaurar os parâmetros.')
+      if (seq === seqRequisicaoRef.current) {
+        setToast('Não foi possível restaurar os parâmetros.')
+      }
     } finally {
-      setCarregando(false)
+      if (seq === seqRequisicaoRef.current) {
+        setCarregando(false)
+      }
     }
   }
 
   const { ordem_selecionada, maquina, calculos, opcoes, simulacao } = payload
   const lote = payload.lote ?? calculos?.lote ?? null
   const calcOk = Boolean(calculos && calculos.status === 'ok')
-  const exportarBloqueado = carregando || Boolean(lote?.invalido) || loteEditando
+  const exportarBloqueado =
+    carregando || recalculoPendente || Boolean(lote?.invalido) || loteEditando || simulacaoEditando
   const motivoExportarBloqueado = carregando
     ? 'Aguarde o recálculo terminar antes de exportar.'
-    : lote?.invalido
-      ? 'Aplique uma nova quantidade ou volte ao padrão da máquina antes de exportar.'
-      : loteEditando
-        ? 'Aplique a quantidade em edição antes de exportar para manter a planilha alinhada à tela.'
-        : undefined
+    : recalculoPendente
+      ? 'Recalcule a OS para atualizar os resultados após a alteração do material antes de exportar.'
+      : lote?.invalido
+        ? 'Aplique uma nova quantidade ou volte ao padrão da máquina antes de exportar.'
+        : loteEditando
+          ? 'Aplique a quantidade em edição antes de exportar para manter os arquivos alinhados à tela.'
+          : simulacaoEditando
+            ? 'Aplique os ajustes da simulação antes de exportar.'
+            : undefined
   const pendencias: PendenciaItem[] = calculos?.pendencias || []
   const isMultiespira = Boolean(calculos?.is_multiespira)
 
@@ -218,6 +461,8 @@ export function CalculosApp({ initialData }: Props) {
     { id: 'fabricacao', label: 'Fabricação (16 Etapas)', Icon: Factory },
     { id: 'bobinagem', label: 'Bobinagem', Icon: Layers },
   ]
+  const tituloSecaoAtual =
+    menuSecoes.find((item) => item.id === secao)?.label || 'Resumo Consolidado'
 
   return (
     <div className="min-h-screen bg-slate-100 text-slate-900">
@@ -241,20 +486,36 @@ export function CalculosApp({ initialData }: Props) {
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5">
-              {maquina && (
+              {ordem_selecionada && maquina && (
+                <button
+                  type="button"
+                  disabled={carregando || loteEditando || simulacaoEditando}
+                  onClick={() => void recalcularOsAtual('manual')}
+                  title="Recalcular com os dados salvos da máquina e dos materiais"
+                  className="inline-flex items-center gap-2 rounded-xl border border-amber-300/45 bg-amber-500/15 px-4 py-2.5 text-sm font-semibold text-amber-50 transition hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <RefreshCw aria-hidden="true" className="h-4 w-4" />
+                  Atualizar cálculos
+                </button>
+              )}
+              {maquina && !initialData.em_janela && (
                 <a
                   href={maquina.prontuario_url}
-                  target="_blank"
-                  rel="noreferrer"
+                  target={payload.em_projeto ? undefined : '_blank'}
+                  rel={payload.em_projeto ? undefined : 'noreferrer'}
                   className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2.5 text-sm font-semibold text-slate-950 shadow-sm transition hover:bg-amber-400"
                 >
                   <ExternalLink className="h-4 w-4" />
                   Prontuário ({maquina.numero_serie})
                 </a>
               )}
-              {ordem_selecionada && calcOk && (
+              {ordem_selecionada && calcOk && [
+                { url: payload.urls.exportar_materiais, Icon: FileSpreadsheet, label: 'Exportar Excel' },
+                { url: payload.urls.exportar_resultados_pdf, Icon: FileText, label: 'Exportar PDF' },
+              ].map(({ url, Icon, label }) => (
                 <a
-                  href={`${payload.urls.exportar_materiais}?os=${encodeURIComponent(osNumero || ordem_selecionada.numero)}`}
+                  key={url}
+                  href={urlDaOperacao(url, { os: ordem_selecionada.numero })}
                   aria-disabled={exportarBloqueado}
                   title={motivoExportarBloqueado}
                   onClick={(event) => {
@@ -265,17 +526,17 @@ export function CalculosApp({ initialData }: Props) {
                   }}
                   className={`inline-flex items-center gap-2 rounded-xl border border-emerald-300/30 bg-emerald-400/15 px-4 py-2.5 text-sm font-semibold text-emerald-100 transition ${exportarBloqueado ? 'cursor-not-allowed opacity-50' : 'hover:bg-emerald-400/25'}`}
                 >
-                  <FileSpreadsheet className="h-4 w-4" />
-                  Exportar materiais
+                  <Icon className="h-4 w-4" />
+                  {label}
                 </a>
-              )}
-              <a
+              ))}
+              {!payload.em_projeto && <a
                 href={payload.urls.portal_home}
                 className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-white/15"
               >
                 <ArrowLeft className="h-4 w-4" />
                 Voltar ao Portal
-              </a>
+              </a>}
             </div>
           </div>
         </div>
@@ -286,26 +547,28 @@ export function CalculosApp({ initialData }: Props) {
         {/* Seletor de Projeto / OS */}
         <section className="mb-5 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
           <div className="flex flex-wrap items-end justify-between gap-3">
-            <div className="min-w-[260px] flex-1">
-              <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">
-                Projeto / Ordem de Serviço
-              </label>
-              <select
-                value={osNumero}
-                disabled={carregando}
-                onChange={(e) => selecionarProjeto(e.target.value)}
-                className={inputBase}
-              >
-                <option value="">Selecione um projeto / OS...</option>
-                {payload.ordens.map((o) => (
-                  <option key={o.id} value={o.numero}>
-                    {o.numero}
-                    {o.nome ? ` - ${o.nome}` : ''} — {o.cliente}
-                    {o.maquina_serie ? ` — ${o.maquina_serie}` : ''}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {!payload.em_projeto && (
+              <div className="min-w-[260px] flex-1">
+                <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  Projeto / Ordem de Serviço
+                </label>
+                <select
+                  value={osNumero}
+                  disabled={carregando}
+                  onChange={(e) => selecionarProjeto(e.target.value)}
+                  className={inputBase}
+                >
+                  <option value="">Selecione um projeto / OS...</option>
+                  {payload.ordens.map((o) => (
+                    <option key={o.id} value={o.numero}>
+                      {o.numero}
+                      {o.nome ? ` - ${o.nome}` : ''} — {o.cliente}
+                      {o.maquina_serie ? ` — ${o.maquina_serie}` : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             {carregando && (
               <div className="inline-flex items-center gap-2 rounded-xl bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
@@ -347,14 +610,14 @@ export function CalculosApp({ initialData }: Props) {
         </section>
 
         {/* Layout Sidebar de Seções + Painel de Cálculos */}
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        <div className={payload.em_projeto ? 'space-y-3' : 'grid grid-cols-1 gap-5 lg:grid-cols-12'}>
           {/* Sidebar */}
-          <aside className="lg:col-span-3 xl:col-span-2">
-            <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm lg:sticky lg:top-4">
+          <aside className={payload.em_projeto ? undefined : 'lg:col-span-3 xl:col-span-2'}>
+            <div className={`rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm ${payload.em_projeto ? '' : 'lg:sticky lg:top-4'}`}>
               <div className="mb-2.5 px-2 text-xs font-bold uppercase tracking-wider text-slate-500">
                 Seções de Cálculo
               </div>
-              <nav className="flex flex-row gap-1.5 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible lg:pb-0">
+              <nav aria-label="Seções de Cálculo" className={`flex gap-1.5 overflow-x-auto pb-1 ${payload.em_projeto ? '' : 'lg:flex-col lg:overflow-visible lg:pb-0'}`}>
                 {menuSecoes.map((item) => {
                   const IconComp = item.Icon
                   const ativo = secao === item.id
@@ -362,7 +625,8 @@ export function CalculosApp({ initialData }: Props) {
                     <button
                       key={item.id}
                       type="button"
-                      onClick={() => setSecao(item.id)}
+                      aria-pressed={ativo}
+                      onClick={() => trocarSecao(item.id)}
                       className={`flex shrink-0 items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-semibold transition ${
                         ativo
                           ? 'bg-amber-500 text-slate-950 shadow-xs'
@@ -396,50 +660,38 @@ export function CalculosApp({ initialData }: Props) {
               </div>
             ) : (
               <>
+                <h2
+                  ref={tituloSecaoRef}
+                  tabIndex={-1}
+                  className="sr-only focus:not-sr-only focus:inline-block focus:rounded-lg focus:bg-white focus:px-3 py-1.5 focus:text-sm focus:font-bold focus:text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                >
+                  {tituloSecaoAtual}
+                </h2>
+
                 {/* Alerta recolhível de Pendências */}
-                {calculos?.tem_pendencias && pendencias.length > 0 && (
-                  <div className="overflow-hidden rounded-2xl border border-rose-200 bg-rose-50 shadow-xs">
-                    <button
-                      type="button"
-                      onClick={() => setPendenciasAbertas((v) => !v)}
-                      className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left text-xs font-bold text-rose-800"
-                    >
-                      <span className="flex items-center gap-2">
-                        <AlertTriangle className="h-4 w-4 text-rose-600" />
-                        {pendencias.length} pendência(s) identificada(s) nos dados ou cadastro de materiais
-                      </span>
-                      <span className="inline-flex items-center gap-1 rounded-full bg-rose-600 px-2.5 py-0.5 text-[11px] font-bold text-white">
-                        {pendenciasAbertas ? 'Ocultar' : 'Ver detalhes'}
-                        {pendenciasAbertas ? (
-                          <ChevronUp className="h-3.5 w-3.5" />
-                        ) : (
-                          <ChevronDown className="h-3.5 w-3.5" />
-                        )}
-                      </span>
-                    </button>
-                    {pendenciasAbertas && (
-                      <div className="border-t border-rose-200 bg-white px-5 py-3 text-xs text-slate-700">
-                        <ul className="list-disc space-y-1 pl-4">
-                          {pendencias.map((p, idx) => (
-                            <li key={idx}>
-                              <strong>
-                                [{p.lado} — {p.item}]:
-                              </strong>{' '}
-                              {p.motivo}
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-                  </div>
-                )}
+                <PendenciasCalculo
+                  pendencias={pendencias}
+                  abertas={pendenciasAbertas}
+                  onToggle={() => setPendenciasAbertas((v) => !v)}
+                  onEditarMaterial={abrirEdicaoMaterial}
+                  recalculoPendente={recalculoPendente}
+                  recalculando={carregando}
+                  erroRecalculo={erroRecalculo}
+                  onTentarRecalcular={() => recalcularOsAtual('retentativa')}
+                  toggleButtonRef={togglePendenciasBtnRef}
+                  registrarBotaoLinhaRef={registrarBotaoLinhaRef}
+                />
 
                 {/* Painel recolhível de Simulação Temporária (alinhado ao app atual) */}
                 <SimulacaoPanel
                   simulacao={simulacao}
                   opcoes={opcoes}
+                  calculos={calculos}
+                  impregnacao={payload.impregnacao ?? calculos?.impregnacao ?? null}
+                  apiSelecaoUrl={payload.urls.api_selecao_material}
                   isMultiespira={isMultiespira}
                   carregando={carregando}
+                  onEdicaoPendenteChange={setSimulacaoEditando}
                   onSimular={aplicarSimulacao}
                   onResetar={resetarSimulacao}
                 />
@@ -488,8 +740,18 @@ export function CalculosApp({ initialData }: Props) {
         </div>
       </main>
 
+      {pendenciaEmEdicao && pendenciaEmEdicao.pendencia.edicao_material && (
+        <EditarParametrosMaterialModal
+          pendencia={pendenciaEmEdicao.pendencia}
+          csrfToken={csrfToken}
+          onFechar={fecharEdicaoMaterial}
+          onSalvoComSucesso={concluirEdicaoMaterialSalvo}
+          onAtualizarPendencias={atualizarPendenciasAposConflito}
+        />
+      )}
+
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50">
+        <div role="status" className="fixed bottom-5 right-5 z-50">
           <div className="flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-3 text-xs font-semibold text-white shadow-lg">
             <CheckCircle2 className="h-4 w-4 text-amber-400" />
             <span>{toast}</span>

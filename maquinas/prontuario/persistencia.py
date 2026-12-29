@@ -7,9 +7,11 @@ from django import forms
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
 
-from cadastros.models import Maquina, MateriaisBobinagemRoebel
+from cadastros.models import DadosConstrutivosBobina, Maquina, MateriaisBobinagemRoebel
 from cadastros.services.dados_nominais import normalizar_numero_elementos
 from calculos.calculos.perfis_ranhura import validar_salvamento_cotas_ranhura
+from materiais.models import Material
+from materiais.services.selecao_service import validar_material_para_campo
 
 CAMPOS_GRUPO_RANHURA = frozenset({
     "tipo_ranhura",
@@ -23,6 +25,7 @@ CAMPOS_GRUPO_RANHURA = frozenset({
     "folga_ranhura",
 })
 
+from ..forms_modules.construtivos import DadosBobinaForm
 from ..forms_modules.maquina import preparar_potencia_maquina
 from .bobinagem import calcular_bobinagem_dinamico
 from .cabos_perifericos import _salvar_cabos_perifericos, _validar_cabos_perifericos
@@ -39,7 +42,11 @@ from .comuns import (
     _get_tab_instance,
     _obter_ou_criar_bobinagem,
 )
-from .serializacao import _serializar_aba
+from .serializacao import (
+    _ContextoSerializacaoMateriais,
+    _serializar_aba,
+    compactar_opcoes_payload_prontuario,
+)
 
 
 @transaction.atomic
@@ -49,14 +56,32 @@ def salvar_secao_prontuario(
     fields_data: dict[str, Any],
     posicao: str | None = None,
     copiar_topo_campos: dict[str, Any] | None = None,
+    *,
+    compactar_opcoes: bool = False,
 ) -> tuple[bool, dict[str, Any]]:
     if tab_id == "fabricacao":
         from .fabricacao import salvar_secao_fabricacao
-        return salvar_secao_fabricacao(maquina, fields_data, posicao)
+        return salvar_secao_fabricacao(
+            maquina,
+            fields_data,
+            posicao,
+            compactar_opcoes=compactar_opcoes,
+        )
 
     if tab_id == "bobinagem":
         fields_data = fields_data.copy()
         errors: dict[str, list[str]] = {}
+        campos_sobressalentes = (
+            {"sobressalente_barras_topo", "sobressalente_barras_fundo"}
+            if posicao == "compartilhada"
+            else {"sobressalente_barras"}
+        )
+        campo_quantidade = forms.IntegerField(min_value=0, max_value=2147483647)
+        for nome in campos_sobressalentes.intersection(fields_data):
+            try:
+                fields_data[nome] = campo_quantidade.clean(fields_data[nome])
+            except ValidationError as erro:
+                errors[nome] = erro.messages
         for tipo_field, verniz_field, fita_field in MATERIAIS_BOBINAGEM_POR_TIPO:
             if tipo_field not in fields_data:
                 if (
@@ -85,6 +110,9 @@ def salvar_secao_prontuario(
                 "error": next(iter(errors.values()))[0],
             }
 
+        # Uma alteração do Topo pode gravar o Fundo enquanto outro usuário o edita.
+        Maquina.objects.select_for_update().get(pk=maquina.pk)
+
     # Modo compartilhado em Bobinagem (barras_topo_fundo_iguais=True): grava em 'topo' e 'fundo'
     if tab_id == "bobinagem" and posicao == "compartilhada":
         mat_topo = _obter_ou_criar_bobinagem(maquina, "topo")
@@ -94,7 +122,15 @@ def salvar_secao_prontuario(
         alterados_fundo: list[str] = []
 
         for fname, raw_val in fields_data.items():
-            if fname in ("maquina", "posicao", "copiar_topo_campos", "condutor_topo"):
+            if fname == "sobressalente_barras_topo":
+                mat_topo.sobressalente_barras = raw_val
+                alterados_topo.append("sobressalente_barras")
+                continue
+            if fname == "sobressalente_barras_fundo":
+                mat_fundo.sobressalente_barras = raw_val
+                alterados_fundo.append("sobressalente_barras")
+                continue
+            if fname in ("maquina", "posicao", "copiar_topo_campos", "condutor_topo", "sobressalente_barras"):
                 continue
             try:
                 model_field = MateriaisBobinagemRoebel._meta.get_field(fname)
@@ -111,6 +147,21 @@ def salvar_secao_prontuario(
                 if raw_val in ("", None):
                     setattr(mat_topo, f"{fname}_id", None)
                     setattr(mat_fundo, f"{fname}_id", None)
+                elif issubclass(model_field.related_model, Material):
+                    atual_comp = val_t_atual if val_t_atual == val_f_atual else None
+                    obj_valido, erro_mat = validar_material_para_campo(
+                        raw_val,
+                        fname,
+                        atual_id=atual_comp,
+                        rotulo_campo=str(model_field.verbose_name or fname),
+                        model_cls=model_field.related_model,
+                    )
+                    if erro_mat:
+                        errors[fname] = [erro_mat]
+                        continue
+                    pk_int = obj_valido.pk if obj_valido is not None else None
+                    setattr(mat_topo, f"{fname}_id", pk_int)
+                    setattr(mat_fundo, f"{fname}_id", pk_int)
                 else:
                     try:
                         pk_int = int(raw_val)
@@ -155,18 +206,36 @@ def salvar_secao_prontuario(
         if errors:
             return False, {"errors": errors, "error": next(iter(errors.values()))[0]}
 
+        alterou_sobressalentes = "sobressalente_barras" in alterados_topo or "sobressalente_barras" in alterados_fundo
+        if (
+            alterou_sobressalentes
+            and mat_fundo.sobressalente_barras != mat_topo.sobressalente_barras
+            and (mat_fundo.copiar_topo_campos or {}).get("sobressalente_barras")
+        ):
+            mat_fundo.copiar_topo_campos = {**mat_fundo.copiar_topo_campos, "sobressalente_barras": False}
+            alterados_fundo.append("copiar_topo_campos")
+
         if alterados_topo:
             mat_topo.save(update_fields=alterados_topo)
         if alterados_fundo:
             mat_fundo.save(update_fields=alterados_fundo)
 
-        tabs_atualizadas = [_serializar_aba(maquina, "bobinagem")]
-        return True, {
+        cache_ctx = _ContextoSerializacaoMateriais()
+        tabs_atualizadas = [_serializar_aba(maquina, "bobinagem", cache_ctx=cache_ctx)]
+        if alterou_sobressalentes:
+            tabs_atualizadas.append(_serializar_aba(maquina, "fabricacao", cache_ctx=cache_ctx))
+        resp_comp = {
             "tab": tabs_atualizadas[0],
             "tabs_atualizadas": tabs_atualizadas,
             "bobinagem_calculos": calcular_bobinagem_dinamico(maquina, posicao="compartilhada"),
             "mensagem": "Materiais compartilhados salvos em Barra de Topo e Barra de Fundo.",
         }
+        if compactar_opcoes:
+            resp_comp = compactar_opcoes_payload_prontuario(
+                resp_comp,
+                catalogo_base=cache_ctx.obter_catalogo_base_por_chave(),
+            )
+        return True, resp_comp
 
     instance = _get_tab_instance(maquina, tab_id, posicao=posicao)
     model_cls = instance.__class__
@@ -313,6 +382,19 @@ def salvar_secao_prontuario(
                     errors[fname] = ["Este campo é obrigatório."]
                 else:
                     setattr(instance, f"{fname}_id", None)
+            elif issubclass(model_field.related_model, Material):
+                atual_id = getattr(instance, f"{fname}_id", None)
+                obj_valido, erro_mat = validar_material_para_campo(
+                    raw_val,
+                    fname,
+                    atual_id=atual_id,
+                    rotulo_campo=str(model_field.verbose_name or fname),
+                    model_cls=model_field.related_model,
+                )
+                if erro_mat:
+                    errors[fname] = [erro_mat]
+                else:
+                    setattr(instance, f"{fname}_id", obj_valido.pk if obj_valido is not None else None)
             else:
                 try:
                     pk_int = int(raw_val)
@@ -322,6 +404,14 @@ def salvar_secao_prontuario(
                         setattr(instance, f"{fname}_id", pk_int)
                 except (TypeError, ValueError):
                     errors[fname] = ["Valor inválido."]
+        elif tab_id == "construtivos" and fname in DadosConstrutivosBobina.COTAS_CURVAS_ROEBEL_LEGADAS:
+            continue
+        elif tab_id == "construtivos" and fname in DadosBobinaForm.MEDIDAS_ROEBEL_VALIDADAS:
+            try:
+                valor = str(raw_val).strip().replace(",", ".") if raw_val is not None else ""
+                setattr(instance, fname, model_field.clean(valor or None, instance))
+            except ValidationError as exc:
+                errors[fname] = exc.messages
         elif isinstance(model_field, models.DecimalField):
             if raw_val in ("", None):
                 if not model_field.null:
@@ -377,31 +467,41 @@ def salvar_secao_prontuario(
                 "error": next(iter(erros_ranhura.values()))[0],
             }
 
+    alterou_sobressalentes = tab_id == "bobinagem" and "sobressalente_barras" in fields_data
     # Tratamento especial de copiar_topo_campos e espelhamento em Bobinagem
     if tab_id == "bobinagem":
         assert isinstance(instance, MateriaisBobinagemRoebel)
-        tipo_bobina, _, barras_iguais = _get_contexto_bobina(maquina)
-        if instance.posicao == "fundo" and isinstance(copiar_topo_campos, dict):
-            mapa_copia = {str(k): bool(v) for k, v in copiar_topo_campos.items()}
-            instance.copiar_topo_campos = mapa_copia
-            mat_topo = _obter_ou_criar_bobinagem(maquina, "topo")
-            for k, copiar in mapa_copia.items():
-                if copiar and hasattr(mat_topo, k):
-                    try:
-                        mf = MateriaisBobinagemRoebel._meta.get_field(k)
-                        setattr(instance, mf.attname, getattr(mat_topo, mf.attname))
-                    except Exception:
-                        pass
-            instance.save()
+        tipo_bobina, _, _ = _get_contexto_bobina(maquina)
+        if instance.posicao == "fundo":
+            if isinstance(copiar_topo_campos, dict):
+                from .fabricacao import PREFIXO_COPIA_ETAPA
+
+                preferencias_fabricacao = {
+                    chave: valor for chave, valor in (instance.copiar_topo_campos or {}).items()
+                    if chave.startswith(PREFIXO_COPIA_ETAPA)
+                }
+                instance.copiar_topo_campos = {
+                    **preferencias_fabricacao,
+                    **{chave: bool(valor) for chave, valor in copiar_topo_campos.items()
+                       if not chave.startswith(PREFIXO_COPIA_ETAPA)},
+                }
+            campos_marcados = {k for k, v in (instance.copiar_topo_campos or {}).items() if v}
+            if campos_marcados:
+                mat_topo = _obter_ou_criar_bobinagem(maquina, "topo")
+                sobressalentes_antes = instance.sobressalente_barras
+                _copiar_campos_bobinagem(mat_topo, instance, apenas_campos=campos_marcados)
+                alterou_sobressalentes |= instance.sobressalente_barras != sobressalentes_antes
+            else:
+                instance.save()
         else:
             instance.save()
             if tipo_bobina != "multiespiras" and instance.posicao == "topo":
                 mat_fundo = _obter_ou_criar_bobinagem(maquina, "fundo")
-                campos_marcados = {
-                    k for k, v in (mat_fundo.copiar_topo_campos or {}).items() if v
-                }
+                campos_marcados = {k for k, v in (mat_fundo.copiar_topo_campos or {}).items() if v}
                 if campos_marcados:
+                    sobressalentes_antes = mat_fundo.sobressalente_barras
                     _copiar_campos_bobinagem(instance, mat_fundo, apenas_campos=campos_marcados)
+                    alterou_sobressalentes |= mat_fundo.sobressalente_barras != sobressalentes_antes
     else:
         instance.save()
 
@@ -417,14 +517,23 @@ def salvar_secao_prontuario(
         salvar_variacoes_bobina(estator_variacoes, variacoes_bobina_preparadas)
         sincronizar_croqui_legado(estator_variacoes)
 
-    tabs_atualizadas = [_serializar_aba(maquina, tab_id)]
+    cache_ctx = _ContextoSerializacaoMateriais()
+    tabs_atualizadas = [_serializar_aba(maquina, tab_id, cache_ctx=cache_ctx)]
     if tab_id == "estator":
         for dep in ("geometricos", "construtivos", "bobinagem"):
-            tabs_atualizadas.append(_serializar_aba(maquina, dep))
+            tabs_atualizadas.append(_serializar_aba(maquina, dep, cache_ctx=cache_ctx))
+    elif alterou_sobressalentes:
+        tabs_atualizadas.append(_serializar_aba(maquina, "fabricacao", cache_ctx=cache_ctx))
 
-    return True, {
+    resp_final = {
         "tab": tabs_atualizadas[0],
         "tabs_atualizadas": tabs_atualizadas,
         "bobinagem_calculos": calcular_bobinagem_dinamico(maquina, posicao=posicao),
         "mensagem": "Dados atualizados com sucesso.",
     }
+    if compactar_opcoes:
+        resp_final = compactar_opcoes_payload_prontuario(
+            resp_final,
+            catalogo_base=cache_ctx.obter_catalogo_base_por_chave(),
+        )
+    return True, resp_final

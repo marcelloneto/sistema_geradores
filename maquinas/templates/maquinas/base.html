@@ -77,10 +77,6 @@
                 <i class="bi bi-list-columns"></i> Listagem de Materiais
             </button>
 
-            <a href="{% url 'maquinas:ir_calculos' maquina.id %}" class="btn btn-outline-primary">
-                <i class="bi bi-calculator"></i> Cálculos
-            </a>
-
             <a href="{% url 'maquinas:lista_os' maquina.id %}" class="btn {% if rota == 'lista_os' %}btn-primary shadow-sm{% else %}btn-outline-primary{% endif %}">
                 <i class="bi bi-folder2-open"></i> Lista de OS
             </a>
@@ -171,9 +167,6 @@
             <div class="modal-footer bg-light d-flex justify-content-between align-items-center">
                 <span id="lmFooterResumo" class="small text-muted"></span>
                 <div class="d-flex gap-2">
-                    <a href="{% url 'maquinas:ir_calculos' maquina.id %}" class="btn btn-outline-primary btn-sm">
-                        <i class="bi bi-calculator me-1"></i> Abrir em Cálculos
-                    </a>
                     <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Fechar</button>
                 </div>
             </div>

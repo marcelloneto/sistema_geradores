@@ -23,6 +23,7 @@ from .serializacao import (
     _serializar_campo,
     _serializar_grupo,
     _serializar_secoes_bobinagem,
+    compactar_opcoes_payload_prontuario,
     serializar_prontuario_completo,
 )
 
@@ -44,6 +45,7 @@ __all__ = [
     "_aplicar_overrides_bobinagem",
     "_extrair_metricas_lado",
     "calcular_bobinagem_dinamico",
+    "compactar_opcoes_payload_prontuario",
     "serializar_prontuario_completo",
     "salvar_secao_prontuario",
 ]

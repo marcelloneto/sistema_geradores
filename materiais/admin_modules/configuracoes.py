@@ -1,12 +1,47 @@
 from django.contrib import admin
 
 from ..models import (
+    AptidaoTecnicaMaterial,
     BitolaComercial,
+    FamiliaMaterial,
     LigaMetalicaConfig,
     NormaTecnica,
     OpcaoTecnicaMaterial,
     RegraCodificacaoMaterial,
 )
+
+
+@admin.register(AptidaoTecnicaMaterial)
+class AptidaoTecnicaMaterialAdmin(admin.ModelAdmin):
+    list_display = (
+        "material",
+        "aplicacao",
+        "processo",
+        "decisao",
+        "revisao_ficha",
+        "responsavel",
+        "data_decisao",
+        "data_atualizacao",
+    )
+    list_filter = ("aplicacao", "processo", "decisao")
+    search_fields = (
+        "material__codigo_material",
+        "material__nome",
+        "evidencia",
+        "revisao_ficha",
+        "responsavel",
+    )
+    autocomplete_fields = ("material",)
+    ordering = ("aplicacao", "processo", "material__nome")
+
+
+@admin.register(FamiliaMaterial)
+class FamiliaMaterialAdmin(admin.ModelAdmin):
+    list_display = ("nome", "identificador", "fabricante", "ativo", "data_atualizacao")
+    list_filter = ("ativo",)
+    list_editable = ("ativo",)
+    search_fields = ("nome", "identificador", "fabricante", "descricao")
+    ordering = ("nome",)
 
 
 @admin.register(NormaTecnica)

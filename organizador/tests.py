@@ -394,3 +394,42 @@ class ListaMaterialMateriasPrimasTests(TestCase):
         self.assertEqual(por_id[condutor.id]["material_catalogo_tipo_display"], condutor.get_tipo_material_display())
         self.assertEqual(por_id[resina.id]["categoria_item"], "materia_prima")
         self.assertEqual(por_id[resina.id]["material_catalogo_tipo_display"], resina.get_tipo_material_display())
+
+    def test_busca_catalogo_parcial_multiplos_termos_e_limite_caracteres(self):
+        from decimal import Decimal
+        from materiais.models import Isolacao
+
+        mica_g = Isolacao.objects.create(
+            codigo_material="ORG-409",
+            nome="FITA DE MICA 1230G 0,12MM X 25MM X 50M",
+            espessura_mm=Decimal("0.120"),
+            largura_mm=Decimal("25.00"),
+            comprimento_rolo_m=Decimal("50.00"),
+        )
+        mica_m = Isolacao.objects.create(
+            codigo_material="ORG-410",
+            nome="FITA DE MICA 1230M 0,12MM X 25MM X 50M",
+            espessura_mm=Decimal("0.120"),
+            largura_mm=Decimal("25.00"),
+            comprimento_rolo_m=Decimal("50.00"),
+        )
+        self.client.force_login(self.user)
+
+        # Limite mínimo de 3 caracteres mantido
+        resp_curto = self.client.get(reverse("organizador:buscar_materiais_catalogo"), {"q": "mi"})
+        self.assertEqual(resp_curto.status_code, 200)
+        self.assertEqual(resp_curto.json()["items"], [])
+
+        # Termos parciais em qualquer ordem, preservando distinção 1230G vs 1230M
+        resp_multi = self.client.get(
+            reverse("organizador:buscar_materiais_catalogo"),
+            {"q": "0.12 x 25 1230g mica", "categoria": "materia_prima"},
+        )
+        self.assertEqual(resp_multi.status_code, 200)
+        itens = resp_multi.json()["items"]
+        ids = [i["id"] for i in itens]
+        self.assertIn(mica_g.id, ids)
+        self.assertNotIn(mica_m.id, ids)
+        match = next(i for i in itens if i["id"] == mica_g.id)
+        self.assertIn("categoria_label", match)
+        self.assertIn("resumo_curto", match)

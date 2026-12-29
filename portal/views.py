@@ -27,16 +27,12 @@ def home(request):
         "hoje": timezone.localdate().strftime("%d/%m/%Y"),
         "urls": {
             "admin": "/admin/",
-            "listagem": reverse("listagem:home"),
+            "projetos": reverse("portal:projetos:entrada"),
             "usinas": reverse("usinas:lista_usinas"),
             "maquinas": reverse("maquinas:lista"),
             "orcamento": reverse("orcamento:lista"),
-            "calculos": reverse("calculos:home"),
-            "ensaios": reverse("ensaios:lista"),
             "materiais": reverse("materiais:lista_materiais"),
-            "organizador": reverse("organizador:lista_os"),
             "pcp": reverse("pcp:painel"),
-            "fotos": reverse("fotos:lista_os"),
         },
     }
 

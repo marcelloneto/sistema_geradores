@@ -1,3 +1,4 @@
+import { SeletorMaterial } from "../../../../components/selecionarMaterial/SeletorMaterial";
 import type { BobinaVariacaoOrcamento, OpcaoMaterial, OrcamentoFormState } from "../../editorTypes";
 import { VariacoesBobinaFields } from "./VariacoesBobinaFields";
 
@@ -9,6 +10,7 @@ interface GeometriaFieldsProps {
   requisitosAtivos: Set<string>;
   temCondutorNoEscopo: boolean;
   opcoesCondutores: OpcaoMaterial[];
+  apiSelecaoUrl?: string;
   onChangeGeometria: (campo: keyof OrcamentoFormState["geometria"], valor: string) => void;
   onChangeVariacoes: (value: BobinaVariacaoOrcamento[]) => void;
   onToggleVariacoes: (ativo: boolean) => void;
@@ -20,25 +22,29 @@ interface GeometriaFieldsProps {
 function SelectCondutor({
   opcoes,
   valor,
+  apiSelecaoUrl,
+  ladoLabel,
   onChange,
 }: {
   opcoes: OpcaoMaterial[];
   valor: string;
+  apiSelecaoUrl?: string;
+  ladoLabel?: string;
   onChange: (v: string) => void;
 }) {
   return (
-    <select
-      value={valor}
-      onChange={(e) => onChange(e.target.value)}
-      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-none"
-    >
-      <option value="">Selecionar condutor...</option>
-      {opcoes.map((op) => (
-        <option key={op.id} value={String(op.id)}>
-          {op.label} {op.preco_fmt ? `(${op.preco_fmt})` : ""}
-        </option>
-      ))}
-    </select>
+    <SeletorMaterial
+      valor={valor}
+      valorVazio=""
+      aplicacaoLabel="Condutor"
+      ladoLabel={ladoLabel}
+      placeholder="Buscar condutor por nome, código ou medidas..."
+      opcoes={opcoes}
+      contexto="condutor"
+      apiSelecaoUrl={apiSelecaoUrl}
+      suportaBuscaMedidas
+      onChange={(novoValor) => onChange(novoValor)}
+    />
   );
 }
 
@@ -50,6 +56,7 @@ export function GeometriaFields({
   requisitosAtivos,
   temCondutorNoEscopo,
   opcoesCondutores,
+  apiSelecaoUrl,
   onChangeGeometria,
   onChangeVariacoes,
   onToggleVariacoes,
@@ -94,6 +101,8 @@ export function GeometriaFields({
                   <SelectCondutor
                     opcoes={opcoesCondutores}
                     valor={geometria.fundo_condutor}
+                    apiSelecaoUrl={apiSelecaoUrl}
+                    ladoLabel="Barra de Fundo"
                     onChange={(v) => onChangeGeometria("fundo_condutor", v)}
                   />
                 </div>
@@ -215,6 +224,8 @@ export function GeometriaFields({
               <SelectCondutor
                 opcoes={opcoesCondutores}
                 valor={geometria.topo_condutor}
+                apiSelecaoUrl={apiSelecaoUrl}
+                ladoLabel="Barra de Topo"
                 onChange={(v) => onChangeGeometria("topo_condutor", v)}
               />
             </div>
@@ -335,7 +346,7 @@ export function GeometriaFields({
               <div className="mb-4 grid grid-cols-1 gap-3 md:grid-cols-4">
                 <div className="md:col-span-2">
                   <label className="mb-1 block text-xs font-semibold text-slate-700">Condutor da Bobina *</label>
-                  <SelectCondutor opcoes={opcoesCondutores} valor={geometria.fundo_condutor} onChange={(v) => onChangeGeometria("fundo_condutor", v)} />
+                  <SelectCondutor opcoes={opcoesCondutores} valor={geometria.fundo_condutor} onChange={(v) => onChangeGeometria("fundo_condutor", v)} apiSelecaoUrl={apiSelecaoUrl} ladoLabel="Bobina Multiespira" />
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">Espiras / Bobina *</label>

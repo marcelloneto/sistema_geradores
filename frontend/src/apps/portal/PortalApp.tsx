@@ -1,13 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Activity,
   ArrowRight,
-  Calculator,
-  Camera,
   Cpu,
   Factory,
   FileSpreadsheet,
-  FileText,
   FolderOpen,
   Gauge,
   Layers,
@@ -27,16 +23,12 @@ export interface PortalInitialData {
   hoje: string
   urls: {
     admin: string
-    listagem: string
+    projetos: string
     usinas: string
     maquinas: string
     orcamento: string
-    calculos: string
-    ensaios: string
     materiais: string
-    organizador: string
     pcp: string
-    fotos: string
   }
 }
 
@@ -91,15 +83,15 @@ export function PortalApp({ initialData }: Props) {
   const modulos: ModuloCard[] = useMemo(
     () => [
       {
-        id: 'listagem',
-        titulo: 'Projetos Existentes',
+        id: 'projetos',
+        titulo: 'Projetos',
         descricao:
-          'Consulte o histórico de projetos executados, especificações anteriores e referências técnicas.',
-        tag: 'Acervo',
+          'Consulte documentos, fotos, ensaios, prontuários e cálculos por ordem de serviço.',
+        tag: `${intFmt.format(stats.ordens_servico)} OS`,
         cta: 'Acessar projetos',
-        href: urls.listagem,
+        href: urls.projetos,
         categoria: 'gestao',
-        keywords: 'projetos existentes listagem referencia historico os ordens servico',
+        keywords: 'projetos documentos organizador fotos galerias ensaios calculos modelos 3d solidworks os ordens servico',
         accentTop: 'bg-blue-600',
         iconBg: 'bg-blue-50',
         iconColor: 'text-blue-600',
@@ -168,44 +160,6 @@ export function PortalApp({ initialData }: Props) {
         Icon: FileSpreadsheet,
       },
       {
-        id: 'calculos',
-        titulo: 'Cálculos Personalizados',
-        descricao:
-          'Execute rotinas de cálculo de enrolamento, peso de cobre, isolação, simulações e verificações dimensionais.',
-        tag: 'Engenharia',
-        cta: 'Iniciar cálculos',
-        href: urls.calculos,
-        categoria: 'engenharia',
-        keywords: 'calculos personalizados cobre isolacao engenharia simulacao roebel',
-        accentTop: 'bg-amber-500',
-        iconBg: 'bg-amber-50',
-        iconColor: 'text-amber-600',
-        pillBg: 'bg-amber-50',
-        pillColor: 'text-amber-700',
-        footerColor: 'text-amber-600',
-        hoverBorder: 'hover:border-amber-400',
-        Icon: Calculator,
-      },
-      {
-        id: 'ensaios',
-        titulo: 'Ensaios',
-        descricao:
-          'Registre e avalie medições de resistência de isolamento, Hipot, Surge, Bump, Loop Test e laudos PDF.',
-        tag: 'Qualidade',
-        cta: 'Ver ensaios',
-        href: urls.ensaios,
-        categoria: 'engenharia',
-        keywords: 'ensaios resistencia isolamento testes eletricos laudos hipot surge bump loop',
-        accentTop: 'bg-cyan-600',
-        iconBg: 'bg-cyan-50',
-        iconColor: 'text-cyan-600',
-        pillBg: 'bg-cyan-50',
-        pillColor: 'text-cyan-700',
-        footerColor: 'text-cyan-600',
-        hoverBorder: 'hover:border-cyan-400',
-        Icon: Activity,
-      },
-      {
         id: 'materiais',
         titulo: 'Materiais',
         descricao:
@@ -223,43 +177,6 @@ export function PortalApp({ initialData }: Props) {
         footerColor: 'text-rose-600',
         hoverBorder: 'hover:border-rose-400',
         Icon: Layers,
-      },
-      {
-        id: 'organizador',
-        titulo: 'Gestão de Documentos',
-        descricao:
-          'Controle Ordens de Serviço, desenhos de fabricação, arquivos SolidWorks, revisões e pacotes de produção.',
-        tag: `${intFmt.format(stats.ordens_servico)} OS`,
-        cta: 'Abrir organizador',
-        href: urls.organizador,
-        categoria: 'gestao',
-        keywords: 'gestao documentos ordem servico solidworks cad arquivos ged revisoes',
-        accentTop: 'bg-slate-700',
-        iconBg: 'bg-slate-100',
-        iconColor: 'text-slate-700',
-        pillBg: 'bg-slate-100',
-        pillColor: 'text-slate-700',
-        footerColor: 'text-slate-700',
-        hoverBorder: 'hover:border-slate-500',
-        Icon: FileText,
-      },
-      {
-        id: 'fotos',
-        titulo: 'Registro Fotogr\u00e1fico',
-        descricao: 'Organize fotos de campo e oficina por ordem de servi\u00e7o e servi\u00e7o executado.',
-        tag: 'Campo e oficina',
-        cta: 'Abrir galerias',
-        href: urls.fotos,
-        categoria: 'engenharia',
-        keywords: 'fotos imagens galeria os reforma campo inspe\u00e7\u00e3o registro fotografico',
-        accentTop: 'bg-violet-600',
-        iconBg: 'bg-violet-50',
-        iconColor: 'text-violet-600',
-        pillBg: 'bg-violet-50',
-        pillColor: 'text-violet-700',
-        footerColor: 'text-violet-600',
-        hoverBorder: 'hover:border-violet-400',
-        Icon: Camera,
       },
       {
         id: 'pcp',
@@ -340,7 +257,7 @@ export function PortalApp({ initialData }: Props) {
             { label: 'Usinas e Instalações', value: stats.usinas, href: urls.usinas },
             { label: 'Orçamentos Ativos', value: stats.orcamentos_ativos, href: urls.orcamento },
             { label: 'Matérias-Primas', value: stats.materiais, href: urls.materiais },
-            { label: 'Ordens de Serviço', value: stats.ordens_servico, href: urls.listagem },
+            { label: 'Ordens de Serviço', value: stats.ordens_servico, href: urls.projetos },
           ].map((kpi) => (
             <a
               key={kpi.label}

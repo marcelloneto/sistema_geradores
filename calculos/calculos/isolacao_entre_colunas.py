@@ -4,7 +4,7 @@ simples e duplas, por corte longitudinal de tiras ao longo da largura do rolo.
 
 Regras:
 - Cada barra consome 1 tira inteira (tanto em Roebel simples quanto dupla).
-- Comprimento da tira = comprimento total da barra (L + A + B + C + D) em mm.
+- Comprimento da tira = parte reta da barra (L) + 20 mm em cada extremidade.
 - Largura nominal da tira = altura interna do feixe na parte reta (`altura_feixe_reta_mm`).
 - Largura reservada para corte = largura nominal × 1,05 (perda transversal de 5%).
 - Rendimento por comprimento = piso(largura_rolo_mm ÷ largura_corte_mm).
@@ -21,10 +21,12 @@ from decimal import Decimal, InvalidOperation, ROUND_CEILING
 from typing import Any
 
 from .isolacao_transposicao import formatar_decimal_br
+from .pendencias_material import referencia_cadastro_material
 from .rolos_fita import chave_material_fita, nome_material_fita
 
 FATOR_PERDA_TRANSVERSAL_ENTRE_COLUNAS = Decimal("1.05")
 PERDA_TRANSVERSAL_PCT = Decimal("5")
+EXCEDENTE_POR_EXTREMIDADE_MM = Decimal("20")
 _MIL = Decimal("1000")
 ITEM_PENDENCIA_ENTRE_COLUNAS = "Isolação entre colunas"
 
@@ -85,13 +87,12 @@ def calcular_isolacao_entre_colunas(
     *,
     material: Any,
     altura_feixe_reta_mm: Any,
-    comprimento_total_barra_mm: Any,
+    comprimento_parte_reta_mm: Any,
     n_barras: Any,
     fator_margem: Any = Decimal("1"),
     largura_rolo_mm: Any = None,
     comprimento_rolo_m: Any = None,
     fonte_altura: str = "geometria_roebel",
-    cotas_comprimento: dict[str, Any] | None = None,
     motivo_altura_indisponivel: str | None = None,
 ) -> dict[str, Any]:
     """
@@ -102,7 +103,12 @@ def calcular_isolacao_entre_colunas(
     barras_int, barras_erro = _parse_inteiro_nao_negativo(n_barras)
 
     altura_dec, altura_inv = _parse_decimal_finito(altura_feixe_reta_mm)
-    comp_dec, comp_inv = _parse_decimal_finito(comprimento_total_barra_mm)
+    parte_reta_dec, _ = _parse_decimal_finito(comprimento_parte_reta_mm)
+    comp_dec = (
+        parte_reta_dec + 2 * EXCEDENTE_POR_EXTREMIDADE_MM
+        if parte_reta_dec is not None and parte_reta_dec > 0
+        else None
+    )
 
     raw_largura = largura_rolo_mm if largura_rolo_mm is not None else _get_attr(material, "largura_mm")
     raw_comp_rolo = comprimento_rolo_m if comprimento_rolo_m is not None else _get_attr(material, "comprimento_rolo_m")
@@ -154,7 +160,7 @@ def calcular_isolacao_entre_colunas(
             "perda_transversal_pct": PERDA_TRANSVERSAL_PCT,
             "fator_perda_transversal": FATOR_PERDA_TRANSVERSAL_ENTRE_COLUNAS,
             "largura_corte_mm": largura_corte_mm,
-            "comprimento_tira_mm": comp_dec if not comp_inv else None,
+            "comprimento_tira_mm": comp_dec,
             "n_barras": barras_int if barras_int is not None else 0,
             "fator_margem": fator_dec if (not fator_inv and fator_dec is not None) else Decimal("1"),
             "tiras_por_barra": 1,
@@ -178,8 +184,8 @@ def calcular_isolacao_entre_colunas(
                 "fonte_altura": fonte_altura,
                 "perda_transversal_pct": PERDA_TRANSVERSAL_PCT,
                 "largura_corte_mm": largura_corte_mm,
-                "comprimento_tira_mm": comp_dec if not comp_inv else None,
-                "cotas_comprimento": dict(cotas_comprimento) if isinstance(cotas_comprimento, dict) else None,
+                "comprimento_tira_mm": comp_dec,
+                "cotas_comprimento": {"L": parte_reta_dec},
                 "n_barras": barras_int if barras_int is not None else 0,
                 "tiras_por_barra": 1,
                 "tiras_por_comprimento": tiras_por_comprimento,
@@ -265,14 +271,19 @@ def calcular_isolacao_entre_colunas(
     # Demanda positiva: exigir medidas positivas e finitas
     pendencias_erro: list[dict[str, str]] = []
     if largura_rolo_inv or largura_rolo_dec is None or largura_rolo_dec <= 0:
-        pendencias_erro.append({
+        pendencia_largura: dict[str, Any] = {
             "item": ITEM_PENDENCIA_ENTRE_COLUNAS,
             "motivo": (
                 f"O material '{nome_material_fita(material) or ITEM_PENDENCIA_ENTRE_COLUNAS}' "
                 "não possui largura útil do rolo (largura_mm) positiva cadastrada."
             ),
             "tipo": "erro",
-        })
+        }
+        if largura_rolo_mm is None:
+            ref_largura = referencia_cadastro_material(material, ["largura_mm"])
+            if ref_largura:
+                pendencia_largura["cadastro_material"] = ref_largura
+        pendencias_erro.append(pendencia_largura)
 
     if altura_inv or altura_dec is None or altura_dec <= 0:
         motivo_alt = motivo_altura_indisponivel or (
@@ -284,22 +295,27 @@ def calcular_isolacao_entre_colunas(
             "tipo": "erro",
         })
 
-    if comp_inv or comp_dec is None or comp_dec <= 0:
+    if comp_dec is None:
         pendencias_erro.append({
             "item": ITEM_PENDENCIA_ENTRE_COLUNAS,
             "motivo": (
-                "Comprimento total da barra (L + A + B + C + D) ausente ou inválido "
+                "Comprimento da parte reta da barra (L) ausente ou inválido "
                 "para calcular a isolação entre colunas."
             ),
             "tipo": "erro",
         })
 
     if comp_rolo_inv or (comp_rolo_dec is not None and comp_rolo_dec < 0):
-        pendencias_erro.append({
+        pendencia_comp: dict[str, Any] = {
             "item": ITEM_PENDENCIA_ENTRE_COLUNAS,
             "motivo": "Comprimento cadastrado do rolo/chapa (comprimento_rolo_m) inválido.",
             "tipo": "erro",
-        })
+        }
+        if comprimento_rolo_m is None:
+            ref_comp = referencia_cadastro_material(material, ["comprimento_rolo_m"])
+            if ref_comp:
+                pendencia_comp["cadastro_material"] = ref_comp
+        pendencias_erro.append(pendencia_comp)
 
     if pendencias_erro:
         return _montar_base(

@@ -1,0 +1,4 @@
+<div>
+  <dt>{{ rotulo }}</dt>
+  <dd>{% if valor != None and valor != "" %}{{ valor|floatformat:"-2g" }}{% if unidade %} {{ unidade }}{% endif %}{% else %}—{% endif %}</dd>
+</div>

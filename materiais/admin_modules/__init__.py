@@ -6,7 +6,9 @@ from .base import (
     PrecoFornecedorMaterialInline,
 )
 from .configuracoes import (
+    AptidaoTecnicaMaterialAdmin,
     BitolaComercialAdmin,
+    FamiliaMaterialAdmin,
     LigaMetalicaConfigAdmin,
     NormaTecnicaAdmin,
     OpcaoTecnicaMaterialAdmin,
@@ -60,6 +62,8 @@ __all__ = [
     "FixadorAdmin",
     "TransmissaoMovimentacaoAdmin",
     "NormaTecnicaAdmin",
+    "AptidaoTecnicaMaterialAdmin",
+    "FamiliaMaterialAdmin",
     "LigaMetalicaConfigAdmin",
     "BitolaComercialAdmin",
     "RegraCodificacaoMaterialAdmin",

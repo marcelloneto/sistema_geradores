@@ -1,5 +1,4 @@
 import json
-from urllib.parse import quote
 
 from django.db import transaction
 from django.db.models import Q
@@ -15,10 +14,13 @@ from cadastros.models import (
     DadosPerifericos,
     Maquina,
     MateriaisBobinagemRoebel,
+    OrdemServico,
     ResIsolamento,
     UnidadeGeradora,
     Usinas,
 )
+
+from portal.projetos.contexto import url_secao
 
 from ..forms import NovaMaquinaForm
 from .catalogo import _serializar_maquina
@@ -96,15 +98,16 @@ class UnidadesPorUsinaView(View):
 
 
 class IrParaCalculosView(View):
-    """Redireciona para o app `calculos`, já selecionando a OS mais recente vinculada à máquina."""
+    """Encaminha links antigos de Cálculos para a Visão geral da OS."""
 
     def get(self, request, pk):
         maquina = get_object_or_404(Maquina, pk=pk)
-        base_url = reverse("calculos:home")
-        ordem = maquina.ordens_servico.order_by("-data_registro", "-id").first()
+        ordem = OrdemServico.objects.filter(Q(maquina=maquina) | Q(maquinas=maquina)).order_by(
+            "-data_registro", "-id",
+        ).first()
         if ordem:
-            return redirect(f"{base_url}?os={quote(ordem.numero)}")
-        return redirect(base_url)
+            return redirect(url_secao("visao-geral", ordem.pk))
+        return redirect("maquinas:lista_os", pk=maquina.pk)
 
 
 class ClienteApiCriarMaquinasView(View):

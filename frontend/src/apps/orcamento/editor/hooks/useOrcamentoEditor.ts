@@ -163,10 +163,25 @@ export function useOrcamentoEditor(initialData: OrcamentoEditorInitialData) {
 
   // Helpers de atualização de estado
   const setDadosGerais = (campo: keyof OrcamentoFormState["dados_gerais"], valor: string) => {
-    setForm((prev) => ({
-      ...prev,
-      dados_gerais: { ...prev.dados_gerais, [campo]: valor },
-    }));
+    setErrosCamposMateriais((prev) => {
+      if (!(campo in prev)) return prev;
+      const prox = { ...prev };
+      delete prox[campo];
+      return prox;
+    });
+    setForm((prev) => {
+      const nextDados = { ...prev.dados_gerais, [campo]: valor };
+      if (campo === "maquina" && valor && !prev.dados_gerais.tensao_nominal_v) {
+        const maq = initialData.maquinas.find((m) => String(m.id) === valor);
+        if (maq?.tensao_v) {
+          nextDados.tensao_nominal_v = maq.tensao_v;
+        }
+      }
+      return {
+        ...prev,
+        dados_gerais: nextDados,
+      };
+    });
   };
 
   const importarMateriaisDaMaquina = useCallback(async () => {

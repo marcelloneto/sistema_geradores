@@ -166,14 +166,11 @@
     <div class="sg-dock-section-title">Navegação</div>
     <a href="{% url 'portal:home' %}" class="sg-dock-link">Portal Principal</a>
     <a href="{% url 'pcp:painel' %}" class="sg-dock-link">PCP — Produção</a>
-    <a href="{% url 'organizador:lista_os' %}" class="sg-dock-link">Organizador (GED)</a>
-    <a href="{% url 'listagem:home' %}" class="sg-dock-link">Ordens de Serviço</a>
+    <a href="{% url 'portal:projetos:entrada' %}" class="sg-dock-link">Projetos</a>
     <a href="{% url 'maquinas:lista' %}" class="sg-dock-link">Máquinas</a>
     <a href="{% url 'usinas:lista_usinas' %}" class="sg-dock-link">Usinas e Instalações</a>
     <a href="{% url 'materiais:lista_materiais' %}" class="sg-dock-link">Materiais</a>
     <a href="{% url 'orcamento:lista' %}" class="sg-dock-link">Orçamentos</a>
-    <a href="{% url 'calculos:home' %}" class="sg-dock-link">Cálculos</a>
-    <a href="{% url 'ensaios:lista' %}" class="sg-dock-link">Ensaios</a>
 
     {% if user.is_staff %}
       <div class="sg-dock-divider"></div>

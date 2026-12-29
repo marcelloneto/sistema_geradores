@@ -1,12 +1,10 @@
 import {
-  ArrowDown,
-  ArrowUp,
-  ArrowUpDown,
   ClipboardList,
   Cpu,
   Factory,
   Trash2,
 } from 'lucide-react'
+import { ColunaOrdenavel } from '../../../components/ColunaOrdenavel'
 import type { MaquinaItem } from '../types'
 import {
   formatNumber,
@@ -42,17 +40,6 @@ export function ResultadosMaquinas({
   onSort,
   onSolicitarExclusao,
 }: ResultadosMaquinasProps) {
-  function renderSortIcon(field: SortField) {
-    if (sortField !== field) {
-      return <ArrowUpDown className="h-3.5 w-3.5 text-slate-400" />
-    }
-    return sortDir === 'asc' ? (
-      <ArrowUp className="h-3.5 w-3.5 text-emerald-600" />
-    ) : (
-      <ArrowDown className="h-3.5 w-3.5 text-emerald-600" />
-    )
-  }
-
   if (maquinasFiltradas.length === 0) {
     return (
       <div className="rounded-2xl border border-slate-200 bg-white px-6 py-16 text-center shadow-sm">
@@ -85,70 +72,55 @@ export function ResultadosMaquinas({
           <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
             <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
               <tr>
-                <th className="px-4 py-3.5">
-                  <button
-                    type="button"
-                    onClick={() => onSort('numero_serie')}
-                    className="inline-flex items-center gap-1.5 hover:text-slate-900"
-                  >
-                    Máquina / Nº Série {renderSortIcon('numero_serie')}
-                  </button>
+                <ColunaOrdenavel
+                  rotulo="Máquina / Nº Série"
+                  direcao={sortField === 'numero_serie' ? sortDir : null}
+                  onOrdenar={() => onSort('numero_serie')}
+                  variante="emerald"
+                />
+                <ColunaOrdenavel
+                  rotulo="Cliente Proprietário"
+                  direcao={sortField === 'cliente_nome' ? sortDir : null}
+                  onOrdenar={() => onSort('cliente_nome')}
+                  variante="emerald"
+                />
+                <ColunaOrdenavel
+                  rotulo="Instalação / TAG"
+                  direcao={sortField === 'local_instalacao' ? sortDir : null}
+                  onOrdenar={() => onSort('local_instalacao')}
+                  variante="emerald"
+                />
+                <ColunaOrdenavel
+                  rotulo="Potência"
+                  direcao={sortField === 'potencia_kva' ? sortDir : null}
+                  onOrdenar={() => onSort('potencia_kva')}
+                  alinhamento="right"
+                  variante="emerald"
+                />
+                <ColunaOrdenavel
+                  rotulo="Polos"
+                  direcao={sortField === 'numero_polos' ? sortDir : null}
+                  onOrdenar={() => onSort('numero_polos')}
+                  alinhamento="right"
+                  variante="emerald"
+                />
+                <ColunaOrdenavel
+                  rotulo="Rotação [rpm]"
+                  direcao={sortField === 'rotacao_rpm' ? sortDir : null}
+                  onOrdenar={() => onSort('rotacao_rpm')}
+                  alinhamento="right"
+                  variante="emerald"
+                />
+                <ColunaOrdenavel
+                  rotulo="OS"
+                  direcao={sortField === 'total_os' ? sortDir : null}
+                  onOrdenar={() => onSort('total_os')}
+                  alinhamento="center"
+                  variante="emerald"
+                />
+                <th scope="col" className="px-4 py-3.5 text-right">
+                  Ações
                 </th>
-                <th className="px-4 py-3.5">
-                  <button
-                    type="button"
-                    onClick={() => onSort('cliente_nome')}
-                    className="inline-flex items-center gap-1.5 hover:text-slate-900"
-                  >
-                    Cliente Proprietário {renderSortIcon('cliente_nome')}
-                  </button>
-                </th>
-                <th className="px-4 py-3.5">
-                  <button
-                    type="button"
-                    onClick={() => onSort('local_instalacao')}
-                    className="inline-flex items-center gap-1.5 hover:text-slate-900"
-                  >
-                    Instalação / TAG {renderSortIcon('local_instalacao')}
-                  </button>
-                </th>
-                <th className="px-4 py-3.5 text-right">
-                  <button
-                    type="button"
-                    onClick={() => onSort('potencia_kva')}
-                    className="inline-flex items-center gap-1.5 hover:text-slate-900"
-                  >
-                    Potência {renderSortIcon('potencia_kva')}
-                  </button>
-                </th>
-                <th className="px-4 py-3.5 text-right">
-                  <button
-                    type="button"
-                    onClick={() => onSort('numero_polos')}
-                    className="inline-flex items-center gap-1.5 hover:text-slate-900"
-                  >
-                    Polos {renderSortIcon('numero_polos')}
-                  </button>
-                </th>
-                <th className="px-4 py-3.5 text-right">
-                  <button
-                    type="button"
-                    onClick={() => onSort('rotacao_rpm')}
-                    className="inline-flex items-center gap-1.5 hover:text-slate-900"
-                  >
-                    Rotação [rpm] {renderSortIcon('rotacao_rpm')}
-                  </button>
-                </th>
-                <th className="px-4 py-3.5 text-center">
-                  <button
-                    type="button"
-                    onClick={() => onSort('total_os')}
-                    className="inline-flex items-center gap-1.5 hover:text-slate-900"
-                  >
-                    OS {renderSortIcon('total_os')}
-                  </button>
-                </th>
-                <th className="px-4 py-3.5 text-right">Ações</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 bg-white">

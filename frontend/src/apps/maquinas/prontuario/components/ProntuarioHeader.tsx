@@ -1,7 +1,6 @@
 import {
   Activity,
   ArrowLeft,
-  Calculator,
   ClipboardList,
   Cpu,
   FolderOpen,
@@ -73,13 +72,6 @@ export function ProntuarioHeader({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <a
-              href={urls.ir_calculos}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-emerald-500"
-            >
-              <Calculator className="h-4 w-4" />
-              Cálculos
-            </a>
             <a
               href={urls.lista_os}
               className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-white/15"

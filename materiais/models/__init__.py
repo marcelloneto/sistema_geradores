@@ -1,5 +1,6 @@
 """Pacote modular de modelos do catálogo de materiais."""
 
+from .aptidoes import AptidaoTecnicaMaterial
 from .base import (
     ClasseTermica,
     DENSIDADE_POR_LIGA_KG_M3,
@@ -26,10 +27,15 @@ from .eletricos import (
     Isolacao,
     MaterialAuxiliar,
     MaterialSolda,
+    ROTULO_FITA_NAO_CLASSIFICADA,
     ResinaVerniz,
     SensorTemperatura,
     Termorretratil,
+    TipoFitaIsolante,
+    eh_fita_isolante_elegivel,
+    rotulo_tipo_fita_isolante,
 )
+from .familias import FamiliaMaterial
 from .mecanicos import (
     BarraChata,
     Cantoneira,
@@ -40,6 +46,7 @@ from .mecanicos import (
 )
 
 __all__ = [
+    "AptidaoTecnicaMaterial",
     "ClasseTermica",
     "DENSIDADE_POR_LIGA_KG_M3",
     "LigaMetalica",
@@ -57,8 +64,13 @@ __all__ = [
     "Condutor",
     "CordaoPavio",
     "Cunha",
+    "FamiliaMaterial",
     "Fita",
     "Isolacao",
+    "TipoFitaIsolante",
+    "ROTULO_FITA_NAO_CLASSIFICADA",
+    "eh_fita_isolante_elegivel",
+    "rotulo_tipo_fita_isolante",
     "MaterialAuxiliar",
     "MaterialSolda",
     "ResinaVerniz",

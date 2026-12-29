@@ -43,8 +43,9 @@ export const LmAutocompletePopover: React.FC<Props> = ({
               </span>
             )}
             <span className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] text-slate-600">
-              {sug.tipo_display}
+              {sug.categoria_label || sug.tipo_display}
             </span>
+            {sug.resumo_curto && <span className="text-slate-600">· {sug.resumo_curto}</span>}
             {sug.liga_metalica && <span className="text-slate-400">· {sug.liga_metalica}</span>}
           </div>
         </button>

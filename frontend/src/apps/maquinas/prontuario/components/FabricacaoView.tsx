@@ -8,9 +8,19 @@ interface Props {
   onPosicaoChange: (posicao: FabricacaoPositionData['posicao']) => void
   onAlternarBarrasIguais: (tabId: string, toggleField: string, novoValor: boolean) => void
   onEditarSecao: (tabId: string, section: ProntuarioSection) => void
+  onCopiarMateriais: (etapa: string, ativo: boolean) => Promise<void>
 }
 
-export function FabricacaoView({ activeTab, posicao, onPosicaoChange, onAlternarBarrasIguais, onEditarSecao }: Props) {
+function camposEditaveis(section: ProntuarioSection) {
+  const copia = section.copia_materiais_topo
+  if (!copia?.ativa) return section.fields
+  return section.fields.filter((field) => !copia.campos.includes(field.name))
+}
+
+export function FabricacaoView({
+  activeTab, posicao, onPosicaoChange, onAlternarBarrasIguais, onEditarSecao, onCopiarMateriais,
+}: Props) {
+  const [salvandoCopia, setSalvandoCopia] = useState(false)
   const [subAba, setSubAba] = useState<'fabricacao' | 'ferramentas'>('fabricacao')
   const posicoes = activeTab.fabricacao_positions || []
   const selecionada = useMemo(() => posicoes.find((item) => item.posicao === posicao) || posicoes[0], [posicoes, posicao])
@@ -39,7 +49,43 @@ export function FabricacaoView({ activeTab, posicao, onPosicaoChange, onAlternar
           </button>
         ))}
       </div>
-      <SecoesProntuarioView activeTab={tabVisual} onAlternarBarrasIguais={onAlternarBarrasIguais} onEditarSecao={onEditarSecao} />
+      <SecoesProntuarioView
+        activeTab={tabVisual}
+        onAlternarBarrasIguais={onAlternarBarrasIguais}
+        podeEditarSecao={(section) => !section.copia_materiais_topo ||
+          (!salvandoCopia && camposEditaveis(section).length > 0)}
+        onEditarSecao={(tabId, section) =>
+          onEditarSecao(tabId, {
+            ...section,
+            campo_iso_principal_ref:
+              section.id === 'isolacao_barras'
+                ? section.fields.find((f) => f.name === 'isolacao_principal') || null
+                : undefined,
+            fields: camposEditaveis(section),
+          })
+        }
+        renderAcaoSecao={(section) => section.copia_materiais_topo && (
+          <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700">
+            <input
+              type="checkbox"
+              checked={section.copia_materiais_topo.ativa}
+              disabled={salvandoCopia}
+              aria-label={`Copiar materiais do Topo em ${section.title}`}
+              onChange={async (event) => {
+                const ativo = event.target.checked
+                setSalvandoCopia(true)
+                try {
+                  await onCopiarMateriais(section.id, ativo)
+                } finally {
+                  setSalvandoCopia(false)
+                }
+              }}
+              className="h-3.5 w-3.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+            />
+            <span>Copiar materiais do Topo</span>
+          </label>
+        )}
+      />
     </div>
   )
 }

@@ -1,10 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
-  ArrowDown,
-  ArrowLeft,
-  ArrowUp,
-  ArrowUpDown,
   Calendar,
   Calculator,
   CheckCircle2,
@@ -18,7 +14,13 @@ import {
   Search,
   X,
 } from 'lucide-react'
+import { CabecalhoListagem } from '../../components/CabecalhoListagem'
+import { ColunaOrdenavel } from '../../components/ColunaOrdenavel'
 import { CountFilterDropdown } from '../../components/CountFilterDropdown'
+import {
+  useOrdenacaoTabela,
+  type DirecaoOrdenacao,
+} from '../../utils/useOrdenacaoTabela'
 import type { OrcamentoItem, OrcamentosInitialData } from './types'
 import { CalculosRapidosModal } from './calculos-rapidos/CalculosRapidosModal'
 
@@ -32,7 +34,9 @@ type SortField =
   | 'data_criacao_iso'
   | 'data_validade_iso'
 
-type SortDirection = 'asc' | 'desc'
+const DIRECAO_PADRAO_ORCAMENTOS: Partial<Record<SortField, DirecaoOrdenacao>> = {
+  id: 'desc',
+}
 
 declare global {
   interface Window {
@@ -61,8 +65,11 @@ export function OrcamentosApp({ initialData }: Props) {
     initialData.filtros_iniciais.tipo_bobinado || ''
   )
 
-  const [sortField, setSortField] = useState<SortField>('id')
-  const [sortDir, setSortDir] = useState<SortDirection>('desc')
+  const { sortField, sortDir, handleSort } = useOrdenacaoTabela<SortField>({
+    campoInicial: 'id',
+    direcaoInicial: 'desc',
+    direcaoPadraoPorCampo: DIRECAO_PADRAO_ORCAMENTOS,
+  })
 
   // Estado do Slide-over Drawer (carrega partial detalhado do Django com cálculos completos)
   const [calculoCondutorAberto, setCalculoCondutorAberto] = useState(false)
@@ -285,26 +292,6 @@ export function OrcamentosApp({ initialData }: Props) {
       tipoBobinadoFiltro
   )
 
-  function handleSort(field: SortField) {
-    if (sortField === field) {
-      setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'))
-    } else {
-      setSortField(field)
-      setSortDir(field === 'id' ? 'desc' : 'asc')
-    }
-  }
-
-  function renderSortIcon(field: SortField) {
-    if (sortField !== field) {
-      return <ArrowUpDown className="h-3.5 w-3.5 text-slate-400" />
-    }
-    return sortDir === 'asc' ? (
-      <ArrowUp className="h-3.5 w-3.5 text-indigo-600" />
-    ) : (
-      <ArrowDown className="h-3.5 w-3.5 text-indigo-600" />
-    )
-  }
-
   function limparFiltros() {
     setBusca('')
     setClienteFiltro('')
@@ -341,55 +328,36 @@ export function OrcamentosApp({ initialData }: Props) {
 
   return (
     <div className="min-h-screen bg-slate-100 text-slate-900">
-      {/* Cabeçalho Hero */}
-      <header className="relative overflow-hidden bg-gradient-to-br from-slate-900 via-slate-800 to-indigo-950 text-white">
-        <div className="pointer-events-none absolute -right-20 -top-20 h-72 w-72 rounded-full border-[32px] border-indigo-400/10" />
-        <div className="mx-auto max-w-7xl px-4 pb-16 pt-7 sm:px-6 lg:px-8">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-indigo-400/30 bg-indigo-500/15 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-indigo-200">
-                <span className="h-2 w-2 rounded-full bg-indigo-400 shadow-[0_0_8px_#818cf8]" />
-                Propostas &amp; Engenharia • React
-              </div>
-              <h1 className="flex items-center gap-3 text-2xl font-bold tracking-tight sm:text-3xl">
-                <FileSpreadsheet className="h-7 w-7 text-indigo-400" />
-                Orçamentos de Bobinagem
-              </h1>
-              <p className="mt-1 text-sm text-slate-300">
-                Acompanhe propostas de barras Roebel e bobinas multiespiras, validade e resultados de cálculos.
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => setCalculoCondutorAberto(true)}
-                className="inline-flex items-center gap-2 rounded-xl border border-cyan-300/30 bg-cyan-500/15 px-4 py-2.5 text-sm font-semibold text-cyan-100 transition hover:bg-cyan-500/25"
-              >
-                <Calculator className="h-4 w-4" />
-                Cálculo Rápido de Condutor
-              </button>
-              <a
-                href={initialData.urls.novo_orcamento}
-                className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-500"
-              >
-                <Plus className="h-4 w-4" />
-                Novo Orçamento
-              </a>
-              <a
-                href={initialData.urls.portal_home}
-                className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-white/15"
-              >
-                <ArrowLeft className="h-4 w-4" />
-                Voltar ao Portal
-              </a>
-            </div>
-          </div>
-        </div>
-      </header>
+      <CabecalhoListagem
+        titulo="Orçamentos de Bobinagem"
+        descricao="Acompanhe propostas de barras Roebel e bobinas multiespiras, validade e resultados de cálculos."
+        icone={<FileSpreadsheet className="h-7 w-7" />}
+        voltarHref={initialData.urls.portal_home}
+        variante="indigo"
+        largura="padrao"
+        acoes={
+          <>
+            <button
+              type="button"
+              onClick={() => setCalculoCondutorAberto(true)}
+              className="inline-flex items-center gap-2 rounded-xl border border-cyan-300/30 bg-cyan-500/15 px-4 py-2.5 text-sm font-semibold text-cyan-100 transition hover:bg-cyan-500/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/90 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900"
+            >
+              <Calculator className="h-4 w-4" aria-hidden="true" />
+              Cálculo Rápido de Condutor
+            </button>
+            <a
+              href={initialData.urls.novo_orcamento}
+              className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/90 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Novo Orçamento
+            </a>
+          </>
+        }
+      />
 
       {/* Conteúdo Principal */}
-      <main className="relative z-10 mx-auto -mt-10 max-w-7xl px-4 pb-12 sm:px-6 lg:px-8">
+      <main className="mx-auto mt-4 max-w-7xl px-4 pb-12 sm:mt-6 sm:px-6 lg:px-8">
         {/* KPIs Dinâmicos */}
         <section className="mb-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
           <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm">
@@ -674,71 +642,55 @@ export function OrcamentosApp({ initialData }: Props) {
                 <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
                   <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
                     <tr>
-                      <th className="px-4 py-3.5">
-                        <button
-                          type="button"
-                          onClick={() => handleSort('id')}
-                          className="inline-flex items-center gap-1.5 hover:text-slate-900"
-                        >
-                          Código {renderSortIcon('id')}
-                        </button>
+                      <ColunaOrdenavel
+                        rotulo="Código"
+                        direcao={sortField === 'id' ? sortDir : null}
+                        onOrdenar={() => handleSort('id')}
+                        variante="indigo"
+                      />
+                      <ColunaOrdenavel
+                        rotulo="Cliente"
+                        direcao={sortField === 'cliente_nome' ? sortDir : null}
+                        onOrdenar={() => handleSort('cliente_nome')}
+                        variante="indigo"
+                      />
+                      <ColunaOrdenavel
+                        rotulo="Bobina"
+                        direcao={sortField === 'tipo_bobina_display' ? sortDir : null}
+                        onOrdenar={() => handleSort('tipo_bobina_display')}
+                        variante="indigo"
+                      />
+                      <ColunaOrdenavel
+                        rotulo="Bobinado"
+                        direcao={sortField === 'tipo_bobinado_display' ? sortDir : null}
+                        onOrdenar={() => handleSort('tipo_bobinado_display')}
+                        variante="indigo"
+                      />
+                      <ColunaOrdenavel
+                        rotulo="Qtd."
+                        direcao={sortField === 'quantidade_barras' ? sortDir : null}
+                        onOrdenar={() => handleSort('quantidade_barras')}
+                        alinhamento="right"
+                        variante="indigo"
+                      />
+                      <ColunaOrdenavel
+                        rotulo="Criado em"
+                        direcao={sortField === 'data_criacao_iso' ? sortDir : null}
+                        onOrdenar={() => handleSort('data_criacao_iso')}
+                        variante="indigo"
+                      />
+                      <ColunaOrdenavel
+                        rotulo="Validade"
+                        direcao={sortField === 'data_validade_iso' ? sortDir : null}
+                        onOrdenar={() => handleSort('data_validade_iso')}
+                        variante="indigo"
+                      />
+                      <th scope="col" className="px-4 py-3.5">
+                        Status
                       </th>
-                      <th className="px-4 py-3.5">
-                        <button
-                          type="button"
-                          onClick={() => handleSort('cliente_nome')}
-                          className="inline-flex items-center gap-1.5 hover:text-slate-900"
-                        >
-                          Cliente {renderSortIcon('cliente_nome')}
-                        </button>
+                      <th scope="col" className="px-4 py-3.5 text-right">
+                        Ações
                       </th>
-                      <th className="px-4 py-3.5">
-                        <button
-                          type="button"
-                          onClick={() => handleSort('tipo_bobina_display')}
-                          className="inline-flex items-center gap-1.5 hover:text-slate-900"
-                        >
-                          Bobina {renderSortIcon('tipo_bobina_display')}
-                        </button>
-                      </th>
-                      <th className="px-4 py-3.5">
-                        <button
-                          type="button"
-                          onClick={() => handleSort('tipo_bobinado_display')}
-                          className="inline-flex items-center gap-1.5 hover:text-slate-900"
-                        >
-                          Bobinado {renderSortIcon('tipo_bobinado_display')}
-                        </button>
-                      </th>
-                      <th className="px-4 py-3.5 text-right">
-                        <button
-                          type="button"
-                          onClick={() => handleSort('quantidade_barras')}
-                          className="inline-flex items-center gap-1.5 hover:text-slate-900"
-                        >
-                          Qtd. {renderSortIcon('quantidade_barras')}
-                        </button>
-                      </th>
-                      <th className="px-4 py-3.5">
-                        <button
-                          type="button"
-                          onClick={() => handleSort('data_criacao_iso')}
-                          className="inline-flex items-center gap-1.5 hover:text-slate-900"
-                        >
-                          Criado em {renderSortIcon('data_criacao_iso')}
-                        </button>
-                      </th>
-                      <th className="px-4 py-3.5">
-                        <button
-                          type="button"
-                          onClick={() => handleSort('data_validade_iso')}
-                          className="inline-flex items-center gap-1.5 hover:text-slate-900"
-                        >
-                          Validade {renderSortIcon('data_validade_iso')}
-                        </button>
-                      </th>
-                      <th className="px-4 py-3.5">Status</th>
-                      <th className="px-4 py-3.5 text-right">Ações</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 bg-white">

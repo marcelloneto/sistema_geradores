@@ -67,6 +67,7 @@ class DadosGeometricosForm(forms.ModelForm):
     ]
 
     LABELS = {
+        "tipo_calco": "Tipo da cunha",
         # Ranhura
         "ranhura_a": "a",
         "ranhura_b": "b",

@@ -1,0 +1,16 @@
+{% if historico %}
+    <section class="card historico">
+        <h2>Histórico da OS</h2>
+        {% for geracao in historico %}
+            <details>
+                <summary>{{ geracao.gerado_em|date:"d/m/Y H:i" }} · Série {{ geracao.numero_serie }}{% if geracao.arquivo_equacoes %} · {{ geracao.arquivo_equacoes }}{% endif %}</summary>
+                <dl>
+                    {% for config in geracao.configuracoes.all %}
+                        <dt><strong>{{ config.nome_arquivo }}</strong> · {{ config.configuracao }}</dt>
+                        <dd>{% if config.desenho_id %}{{ config.codigo_desenho }}{% elif config.codigo_desenho %}{{ config.codigo_desenho }} (sem vínculo ativo){% else %}Sem desenho vinculado{% endif %}{% if config.arquivo_equacoes %} · {{ config.arquivo_equacoes }}{% endif %}</dd>
+                    {% endfor %}
+                </dl>
+            </details>
+        {% endfor %}
+    </section>
+{% endif %}

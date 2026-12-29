@@ -72,6 +72,7 @@ INSTALLED_APPS = [
     'orcamento',
     'usinas',
     'fotos',
+    'solidworks.apps.SolidworksConfig',
 ]
 
 MIDDLEWARE = [

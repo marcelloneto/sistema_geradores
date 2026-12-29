@@ -11,6 +11,7 @@ from cadastros.models import (
     MateriaisBobinagemRoebel,
     ResIsolamento,
 )
+from cadastros.services.sobressalentes import distribuir_sobressalentes_roebel
 
 MATERIAIS_BOBINAGEM_POR_TIPO = (
     ("protecao_condutiva_tipo", "verniz_condutivo", "fita_condutiva"),
@@ -64,13 +65,24 @@ def _copiar_campos_bobinagem(
     origem: MateriaisBobinagemRoebel,
     destino: MateriaisBobinagemRoebel,
     apenas_campos: set[str] | None = None,
+    *,
+    usar_materiais_legados: bool = False,
 ) -> None:
     for f in MateriaisBobinagemRoebel._meta.concrete_fields:
         if f.name in ("id", "maquina", "posicao", "copiar_topo_campos"):
             continue
         if apenas_campos is not None and f.name not in apenas_campos:
             continue
-        setattr(destino, f.attname, getattr(origem, f.attname))
+        if f.name == "sobressalente_barras":
+            _, sob_topo = distribuir_sobressalentes_roebel(origem, destino)
+            destino.sobressalente_barras = sob_topo
+        elif usar_materiais_legados and f.name == "condutor":
+            destino.condutor_id = origem.condutor_id or origem.condutor_topo_id
+        elif usar_materiais_legados and f.name == "cadarco_fibra_vidro":
+            destino.cadarco_fibra_vidro_id = origem.cadarco_fibra_vidro_id
+            destino.fita_acabamento_id = origem.fita_acabamento_id
+        else:
+            setattr(destino, f.attname, getattr(origem, f.attname))
     destino.save()
 
 

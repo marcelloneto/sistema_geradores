@@ -5,11 +5,14 @@ from __future__ import annotations
 import json
 from urllib.parse import unquote
 
+from django.http import Http404
 from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
 
 from fotos.models import FotoOS
+from portal.projetos.contexto import ordem_por_parametro, url_secao
+from portal.projetos.layout import preparar_layout
 
 from ..models import (
     DISCIPLINA_CHOICES,
@@ -66,14 +69,24 @@ def detalhe_os_view(request, os_id):
         OrdemServico.objects.select_related("ordem_cadastros", "ordem_cadastros__cliente", "usina"),
         id=os_id,
     )
-    conjuntos_data = _serializar_conjuntos_os(os_obj)
+    ordem_contexto = ordem_por_parametro(request)
+    if ordem_contexto:
+        if os_obj.ordem_cadastros_id != ordem_contexto.pk:
+            raise Http404("O acervo não pertence à OS informada.")
+        preparar_layout(request, "documentos", ordem_contexto)
+
+    navegacao = getattr(request, "navegacao_projeto", None)
+    conjuntos_data = _serializar_conjuntos_os(os_obj, projeto_os_id=os_obj.ordem_cadastros_id if navegacao else None)
 
     usuario_atual_nome = ""
     if request.user.is_authenticated:
         usuario_atual_nome = request.user.get_full_name().strip() or request.user.username
 
     oc = os_obj.ordem_cadastros
-    fotos_url = reverse("fotos:galeria_os", args=[oc.pk]) if oc else ""
+    if navegacao and oc:
+        fotos_url = url_secao("fotos", oc.pk)
+    else:
+        fotos_url = reverse("fotos:galeria_os", args=[oc.pk]) if oc else ""
     total_fotos = (
         FotoOS.objects.filter(servico__ordem_servico_id=oc.pk).count()
         if oc
@@ -146,5 +159,11 @@ def detalhe_os_view(request, os_id):
         },
         "csrf_token": get_token(request),
     }
+
+    if navegacao:
+        initial_data["urls"]["lista_os"] = navegacao["url_todos"]
+        initial_data["urls"]["editar_os"] = reverse(
+            "organizador:editar_os", args=[os_obj.pk], query={"projeto_os": oc.pk},
+        )
 
     return render(request, "organizador/detalhe_os.html", {"os": os_obj, "initial_data": initial_data})

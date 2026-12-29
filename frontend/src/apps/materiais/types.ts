@@ -19,6 +19,9 @@ export interface MaterialItem {
   ncm?: string
   grupo_material?: string
   grupo_material_display?: string
+  familia_id?: number | null
+  familia_nome?: string
+  familia_identificador?: string
   codigo_fornecedor: string
   referencias_fornecedores?: string[]
   nome: string

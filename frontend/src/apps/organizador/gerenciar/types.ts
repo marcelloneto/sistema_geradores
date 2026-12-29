@@ -95,6 +95,8 @@ export interface SugestaoCatalogoAutocomplete {
   nome: string
   tipo_material?: string
   tipo_display: string
+  categoria_label?: string
+  resumo_curto?: string
   categoria_lm_sugerida?: CategoriaLm | ''
   liga_metalica?: string
   norma?: string
@@ -172,6 +174,7 @@ export interface ResumoExplosaoLm {
 }
 
 export interface GerenciarDocumentoInitialData {
+  consulta_global?: boolean
   doc: {
     id: number
     item_id?: number

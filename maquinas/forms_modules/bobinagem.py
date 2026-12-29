@@ -2,12 +2,10 @@ from django import forms
 from django.db.models import Q
 
 from cadastros.models import MateriaisBobinagemRoebel
-from materiais.services.finalidades_service import (
-    MAPA_FINALIDADES_CAMPO_TECNICO,
-    descrever_incompatibilidade,
-    ids_compativeis_para_campo,
-    material_compativel_com_campo,
-    obter_finalidades_efetivas,
+from materiais.models import Material
+from materiais.services.selecao_service import (
+    obter_contexto_por_campo,
+    queryset_elegivel_contexto,
 )
 
 
@@ -73,6 +71,7 @@ class MateriaisBobinagemRoebelForm(forms.ModelForm):
         "comprimento_semicondutiva_cabeceira_mm",
         "sobreposicao_fibra_vidro",
         "sobressalente_bobinas",
+        "sobressalente_barras",
         "coeficiente_seguranca_bobinas",
     ]
 
@@ -90,42 +89,29 @@ class MateriaisBobinagemRoebelForm(forms.ModelForm):
                 field.widget.attrs.update({"class": "form-select"})
                 atual_id = getattr(self.instance, f"{nome}_id", None) if self.instance and self.instance.pk else None
 
-                if nome in MAPA_FINALIDADES_CAMPO_TECNICO:
-                    ativos_qs = field.queryset.filter(ativo=True).order_by("codigo_material", "nome")
-                    ids_validos = ids_compativeis_para_campo(ativos_qs, nome, posicao=posicao)
-
-                    if atual_id:
-                        atual_obj = field.queryset.filter(pk=atual_id).first()
-                        if atual_obj is not None:
-                            if material_compativel_com_campo(atual_obj, nome, posicao=posicao):
-                                if atual_id not in ids_validos:
-                                    ids_validos.append(atual_id)
-                            else:
+                if issubclass(field.queryset.model, Material):
+                    contexto = obter_contexto_por_campo(nome, model_cls=field.queryset.model)
+                    if contexto:
+                        field.queryset = queryset_elegivel_contexto(
+                            contexto,
+                            incluir_atual_id=atual_id,
+                        )
+                        if nome == "protecao_forma_sem_adesivo" and atual_id:
+                            atual_obj = field.queryset.filter(pk=atual_id).first()
+                            if atual_obj is not None and getattr(atual_obj, "adesivado", None) is True:
                                 self.selecoes_legadas_incompativeis[nome] = {
                                     "id": atual_obj.id,
                                     "value": str(atual_obj.id),
                                     "label": str(atual_obj),
                                     "codigo": getattr(atual_obj, "codigo_material", "") or "",
                                     "nome": getattr(atual_obj, "nome", str(atual_obj)),
-                                    "finalidades": sorted(obter_finalidades_efetivas(atual_obj)),
-                                    "mensagem": descrever_incompatibilidade(atual_obj, nome, posicao=posicao),
+                                    "mensagem": "Armalon sem adesivo (proteção de forma): o material salvo atualmente está marcado como adesivado e precisa ser substituído.",
                                 }
-
-                    field.queryset = field.queryset.filter(pk__in=ids_validos).order_by(
-                        "codigo_material", "nome"
-                    )
-                    if nome == "protecao_forma_sem_adesivo":
-                        field.queryset = field.queryset.filter(adesivado=False)
-                elif nome == "tinta_acabamento":
-                    from materiais.models import ResinaVerniz
-                    permitidas = {ResinaVerniz.Finalidade.ACABAMENTO, ResinaVerniz.Finalidade.CONSOLIDACAO}
-                    ids_validos = [
-                        material.pk for material in field.queryset
-                        if set(getattr(material, "finalidades", []) or []) & permitidas
-                    ]
-                    field.queryset = field.queryset.filter(pk__in=ids_validos).order_by(
-                        "codigo_material", "nome"
-                    )
+                    else:
+                        filtro = Q(ativo=True) | Q(pk=atual_id) if atual_id else Q(ativo=True)
+                        field.queryset = field.queryset.filter(filtro).order_by(
+                            "codigo_material", "nome"
+                        )
                 else:
                     filtro = Q(ativo=True) | Q(pk=atual_id) if atual_id else Q(ativo=True)
                     field.queryset = field.queryset.filter(filtro).order_by(

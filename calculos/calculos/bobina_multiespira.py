@@ -1,12 +1,18 @@
 from decimal import Decimal, ROUND_CEILING
 
 from .armalon import calcular_manta_antiaderente
+from .isolacao_principal import calcular_aplicacao_isolacao_principal
 from .massa_isolacao import anexar_massa_isolacao, obter_metros_por_kg_isolacao
-from .quimicos import explodir_componentes_quimico
+from .pendencias_material import referencia_cadastro_material
+from .quimicos import (
+    explodir_componentes_quimico,
+    explodir_componentes_quimico_detalhado,
+)
 from .rolos_fita import (
     POLITICA_ROLOS_PADRAO,
     POLITICA_ROLOS_PERDA_FIXA,
     calcular_rolos_fita_com_perda,
+    chave_material_fita,
 )
 import math
 
@@ -44,6 +50,10 @@ class BobinaMultiespira:
         protecao_forma_sem_adesivo=None,
         tinta_acabamento=None,
         lamina_solda=None,
+        processo_impregnacao: str = "",
+        tensao_v=None,
+        politica_impregnacao: dict | None = None,
+        iso_principal_cabeceira=None,
     ):
         self.dados_estator = dados_estator or {}
         self.dados_geometricos = dados_geometricos or {}
@@ -52,6 +62,9 @@ class BobinaMultiespira:
         self.tipo_bobinado = str(self.parametros.get("tipo_bobinado") or "imbricado")
         self.tipo_canal = str(self.parametros.get("tipo_canal") or "duplo")
         self.politica_rolos_fita = str(self.parametros.get("politica_rolos_fita") or POLITICA_ROLOS_PADRAO)
+        self.processo_impregnacao = str(processo_impregnacao or "").strip()
+        self.tensao_v = tensao_v
+        self.politica_impregnacao = politica_impregnacao
 
         self.pendencias: list[dict] = []
 
@@ -60,6 +73,12 @@ class BobinaMultiespira:
         self.iso_espiras = iso_espiras
         self.iso_panqueca = iso_panqueca
         self.iso_principal = iso_principal
+        self.iso_principal_cabeceira = (
+            iso_principal_cabeceira
+            if iso_principal_cabeceira is not None
+            and chave_material_fita(iso_principal_cabeceira) != chave_material_fita(iso_principal)
+            else None
+        )
         self.consolidacao_condutores = consolidacao_condutores
         self.fita_condutiva = fita_condutiva
         self.fita_semicondutiva = fita_semicondutiva
@@ -162,12 +181,21 @@ class BobinaMultiespira:
     def _com_margem(self, valor: Decimal) -> Decimal:
         return valor * self.fator_margem
 
-    def _registrar_pendencia(self, item: str, motivo: str, tipo: str = "erro"):
-        self.pendencias.append({
+    def _registrar_pendencia(
+        self,
+        item: str,
+        motivo: str,
+        tipo: str = "erro",
+        cadastro_material: dict | None = None,
+    ):
+        pendencia: dict = {
             "item": item,
             "motivo": motivo,
             "tipo": tipo,
-        })
+        }
+        if cadastro_material:
+            pendencia["cadastro_material"] = cadastro_material
+        self.pendencias.append(pendencia)
 
     def _validar_material_e_campos(
         self,
@@ -181,39 +209,63 @@ class BobinaMultiespira:
             self._registrar_pendencia(nome_item, msg, tipo="erro")
             return False, msg
 
-        faltantes = []
+        faltantes_pares = []
         for campo, rotulo in campos_obrigatorios:
             val = self._dec(self._get_attr(material, campo))
             if val <= 0:
-                faltantes.append(rotulo)
+                faltantes_pares.append((campo, rotulo))
 
-        if faltantes:
+        if faltantes_pares:
             nome_mat = self._get_attr(material, "nome", nome_item)
+            rotulos = [rotulo for _, rotulo in faltantes_pares]
             msg = (
-                f"O material '{nome_mat}' não possui {', '.join(faltantes)} cadastrado(s). "
+                f"O material '{nome_mat}' não possui {', '.join(rotulos)} cadastrado(s). "
                 f"Não é possível calcular {nome_item}."
             )
-            self._registrar_pendencia(nome_item, msg, tipo="erro")
+            self._registrar_pendencia(
+                nome_item,
+                msg,
+                tipo="erro",
+                cadastro_material=referencia_cadastro_material(
+                    material, [campo for campo, _ in faltantes_pares]
+                ),
+            )
             return False, msg
 
         if campos_opcionais_aviso:
-            avisos = []
+            avisos_pares = []
             for campo, rotulo in campos_opcionais_aviso:
                 val = self._dec(self._get_attr(material, campo))
                 if val <= 0:
-                    avisos.append(rotulo)
-            if avisos:
+                    avisos_pares.append((campo, rotulo))
+            if avisos_pares:
                 nome_mat = self._get_attr(material, "nome", nome_item)
+                rotulos = [rotulo for _, rotulo in avisos_pares]
                 self._registrar_pendencia(
                     nome_item,
-                    f"'{nome_mat}' está sem {', '.join(avisos)} no cadastro (rolos/embalagens não calculados).",
+                    f"'{nome_mat}' está sem {', '.join(rotulos)} no cadastro (rolos/embalagens não calculados).",
                     tipo="aviso",
+                    cadastro_material=referencia_cadastro_material(
+                        material, [campo for campo, _ in avisos_pares]
+                    ),
                 )
 
         return True, None
 
     def _explodir_sistema_componentes(self, material_quimico, kg_total: Decimal, kg_total_margem: Decimal) -> list[dict]:
         return explodir_componentes_quimico(material_quimico, kg_total, kg_total_margem)
+
+    def _explodir_sistema_componentes_detalhado(
+        self,
+        nome_item: str,
+        material_quimico,
+        kg_total: Decimal,
+        kg_total_margem: Decimal,
+    ) -> dict:
+        det = explodir_componentes_quimico_detalhado(material_quimico, kg_total, kg_total_margem)
+        if det.get("componentes_pendentes") and det.get("motivo_pendencia"):
+            self._registrar_pendencia(nome_item, det["motivo_pendencia"], tipo="aviso")
+        return det
 
     # ==========================================================================
     # 1. COBRE (Área do Condutor, Área da Espira e Peso por Bobina / Total)
@@ -679,25 +731,42 @@ class BobinaMultiespira:
 
     def _calcular_isolacao_principal(self):
         sobreposicao_pct = self._dec(self.parametros.get("sobreposicao_iso_principal_pct", "50"))
-        esp_fita_mm = self._dec(self._get_attr(self.iso_principal, "espessura_mm"))
-        sobreposicao = sobreposicao_pct / Decimal("100")
+        total = max(Decimal("0"), self.comprimento_espira_media_mm - Decimal("4") * self.ponta_a)
+        reta = min(self.comprimento_parte_reta_mm, total)
 
-        if esp_fita_mm > 0 and (Decimal("1") - sobreposicao) > 0 and self.parede_isolacao_mm > 0:
-            esp_efetiva_camada = esp_fita_mm / (Decimal("1") - sobreposicao)
-            n_camadas = Decimal(self._ceil_int(self.parede_isolacao_mm / esp_efetiva_camada))
-        else:
-            n_camadas = Decimal("0")
+        def aplicar_fita(*, trechos, **kwargs):
+            (comprimento, perimetro), = trechos
+            return self._calcular_aplicacao_fita(
+                comprimento_aplicacao_mm=comprimento, perimetro_mm=perimetro, **kwargs,
+            )
 
-        comp_aplicacao_mm = max(Decimal("0"), self.comprimento_espira_media_mm - (Decimal("4") * self.ponta_a))
+        trechos_unificados = [(total, self.perimetro_med_reta_mm)]
+        trechos_reta = [(reta, self.perimetro_med_reta_mm)]
+        trechos_cabeceiras = [(total - reta, self.perimetro_med_cabeceira_mm)]
 
-        self.resultado_iso_principal = self._calcular_aplicacao_fita(
-            nome_item="Isolação Principal (Prepreg)",
-            fita=self.iso_principal,
-            sobreposicao_pct=sobreposicao_pct,
-            n_camadas=n_camadas,
-            comprimento_aplicacao_mm=comp_aplicacao_mm,
-            perimetro_mm=self.perimetro_med_reta_mm,
-            exigir_espessura=True,
+        def calcular(material, trechos, trecho=""):
+            return calcular_aplicacao_isolacao_principal(
+                material=material,
+                espessura_fita_mm=self._get_attr(material, "espessura_mm"),
+                parede_projeto_mm=self.parede_isolacao_mm,
+                sobreposicao_pct=sobreposicao_pct,
+                processo_impregnacao=self.processo_impregnacao,
+                tensao_v=self.tensao_v,
+                politica=self.politica_impregnacao,
+                aplicar_fita=aplicar_fita,
+                registrar_pendencia=self._registrar_pendencia,
+                trechos=trechos,
+                trecho=trecho,
+            )
+
+        if self.iso_principal_cabeceira is None:
+            self.resultado_iso_principal = calcular(self.iso_principal, trechos_unificados)
+            self.resultado_iso_principal_cabeceira = None
+            return
+
+        self.resultado_iso_principal = calcular(self.iso_principal, trechos_reta, "Parte reta")
+        self.resultado_iso_principal_cabeceira = calcular(
+            self.iso_principal_cabeceira, trechos_cabeceiras, "Cabeceiras",
         )
 
     # ==========================================================================
@@ -890,11 +959,19 @@ class BobinaMultiespira:
         n_bobinas_dec = Decimal(self.n_bobinas)
 
         # 7.1 Verniz Condutivo (proporcional ao comprimento da parte reta da bobina)
+        from materiais.models import ResinaVerniz
+        from materiais.services.aptidoes_tecnicas import verificar_parametros_consumo_revestimento
+
         valido_verniz, erro_verniz = self._validar_material_e_campos(
             "Verniz Condutivo", self.verniz_condutivo, campos_obrigatorios=[]
         )
         if not valido_verniz:
-            self.resultado_verniz_condutivo = {"calculavel": False, "motivo_indisponivel": erro_verniz}
+            self.resultado_verniz_condutivo = {
+                "calculavel": False,
+                "situacao_tecnica": "indisponivel",
+                "motivo_tecnico": erro_verniz,
+                "motivo_indisponivel": erro_verniz,
+            }
         else:
             rend_kg_m = self._dec(self._get_attr(self.verniz_condutivo, "rendimento_kg_m"))
             if rend_kg_m > 0 and self.comprimento_parte_reta_mm > 0:
@@ -906,15 +983,33 @@ class BobinaMultiespira:
 
             kg_total = kg_bobina * n_bobinas_dec
             kg_total_margem = self._com_margem(kg_total)
+            det_verniz = self._explodir_sistema_componentes_detalhado(
+                "Verniz Condutivo", self.verniz_condutivo, kg_total, kg_total_margem
+            )
+            param_rev_pend = False
+            motivo_verniz = det_verniz.get("motivo_pendencia")
+            if isinstance(self.verniz_condutivo, ResinaVerniz):
+                chk_rev = verificar_parametros_consumo_revestimento(self.verniz_condutivo)
+                if not chk_rev.get("valido_para_compra"):
+                    param_rev_pend = True
+                    motivo_verniz = chk_rev.get("motivo") or motivo_verniz
+                    self._registrar_pendencia("Verniz Condutivo", motivo_verniz, tipo="aviso")
+            pendente_v = bool(det_verniz.get("componentes_pendentes") or param_rev_pend)
             self.resultado_verniz_condutivo = {
                 "calculavel": True,
+                "confirmado": not pendente_v,
+                "provisorio": pendente_v,
+                "situacao_tecnica": "provisorio" if pendente_v else "confirmado",
+                "motivo_tecnico": motivo_verniz,
+                "componentes_pendentes": bool(det_verniz.get("componentes_pendentes")),
+                "parametros_consumo_pendentes": param_rev_pend,
                 "motivo_indisponivel": None,
                 "material": self.verniz_condutivo,
                 "gramas_barra": gramas_bobina,
                 "kg_barra": kg_bobina,
                 "kg_total": kg_total,
                 "kg_total_margem": kg_total_margem,
-                "componentes": self._explodir_sistema_componentes(self.verniz_condutivo, kg_total, kg_total_margem),
+                "componentes": det_verniz["componentes"],
             }
 
         # 7.2 Resina para consolidação
@@ -925,14 +1020,28 @@ class BobinaMultiespira:
             campos_opcionais_aviso=[("quantidade_embalagem", "Peso/Volume por embalagem")],
         )
         if not resina_valida:
-            self.resultado_resina_consolidacao = {"calculavel": False, "motivo_indisponivel": erro_resina}
+            self.resultado_resina_consolidacao = {
+                "calculavel": False,
+                "situacao_tecnica": "indisponivel",
+                "motivo_tecnico": erro_resina,
+                "motivo_indisponivel": erro_resina,
+            }
         else:
             g_bobina = self._dec(self.parametros.get("resina_consolidacao_gramas_bobina", "60"))
             emb_kg = self._dec(self._get_attr(self.consolidacao_condutores, "quantidade_embalagem") or "5")
             kg_total = (g_bobina / Decimal("1000")) * n_bobinas_dec
             kg_total_margem = self._com_margem(kg_total)
+            det_cons = self._explodir_sistema_componentes_detalhado(
+                "Resina para consolidação", self.consolidacao_condutores, kg_total, kg_total_margem
+            )
+            pend_cons = bool(det_cons.get("componentes_pendentes"))
             self.resultado_resina_consolidacao = {
                 "calculavel": True,
+                "confirmado": not pend_cons,
+                "provisorio": pend_cons,
+                "situacao_tecnica": "provisorio" if pend_cons else "confirmado",
+                "motivo_tecnico": det_cons.get("motivo_pendencia"),
+                "componentes_pendentes": pend_cons,
                 "motivo_indisponivel": None,
                 "material": self.consolidacao_condutores,
                 "gramas_barra": g_bobina,
@@ -941,47 +1050,131 @@ class BobinaMultiespira:
                 "embalagem_kg": emb_kg,
                 "embalagens_total": self._ceil_int(kg_total / emb_kg) if emb_kg > 0 else 0,
                 "embalagens_total_margem": self._ceil_int(kg_total_margem / emb_kg) if emb_kg > 0 else 0,
-                "componentes": self._explodir_sistema_componentes(self.consolidacao_condutores, kg_total, kg_total_margem),
+                "componentes": det_cons["componentes"],
             }
 
-        # 7.3 Resina de Impregnação (CY)
-        valido_cy, erro_cy = self._validar_material_e_campos(
-            "Resina de Impregnação (CY)", self.resina_cy, campos_obrigatorios=[]
+        # 7.3 Resina de Impregnação (CY) — condicionada ao processo de impregnação
+        proc_efetivo = (
+            (self.politica_impregnacao or {}).get("processo_efetivo")
+            or (self.resultado_iso_principal.get("processo_impregnacao") if isinstance(self.resultado_iso_principal, dict) else "")
+            or ""
         )
-        if not valido_cy:
-            self.resultado_resina_cy = {"calculavel": False, "motivo_indisponivel": erro_cy}
-        else:
-            g_cy = self._dec(self.parametros.get("resina_cy_gramas_bobina", "80"))
-            cy_total = (g_cy / Decimal("1000")) * n_bobinas_dec
-            cy_margem = self._com_margem(cy_total)
+        proc_label = (
+            (self.politica_impregnacao or {}).get("processo_efetivo_label")
+            or (self.resultado_iso_principal.get("processo_impregnacao_label") if isinstance(self.resultado_iso_principal, dict) else "")
+            or ""
+        )
+        if proc_efetivo == "resin_rich":
+            msg_rr = "Não aplicável ao processo Resin Rich (fita prepreg já impregnada)."
             self.resultado_resina_cy = {
-                "calculavel": True,
-                "motivo_indisponivel": None,
+                "calculavel": False,
+                "confirmado": False,
+                "provisorio": False,
+                "situacao_tecnica": "indisponivel",
+                "motivo_tecnico": msg_rr,
+                "aplicavel_ao_processo": False,
+                "omitido_por_processo": True,
+                "processo_impregnacao": "resin_rich",
                 "material": self.resina_cy,
-                "gramas_barra": g_cy,
-                "kg_total": cy_total,
-                "kg_total_margem": cy_margem,
-                "componentes": self._explodir_sistema_componentes(self.resina_cy, cy_total, cy_margem),
+                "motivo_indisponivel": msg_rr,
+                "kg_total": Decimal("0"),
+                "kg_total_margem": Decimal("0"),
             }
+        elif proc_efetivo in ("vpi", "manual"):
+            if self.resina_cy is None:
+                msg_cy = f"Selecione a resina de impregnação para o processo {proc_label}."
+            else:
+                msg_cy = (
+                    f"Quantidade de resina de impregnação pendente para {proc_label} "
+                    "(dosagem conforme procedimento de fabricação aprovado)."
+                )
+            self._registrar_pendencia("Resina de Impregnação", msg_cy, tipo="aviso")
+            self.resultado_resina_cy = {
+                "calculavel": False,
+                "confirmado": False,
+                "provisorio": False,
+                "situacao_tecnica": "indisponivel",
+                "motivo_tecnico": msg_cy,
+                "aplicavel_ao_processo": True,
+                "quantidade_pendente": True,
+                "processo_impregnacao": proc_efetivo,
+                "material": self.resina_cy,
+                "motivo_indisponivel": msg_cy,
+                "kg_total": Decimal("0"),
+                "kg_total_margem": Decimal("0"),
+            }
+        else:
+            valido_cy, erro_cy = self._validar_material_e_campos(
+                "Resina de Impregnação (CY)", self.resina_cy, campos_obrigatorios=[]
+            )
+            if not valido_cy:
+                self.resultado_resina_cy = {
+                    "calculavel": False,
+                    "confirmado": False,
+                    "provisorio": False,
+                    "situacao_tecnica": "indisponivel",
+                    "motivo_tecnico": erro_cy,
+                    "motivo_indisponivel": erro_cy,
+                }
+            else:
+                g_cy = self._dec(self.parametros.get("resina_cy_gramas_bobina", "80"))
+                cy_total = (g_cy / Decimal("1000")) * n_bobinas_dec
+                cy_margem = self._com_margem(cy_total)
+                det_cy = self._explodir_sistema_componentes_detalhado(
+                    "Resina de Impregnação (CY)", self.resina_cy, cy_total, cy_margem
+                )
+                msg_legado_cy = (
+                    "Estimativa legada de resina de impregnação (processo não definido): "
+                    "quantitativo provisório, não confirmado para compra."
+                )
+                self._registrar_pendencia("Resina de Impregnação (CY)", msg_legado_cy, tipo="aviso")
+                self.resultado_resina_cy = {
+                    "calculavel": True,
+                    "confirmado": False,
+                    "provisorio": True,
+                    "situacao_tecnica": "provisorio",
+                    "motivo_tecnico": det_cy.get("motivo_pendencia") or msg_legado_cy,
+                    "componentes_pendentes": bool(det_cy.get("componentes_pendentes")),
+                    "motivo_indisponivel": None,
+                    "material": self.resina_cy,
+                    "gramas_barra": g_cy,
+                    "kg_total": cy_total,
+                    "kg_total_margem": cy_margem,
+                    "componentes": det_cy["componentes"],
+                }
 
         # 7.4 Resina / Tinta de Acabamento (F)
         valido_f, erro_f = self._validar_material_e_campos(
             "Resina / Tinta de Acabamento (F)", self.resina_f, campos_obrigatorios=[]
         )
         if not valido_f:
-            self.resultado_resina_f = {"calculavel": False, "motivo_indisponivel": erro_f}
+            self.resultado_resina_f = {
+                "calculavel": False,
+                "situacao_tecnica": "indisponivel",
+                "motivo_tecnico": erro_f,
+                "motivo_indisponivel": erro_f,
+            }
         else:
             g_f = self._dec(self.parametros.get("resina_f_gramas_bobina", "140"))
             f_total = (g_f / Decimal("1000")) * n_bobinas_dec
             f_margem = self._com_margem(f_total)
+            det_f = self._explodir_sistema_componentes_detalhado(
+                "Resina / Tinta de Acabamento (F)", self.resina_f, f_total, f_margem
+            )
+            pend_f = bool(det_f.get("componentes_pendentes"))
             self.resultado_resina_f = {
                 "calculavel": True,
+                "confirmado": not pend_f,
+                "provisorio": pend_f,
+                "situacao_tecnica": "provisorio" if pend_f else "confirmado",
+                "motivo_tecnico": det_f.get("motivo_pendencia"),
+                "componentes_pendentes": pend_f,
                 "motivo_indisponivel": None,
                 "material": self.resina_f,
                 "gramas_barra": g_f,
                 "kg_total": f_total,
                 "kg_total_margem": f_margem,
-                "componentes": self._explodir_sistema_componentes(self.resina_f, f_total, f_margem),
+                "componentes": det_f["componentes"],
             }
 
         valido_tinta, erro_tinta = self._validar_material_e_campos(
@@ -989,19 +1182,37 @@ class BobinaMultiespira:
             campos_opcionais_aviso=[("quantidade_embalagem", "Peso por embalagem")],
         )
         if not valido_tinta:
-            self.resultado_tinta = {"calculavel": False, "motivo_indisponivel": erro_tinta}
+            self.resultado_tinta = {
+                "calculavel": False,
+                "situacao_tecnica": "indisponivel",
+                "motivo_tecnico": erro_tinta,
+                "motivo_indisponivel": erro_tinta,
+            }
         else:
             gramas_tinta = self._dec(self.parametros.get("tinta_gramas_bobina", "60"))
             tinta_kg = (gramas_tinta / Decimal("1000")) * n_bobinas_dec
             tinta_margem = self._com_margem(tinta_kg)
             embalagem = self._dec(self._get_attr(self.tinta_acabamento, "quantidade_embalagem") or 0)
+            det_tinta = self._explodir_sistema_componentes_detalhado(
+                "Tinta", self.tinta_acabamento, tinta_kg, tinta_margem
+            )
+            pend_tinta = bool(det_tinta.get("componentes_pendentes"))
             self.resultado_tinta = {
-                "calculavel": True, "motivo_indisponivel": None, "material": self.tinta_acabamento,
-                "gramas_barra": gramas_tinta, "kg_total": tinta_kg, "kg_total_margem": tinta_margem,
+                "calculavel": True,
+                "confirmado": not pend_tinta,
+                "provisorio": pend_tinta,
+                "situacao_tecnica": "provisorio" if pend_tinta else "confirmado",
+                "motivo_tecnico": det_tinta.get("motivo_pendencia"),
+                "componentes_pendentes": pend_tinta,
+                "motivo_indisponivel": None,
+                "material": self.tinta_acabamento,
+                "gramas_barra": gramas_tinta,
+                "kg_total": tinta_kg,
+                "kg_total_margem": tinta_margem,
                 "embalagem_kg": embalagem,
                 "embalagens_total": self._ceil_int(tinta_kg / embalagem) if embalagem > 0 else 0,
                 "embalagens_total_margem": self._ceil_int(tinta_margem / embalagem) if embalagem > 0 else 0,
-                "componentes": self._explodir_sistema_componentes(self.tinta_acabamento, tinta_kg, tinta_margem),
+                "componentes": det_tinta["componentes"],
             }
 
         # 7.5 Massa Condutiva
@@ -1009,12 +1220,21 @@ class BobinaMultiespira:
             "Massa Condutiva", self.massa_condutiva, campos_obrigatorios=[]
         )
         if not valido_massa:
-            self.resultado_massa_condutiva = {"calculavel": False, "motivo_indisponivel": erro_massa}
+            self.resultado_massa_condutiva = {
+                "calculavel": False,
+                "situacao_tecnica": "indisponivel",
+                "motivo_tecnico": erro_massa,
+                "motivo_indisponivel": erro_massa,
+            }
         else:
             massa_total = (Decimal("1.4") / Decimal("5")) * n_bobinas_dec
             massa_margem = self._com_margem(massa_total)
-            componentes = self._explodir_sistema_componentes(self.massa_condutiva, massa_total, massa_margem)
-            if not componentes:
+            det_massa = self._explodir_sistema_componentes_detalhado(
+                "Massa Condutiva", self.massa_condutiva, massa_total, massa_margem
+            )
+            pend_massa = bool(det_massa.get("componentes_pendentes"))
+            componentes = det_massa["componentes"]
+            if not componentes and not pend_massa:
                 componentes = self._explodir_sistema_componentes(
                     {"nome": "Massa Condutiva", "proporcao_mistura": "100:40"},
                     massa_total,
@@ -1026,6 +1246,11 @@ class BobinaMultiespira:
             massa_b = Decimal(str(comp_b.get("kg_total", 0) or 0))
             self.resultado_massa_condutiva = {
                 "calculavel": True,
+                "confirmado": not pend_massa,
+                "provisorio": pend_massa,
+                "situacao_tecnica": "provisorio" if pend_massa else "confirmado",
+                "motivo_tecnico": det_massa.get("motivo_pendencia"),
+                "componentes_pendentes": pend_massa,
                 "motivo_indisponivel": None,
                 "material": self.massa_condutiva,
                 "comp_a_kg_total": massa_a,

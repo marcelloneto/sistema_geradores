@@ -3,9 +3,11 @@ from decimal import Decimal, ROUND_HALF_UP
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group, Permission
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
 from .services.dados_nominais import validar_numero_elementos
+from .services.processo_impregnacao import ProcessoImpregnacao
 
 
 class Fornecedor(models.Model):
@@ -572,6 +574,14 @@ class DadosEstator(models.Model):
         choices=TIPOS_CONSTRUCAO_ROEBEL,
         default="simples",
     )
+    processo_impregnacao = models.CharField(
+        "Processo de impregnação",
+        max_length=20,
+        choices=ProcessoImpregnacao.choices,
+        blank=True,
+        default="",
+        db_index=True,
+    )
     numero_bobinas = models.PositiveIntegerField("Nº de bobinas", null=True, blank=True)
     numero_condutores_por_espira = models.PositiveIntegerField("Nº cond./espira", null=True, blank=True)
     numero_espiras_por_bobina = models.PositiveIntegerField("Numero de espiras/bobina", null=True, blank=True)
@@ -948,6 +958,85 @@ class DadosConstrutivosBobina(models.Model):
     topo_c = models.DecimalField("Topo - Ponta exposta inferior C (mm)", max_digits=10, decimal_places=2, null=True, blank=True)
     topo_d = models.DecimalField("Topo - Ponta exposta superior D (mm)", max_digits=10, decimal_places=2, null=True, blank=True)
     topo_l = models.DecimalField("Topo - Comprimento parte reta L (mm)", max_digits=10, decimal_places=2, null=True, blank=True)
+    fundo_raio_desloc_radial = models.DecimalField(
+        "Raio do deslocamento radial (mm)", max_digits=10, decimal_places=2, null=True, blank=True,
+        validators=[MinValueValidator(Decimal('0.01'))],
+    )
+    fundo_raio_tangencial_ext = models.DecimalField(
+        "Raio tangencial externo (mm)", max_digits=10, decimal_places=2, null=True, blank=True,
+        validators=[MinValueValidator(Decimal('0.01'))],
+    )
+    fundo_raio_tangencial_int = models.DecimalField(
+        "Raio tangencial interno (mm)", max_digits=10, decimal_places=2, null=True, blank=True,
+        validators=[MinValueValidator(Decimal('0.01'))],
+    )
+    fundo_angulo_desloc_radial = models.DecimalField(
+        "Ângulo do deslocamento radial (°)", max_digits=10, decimal_places=2, null=True, blank=True,
+        validators=[MinValueValidator(Decimal('-360')), MaxValueValidator(Decimal('360'))],
+    )
+    fundo_desloc_radial = models.DecimalField(
+        "Deslocamento radial (mm)", max_digits=10, decimal_places=2, null=True, blank=True,
+    )
+    fundo_desloc_tangencial = models.DecimalField(
+        "Deslocamento tangencial (mm)", max_digits=10, decimal_places=2, null=True, blank=True,
+    )
+    topo_raio_desloc_radial = models.DecimalField(
+        "Raio do deslocamento radial (mm)", max_digits=10, decimal_places=2, null=True, blank=True,
+        validators=[MinValueValidator(Decimal('0.01'))],
+    )
+    topo_raio_tangencial_ext = models.DecimalField(
+        "Raio tangencial externo (mm)", max_digits=10, decimal_places=2, null=True, blank=True,
+        validators=[MinValueValidator(Decimal('0.01'))],
+    )
+    topo_raio_tangencial_int = models.DecimalField(
+        "Raio tangencial interno (mm)", max_digits=10, decimal_places=2, null=True, blank=True,
+        validators=[MinValueValidator(Decimal('0.01'))],
+    )
+    topo_angulo_desloc_radial = models.DecimalField(
+        "Ângulo do deslocamento radial (°)", max_digits=10, decimal_places=2, null=True, blank=True,
+        validators=[MinValueValidator(Decimal('-360')), MaxValueValidator(Decimal('360'))],
+    )
+    topo_desloc_radial = models.DecimalField(
+        "Deslocamento radial (mm)", max_digits=10, decimal_places=2, null=True, blank=True,
+    )
+    topo_desloc_tangencial = models.DecimalField(
+        "Deslocamento tangencial (mm)", max_digits=10, decimal_places=2, null=True, blank=True,
+    )
+    comprimento_total_roebel_mm = models.DecimalField(
+        "Comprimento total da barra Roebel (mm)", max_digits=10, decimal_places=2,
+        null=True, blank=True, validators=[MinValueValidator(Decimal("0.01"))],
+    )
+
+    raio_desloc_radial = models.DecimalField(
+        "Raio do deslocamento radial (mm)", max_digits=10, decimal_places=2, null=True, blank=True,
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
+    raio_tangencial_ext = models.DecimalField(
+        "Raio tangencial externo (mm)", max_digits=10, decimal_places=2, null=True, blank=True,
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
+    raio_tangencial_int = models.DecimalField(
+        "Raio tangencial interno (mm)", max_digits=10, decimal_places=2, null=True, blank=True,
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
+    angulo_desloc_radial = models.DecimalField(
+        "Ângulo do deslocamento radial (°)", max_digits=10, decimal_places=2, null=True, blank=True,
+        validators=[MinValueValidator(Decimal("-360")), MaxValueValidator(Decimal("360"))],
+    )
+    desloc_tangencial = models.DecimalField(
+        "Deslocamento tangencial (mm)", max_digits=10, decimal_places=2, null=True, blank=True,
+    )
+
+    COTAS_CURVAS_ROEBEL = (
+        "raio_desloc_radial", "raio_tangencial_ext", "raio_tangencial_int", "angulo_desloc_radial",
+        "topo_desloc_radial", "fundo_desloc_radial", "desloc_tangencial",
+    )
+    COTAS_CURVAS_ROEBEL_LEGADAS = (
+        "fundo_raio_desloc_radial", "fundo_raio_tangencial_ext", "fundo_raio_tangencial_int",
+        "fundo_angulo_desloc_radial", "fundo_desloc_tangencial",
+        "topo_raio_desloc_radial", "topo_raio_tangencial_ext", "topo_raio_tangencial_int",
+        "topo_angulo_desloc_radial", "topo_desloc_tangencial",
+    )
 
     def save(self, *args, **kwargs):
         if self.barras_topo_fundo_iguais:
@@ -1014,6 +1103,10 @@ class MateriaisBobinagemRoebel(models.Model):
     )
     isolacao_principal = models.ForeignKey(
         "materiais.Isolacao", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    isolacao_principal_cabeceira = models.ForeignKey(
+        "materiais.Isolacao", on_delete=models.PROTECT, null=True, blank=True, related_name="+",
+        verbose_name="Isolação das cabeceiras",
     )
     fita_sacrificio = models.ForeignKey(
         "materiais.Fita", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
@@ -1158,6 +1251,7 @@ class MateriaisBobinagemRoebel(models.Model):
     sobreposicao_fibra_vidro = models.DecimalField("Sobreposição Fibra de Vidro (%)", max_digits=5, decimal_places=2, default=30)
 
     sobressalente_bobinas = models.DecimalField(max_digits=6, decimal_places=2, default=0)
+    sobressalente_barras = models.PositiveIntegerField("Nº de barras sobressalentes", null=True, blank=True)
     coeficiente_seguranca_bobinas = models.DecimalField(max_digits=6, decimal_places=2, default=1)
 
     class Meta:

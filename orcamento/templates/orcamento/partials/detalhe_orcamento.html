@@ -84,6 +84,14 @@
                     <span class="info-value">{{ orcamento.quantidade_barras }} barras/bobinas</span>
                 </div>
                 <div class="info-item">
+                    <span class="info-label">Tensão Nominal</span>
+                    <span class="info-value">{% if calculos.impregnacao.tensao_formatada %}{{ calculos.impregnacao.tensao_formatada }}{% else %}—{% endif %}</span>
+                </div>
+                <div class="info-item">
+                    <span class="info-label">Processo de Impregnação</span>
+                    <span class="info-value">{% if calculos.impregnacao.processo_efetivo_label %}{{ calculos.impregnacao.processo_efetivo_label }}{% if calculos.impregnacao.compactacao_texto %} ({{ calculos.impregnacao.compactacao_texto }}){% endif %}{% elif orcamento.processo_impregnacao %}{{ orcamento.get_processo_impregnacao_display }}{% else %}—{% endif %}</span>
+                </div>
+                <div class="info-item">
                     <span class="info-label">Validade</span>
                     <span class="info-value">{{ orcamento.data_validade|date:"d/m/Y" }}</span>
                 </div>

@@ -166,6 +166,22 @@ export function EtapaCadastro({
         </div>
 
         <div>
+          <label className="mb-1 block text-xs font-semibold text-slate-700">Tensão nominal (V)</label>
+          <input
+            type="number"
+            min={1}
+            step="any"
+            value={dadosGerais.tensao_nominal_v}
+            onChange={(e) => onChange("tensao_nominal_v", e.target.value)}
+            placeholder="Ex.: 13800, 6600, 4160"
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
+          />
+          <p className="mt-1 text-[10px] text-slate-500">
+            Define a política de impregnação da isolação principal (opcional fora desse escopo).
+          </p>
+        </div>
+
+        <div>
           <label className="mb-1 block text-xs font-semibold text-slate-700">Validade</label>
           <input
             type="date"

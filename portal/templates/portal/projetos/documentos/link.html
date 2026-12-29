@@ -1,0 +1,5 @@
+{% load documentos_projetos %}
+<a class="projetos-doc-link" href="{% url_documento_global doc retorno %}">
+  <strong>{{ doc.codigo_completo }}</strong>
+  <span>{{ doc.nome_completo_formatado }}</span>
+</a>

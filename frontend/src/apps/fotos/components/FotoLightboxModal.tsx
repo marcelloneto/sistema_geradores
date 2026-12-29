@@ -1,3 +1,4 @@
+import { useAvisoSaida } from '../../../utils/useAvisoSaida'
 import {
   useEffect,
   useId,
@@ -94,6 +95,11 @@ export function FotoLightboxModal({
   const [salvandoIds, setSalvandoIds] = useState<Set<number>>(() => new Set())
   const [excluindoIds, setExcluindoIds] = useState<Set<number>>(() => new Set())
   const [editorAlvo, setEditorAlvo] = useState<{ foto: FotoOS; sessaoId: number; indiceOriginal: number } | null>(null)
+
+  useAvisoSaida(Boolean(editorAlvo) || salvandoIds.size > 0 || excluindoIds.size > 0 || Boolean(foto && (
+    legenda !== (foto.legenda ?? '') || etapa !== (foto.etapa ?? '') || fotografoKey !== '__manter' ||
+    destaque !== Boolean(foto.destaque_relatorio)
+  )))
 
   const dialogRef = useRef<HTMLDialogElement>(null)
   const botaoFecharRef = useRef<HTMLButtonElement>(null)

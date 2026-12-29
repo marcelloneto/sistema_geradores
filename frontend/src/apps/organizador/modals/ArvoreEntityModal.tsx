@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react'
+import { useAvisoSaida } from '../../../utils/useAvisoSaida'
 import { AlertTriangle, CheckCircle2, Loader2, X } from 'lucide-react'
 import type { ConjuntoNode } from '../types'
 import { FormConjunto } from './arvore/FormConjunto'
@@ -43,6 +44,8 @@ export const ArvoreEntityModal: React.FC<Props> = ({
   const [carregando, setCarregando] = useState(false)
   const [salvando, setSalvando] = useState(false)
   const [erros, setErros] = useState<string[]>([])
+  const [alterado, setAlterado] = useState(false)
+  useAvisoSaida(Boolean(spec) && (alterado || salvando))
 
   const [codigo, setCodigo] = useState('')
   const [titulo, setTitulo] = useState('')
@@ -70,6 +73,7 @@ export const ArvoreEntityModal: React.FC<Props> = ({
   useEffect(() => {
     if (!spec) return
     setErros([])
+    setAlterado(false)
     setSalvando(false)
     setSpecCarregada(null)
     setCaminho(CAMINHO_VAZIO)
@@ -340,7 +344,7 @@ export const ArvoreEntityModal: React.FC<Props> = ({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+        <form onSubmit={handleSubmit} onChange={() => setAlterado(true)} className="flex min-h-0 flex-1 flex-col">
           <div className="flex-1 space-y-4 overflow-y-auto p-5">
             {carregando ? (
               <div className="flex items-center justify-center gap-2 py-12 text-sm text-slate-500">

@@ -1,0 +1,39 @@
+:root {
+    font-family: system-ui, sans-serif;
+    color: #142640;
+    background: #f0f4f8;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.pagina { max-width: 1100px; margin: 0 auto; padding: 28px 20px 64px; }
+.cabecalho { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px; margin-bottom: 24px; }
+.voltar { text-decoration: none; color: #214a7d; border: 1px solid #c4d2e3; background: #fff; padding: 8px 12px; border-radius: 6px; }
+h1 { margin: 0; font-size: 1.55rem; }
+p { margin: 6px 0 12px; }
+.cabecalho p, small { color: #536780; }
+.formulario { display: grid; gap: 16px; }
+.card, .acoes { padding: 18px; margin: 0; background: #fff; border: 1px solid #d5dfe9; border-radius: 10px; min-width: 0; }
+h2, legend { font-size: 1rem; font-weight: 650; }
+h2 { margin: 0; }
+legend { padding: 0 6px; }
+.campos { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 16px; }
+.campo { min-width: 0; }
+label { font-size: .88rem; font-weight: 600; }
+input[type="text"], input[type="number"], select { display: block; margin: 5px 0 3px; border: 1px solid #b7c8db; border-radius: 6px; background: #fff; color: inherit; padding: 8px 10px; width: 100%; font: inherit; }
+.seletor-projeto { margin-bottom: 16px; }
+.seletor-projeto button { margin-top: 10px; }
+.configuracao { border-top: 1px solid #d5dfe9; margin-top: 14px; padding-top: 12px; }
+.configuracao .campos { margin-top: 12px; }
+summary { cursor: pointer; font-weight: 600; overflow-wrap: anywhere; }
+.historico { margin-top: 18px; }
+.historico details { margin-top: 10px; }
+.historico dd { margin: 3px 0 12px; }
+.grupo-medidas { margin: 12px 0 0; padding: 8px 12px 12px; min-width: 0; border: 1px solid #d5dfe9; border-radius: 6px; }
+.acoes { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px; }
+button { background: #164d87; color: #fff; border: 0; border-radius: 6px; padding: 10px 17px; font: inherit; font-weight: 650; cursor: pointer; }
+button:hover { background: #113e6d; }
+.mensagem { padding: 14px; border-radius: 8px; overflow-wrap: anywhere; }
+.mensagem.aviso { margin: 0; color: #713f12; background: #fef6df; }
+.sucesso { color: #0f5b45; background: #e0f5eb; }
+.erro, .errorlist { color: #a3162c; }
+.errorlist { margin: 6px 0; padding-left: 1.1rem; font-size: .85rem; }

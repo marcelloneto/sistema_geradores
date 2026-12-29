@@ -1,5 +1,5 @@
 from decimal import Decimal
-from django.core.exceptions import ValidationError
+from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from django.db import models
 from cadastros.models import Fornecedor, UnidadeMedida
 
@@ -191,6 +191,15 @@ class Material(models.Model):
         blank=True,
         db_index=True,
     )
+    familia = models.ForeignKey(
+        "materiais.FamiliaMaterial",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="materiais",
+        verbose_name="Modelo / Agrupamento",
+        help_text="Agrupamento opcional para reunir variantes de medidas do mesmo modelo.",
+    )
     nome = models.CharField("Nome", max_length=150)
     tipo_material = models.CharField(
         "Família / Tipo",
@@ -244,6 +253,8 @@ class Material(models.Model):
     @property
     def instancia_especifica(self):
         """Retorna o objeto da subclasse filha correspondente."""
+        if self._meta.concrete_model is not Material:
+            return self
         mapa_relacoes = {
             self.TipoMaterial.CONDUTOR: "condutor",
             self.TipoMaterial.ISOLACAO: "isolacao",
@@ -264,8 +275,11 @@ class Material(models.Model):
             self.TipoMaterial.TRANSMISSAO_MOVIMENTACAO: "transmissaomovimentacao",
         }
         relacao = mapa_relacoes.get(self.tipo_material)
-        if relacao and hasattr(self, relacao):
-            return getattr(self, relacao)
+        if relacao:
+            try:
+                return getattr(self, relacao)
+            except (ObjectDoesNotExist, AttributeError):
+                return self
         return self
 
     def _obter_precos_fornecedores_lista(self):

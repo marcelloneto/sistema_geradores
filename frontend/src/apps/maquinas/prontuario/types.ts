@@ -2,6 +2,27 @@ import type { BobinagemVisualizacao } from "../../../components/BobinagemSecaoSv
 export interface FieldOption {
   value: string
   label: string
+  id?: number
+  codigo?: string
+  nome?: string
+  tipo_material?: string
+  tipo_display?: string
+  categoria_codigo?: string
+  categoria_label?: string
+  tipo_fita_isolante?: string
+  tipo_fita_isolante_label?: string
+  ativo?: boolean
+  resumo_curto?: string
+  referencia?: string
+  forma?: string
+  adesivado?: boolean | null
+  medidas?: Record<string, string | null>
+  propriedades?: Record<string, string>
+  familia_id?: number | null
+  familia_nome?: string
+  aptidao_status?: 'apto' | 'inapto' | 'pendente'
+  aptidao_motivo?: string
+  aptidao_revisao_ficha?: string
 }
 
 export interface ProntuarioField {
@@ -13,6 +34,15 @@ export interface ProntuarioField {
   required: boolean
   step: string | null
   options: FieldOption[] | null
+  options_ref?: string | null
+  options_extra?: FieldOption[] | null
+  material_selecao?: {
+    contexto: string
+    aplicacao?: string
+    processo?: string
+    suporta_busca_medidas: boolean
+    api_url: string
+  } | null
   divergente?: boolean
   divergencia_msg?: string
   selecao_legada?: {
@@ -21,7 +51,7 @@ export interface ProntuarioField {
     label: string
     codigo: string
     nome: string
-    finalidades: string[]
+    finalidades?: string[]
     mensagem: string
   } | null
 }
@@ -87,6 +117,44 @@ export interface FabricacaoPositionData {
   sections: ProntuarioSection[]
 }
 
+export interface ImpregnacaoSecaoInfo {
+  tensao_v: string | null
+  tensao_formatada: string
+  faixa: string
+  obrigatorio: boolean
+  opcoes: Array<{ value: string; label: string }>
+  processo_salvo: string
+  processo_salvo_label: string
+  processo_efetivo: string
+  processo_efetivo_label: string
+  tipo_fita_exigido: string
+  tipo_fita_exigido_label: string
+  processos_com_resina: string[]
+  processo_salvo_incompativel?: boolean
+  pendencia: string | null
+  aviso_tensao: string | null
+  roteiro?: {
+    codigo: string
+    rotulo: string
+    fita_exigida: string
+    fita_exigida_label: string
+    fator_compactacao: string | null
+    compactacao_label: string
+    usa_resina_impregnacao: boolean
+    etapa_impregnacao: string | null
+    roteiro: string
+  } | null
+  outra_posicao?: {
+    posicao: string
+    titulo: string
+    copia_do_topo: boolean
+    isolacao_principal_id: string
+    isolacao_principal_nome: string
+    isolacao_principal_tipo_fita: string
+    isolacao_principal_tipo_fita_label: string
+  } | null
+}
+
 export interface ProntuarioSection {
   id: string
   title: string
@@ -98,6 +166,8 @@ export interface ProntuarioSection {
   field_labels_by_selector?: Record<string, Record<string, string>>
   hidden_fields_by_selector?: Record<string, string[]>
   fields: ProntuarioField[]
+  impregnacao_info?: ImpregnacaoSecaoInfo | null
+  campo_iso_principal_ref?: ProntuarioField | null
   cable_groups?: Record<CableGroupKey, PerifericoCable[]>
   shim_groups?: PerifericoShim[]
   fixacao_groups?: FixacaoCura[]
@@ -106,7 +176,9 @@ export interface ProntuarioSection {
   total_bobinas?: string
   tipo_bobinado?: string
   posicao?: string
+  copia_materiais_topo?: { ativa: boolean; campos: string[] }
   barras_toggle?: BarrasToggleConfig
+  fields_after_barras?: string[]
 }
 
 export interface BobinagemPositionData {
@@ -160,6 +232,7 @@ export interface ProntuarioInitialData {
   }
   active_tab: string
   tabs: ProntuarioTab[]
+  catalogo_materiais?: Record<string, FieldOption[]>
   bobinagem_calculos: BobinagemCalculos
   urls: {
     lista_maquinas: string

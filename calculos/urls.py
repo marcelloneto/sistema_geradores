@@ -13,4 +13,5 @@ urlpatterns = [
     path("pintura/", views.pintura_view, name="pintura"),
     path("api/compilar/", views.api_compilar_calculos, name="api_compilar"),
     path("api/exportar-materiais/", views.exportar_lista_materiais, name="exportar_materiais"),
+    path("api/exportar-resultados-pdf/", views.exportar_resultados_pdf, name="exportar_resultados_pdf"),
 ]

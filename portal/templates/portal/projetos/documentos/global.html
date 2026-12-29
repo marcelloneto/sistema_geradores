@@ -1,0 +1,5 @@
+{% load static %}
+<main id="projetos-documentos-root"></main>
+{{ documentos_initial_data|json_script:"projetos-documentos-initial-data" }}
+<script type="module" src="{% static 'react/projetos_documentos.js' %}?v={{ react_build_version }}"></script>
+<noscript>Ative o JavaScript para consultar Documentos por projeto.</noscript>

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   AlertTriangle,
-  ArrowLeft,
   Building2,
   CheckCircle2,
   Layers,
@@ -11,12 +10,14 @@ import {
   Settings,
   X,
 } from 'lucide-react'
+import { CabecalhoListagem } from '../../components/CabecalhoListagem'
 import { ConfiguracoesMateriaisModal } from './ConfiguracoesMateriaisModal'
 import { CadastroRapidoBitolaModal } from './components/cadastro-rapido/CadastroRapidoBitolaModal'
 import { CadastroRapidoLigaModal } from './components/cadastro-rapido/CadastroRapidoLigaModal'
 import { CadastroRapidoNormaModal } from './components/cadastro-rapido/CadastroRapidoNormaModal'
 import { CadastroRapidoOpcaoModal } from './components/cadastro-rapido/CadastroRapidoOpcaoModal'
 import { AcoesLote } from './components/catalogo/AcoesLote'
+import { AgrupamentoModeloCatalogo } from './components/catalogo/AgrupamentoModeloCatalogo'
 import { CatalogoSidebar } from './components/catalogo/CatalogoSidebar'
 import { FiltrosCatalogo } from './components/catalogo/FiltrosCatalogo'
 import { TabelaMateriais } from './components/catalogo/TabelaMateriais'
@@ -131,62 +132,43 @@ export function MateriaisApp({ initialData }: Props) {
 
   return (
     <div className="min-h-screen bg-slate-100 text-slate-900">
-      {/* Cabeçalho Hero */}
-      <header className="relative overflow-hidden bg-gradient-to-br from-slate-900 via-slate-800 to-rose-950 text-white">
-        <div className="pointer-events-none absolute -right-20 -top-20 h-72 w-72 rounded-full border-[32px] border-rose-400/10" />
-        <div className="mx-auto max-w-[1440px] px-4 pb-16 pt-7 sm:px-6 lg:px-8">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-rose-400/30 bg-rose-500/15 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-rose-200">
-                <span className="h-2 w-2 rounded-full bg-rose-400 shadow-[0_0_8px_#fb7185]" />
-                Matérias-Primas &amp; Insumos • React
-              </div>
-              <h1 className="flex items-center gap-3 text-2xl font-bold tracking-tight sm:text-3xl">
-                <Layers className="h-7 w-7 text-rose-400" />
-                Catálogo de Materiais
-              </h1>
-              <p className="mt-1 text-sm text-slate-300">
-                Gerencie condutores, isolações, fitas, resinas, vernizes, soldas, sensores, fornecedores e cotações.
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => setModalConfigAberto(true)}
-                className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-3.5 py-2.5 text-sm font-semibold text-white transition hover:bg-white/20"
-                title="Configurações de Materiais (Bitolas, Ligas, Normas e Opções)"
-              >
-                <Settings className="h-4 w-4" />
-                <span className="hidden sm:inline">Configurações</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const url = catalogo.tipoFiltro
-                    ? `${initialData.urls.novo_painel}?tipo=${encodeURIComponent(catalogo.tipoFiltro)}`
-                    : initialData.urls.novo_painel
-                  painel.abrirPainelMaterial(url)
-                }}
-                className="inline-flex items-center gap-2 rounded-xl bg-rose-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-rose-500"
-              >
-                <Plus className="h-4 w-4" />
-                Novo Material
-              </button>
-              <a
-                href={initialData.urls.portal_home}
-                className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-white/15"
-              >
-                <ArrowLeft className="h-4 w-4" />
-                Voltar ao Portal
-              </a>
-            </div>
-          </div>
-        </div>
-      </header>
+      <CabecalhoListagem
+        titulo="Catálogo de Materiais"
+        descricao="Gerencie condutores, isolações, fitas, resinas, vernizes, soldas, sensores, fornecedores e cotações."
+        icone={<Layers className="h-7 w-7" />}
+        voltarHref={initialData.urls.portal_home}
+        variante="rose"
+        largura="larga"
+        acoes={
+          <>
+            <button
+              type="button"
+              onClick={() => setModalConfigAberto(true)}
+              className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-3.5 py-2.5 text-sm font-semibold text-white transition hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/90 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900"
+              title="Configurações de Materiais (Bitolas, Ligas, Normas e Opções)"
+            >
+              <Settings className="h-4 w-4" aria-hidden="true" />
+              <span>Configurações</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const url = catalogo.tipoFiltro
+                  ? `${initialData.urls.novo_painel}?tipo=${encodeURIComponent(catalogo.tipoFiltro)}`
+                  : initialData.urls.novo_painel
+                painel.abrirPainelMaterial(url)
+              }}
+              className="inline-flex items-center gap-2 rounded-xl bg-rose-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-rose-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/90 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Novo Material
+            </button>
+          </>
+        }
+      />
 
       {/* Conteúdo Principal */}
-      <main className="relative z-10 mx-auto -mt-10 max-w-[1440px] px-4 pb-12 sm:px-6 lg:px-8">
+      <main className="mx-auto mt-4 max-w-[1440px] px-4 pb-12 sm:mt-6 sm:px-6 lg:px-8">
         {/* KPIs Dinâmicos */}
         <section className="mb-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
           <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm">
@@ -264,40 +246,53 @@ export function MateriaisApp({ initialData }: Props) {
               fornecedoresComContagem={catalogo.fornecedoresComContagem}
               statusFiltro={catalogo.statusFiltro}
               onStatusChange={catalogo.setStatusFiltro}
+              agruparPorModelo={catalogo.agruparPorModelo}
+              onAgruparPorModeloChange={catalogo.setAgruparPorModelo}
               temFiltroAtivo={catalogo.temFiltroAtivo}
               onLimparFiltros={catalogo.limparFiltros}
             />
 
-            <AcoesLote
-              quantidadeSelecionada={catalogo.selecionados.size}
-              processandoLote={catalogo.processandoLote}
-              confirmandoExclusaoLote={catalogo.confirmandoExclusaoLote}
-              onAbrirConfirmacaoExclusao={() => catalogo.setConfirmandoExclusaoLote(true)}
-              onFecharConfirmacaoExclusao={() => catalogo.setConfirmandoExclusaoLote(false)}
-              onExecutarAcao={catalogo.executarAcaoLote}
-              onDesmarcarTodos={() => catalogo.setSelecionados(new Set())}
-            />
+            {!catalogo.agruparPorModelo && (
+              <AcoesLote
+                quantidadeSelecionada={catalogo.selecionados.size}
+                processandoLote={catalogo.processandoLote}
+                confirmandoExclusaoLote={catalogo.confirmandoExclusaoLote}
+                onAbrirConfirmacaoExclusao={() => catalogo.setConfirmandoExclusaoLote(true)}
+                onFecharConfirmacaoExclusao={() => catalogo.setConfirmandoExclusaoLote(false)}
+                onExecutarAcao={catalogo.executarAcaoLote}
+                onDesmarcarTodos={() => catalogo.setSelecionados(new Set())}
+              />
+            )}
 
-            <TabelaMateriais
-              materiaisFiltradosTotal={catalogo.materiaisFiltrados.length}
-              materiaisPaginados={catalogo.materiaisPaginados}
-              temFiltroAtivo={catalogo.temFiltroAtivo}
-              onLimparFiltros={catalogo.limparFiltros}
-              selecionados={catalogo.selecionados}
-              todosVisiveisSelecionados={catalogo.todosVisiveisSelecionados}
-              onToggleSelecionarTodos={catalogo.toggleSelecionarTodos}
-              onToggleSelecionado={catalogo.toggleSelecionado}
-              sortField={catalogo.sortField}
-              sortDir={catalogo.sortDir}
-              onSort={catalogo.handleSort}
-              onAbrirPainel={painel.abrirPainelMaterial}
-              indiceInicio={catalogo.indiceInicio}
-              indiceFim={catalogo.indiceFim}
-              paginaSegura={catalogo.paginaSegura}
-              totalPaginas={catalogo.totalPaginas}
-              paginasVisiveis={catalogo.paginasVisiveis}
-              onPaginaChange={catalogo.setPaginaAtual}
-            />
+            {catalogo.agruparPorModelo ? (
+              <AgrupamentoModeloCatalogo
+                grupos={catalogo.gruposPorModelo}
+                temFiltroAtivo={catalogo.temFiltroAtivo}
+                onLimparFiltros={catalogo.limparFiltros}
+                onAbrirPainel={painel.abrirPainelMaterial}
+              />
+            ) : (
+              <TabelaMateriais
+                materiaisFiltradosTotal={catalogo.materiaisFiltrados.length}
+                materiaisPaginados={catalogo.materiaisPaginados}
+                temFiltroAtivo={catalogo.temFiltroAtivo}
+                onLimparFiltros={catalogo.limparFiltros}
+                selecionados={catalogo.selecionados}
+                todosVisiveisSelecionados={catalogo.todosVisiveisSelecionados}
+                onToggleSelecionarTodos={catalogo.toggleSelecionarTodos}
+                onToggleSelecionado={catalogo.toggleSelecionado}
+                sortField={catalogo.sortField}
+                sortDir={catalogo.sortDir}
+                onSort={catalogo.handleSort}
+                onAbrirPainel={painel.abrirPainelMaterial}
+                indiceInicio={catalogo.indiceInicio}
+                indiceFim={catalogo.indiceFim}
+                paginaSegura={catalogo.paginaSegura}
+                totalPaginas={catalogo.totalPaginas}
+                paginasVisiveis={catalogo.paginasVisiveis}
+                onPaginaChange={catalogo.setPaginaAtual}
+              />
+            )}
           </div>
         </div>
       </main>

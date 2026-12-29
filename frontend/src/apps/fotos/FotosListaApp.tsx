@@ -1,4 +1,5 @@
-import { ArrowLeft, Camera, Play } from 'lucide-react'
+import { Camera, Play } from 'lucide-react'
+import { CabecalhoListagem } from '../../components/CabecalhoListagem'
 import { useFotosLista } from './hooks/useFotosLista'
 import type { FotosListaInitialData } from './types'
 
@@ -16,36 +17,16 @@ export function FotosListaApp({ initialData }: Props) {
 
   return (
     <div className="min-h-screen bg-slate-100 text-slate-900">
-      <header className="relative overflow-hidden bg-gradient-to-br from-slate-900 via-slate-800 to-slate-700 text-white">
-        <div className="pointer-events-none absolute -right-20 -top-20 h-72 w-72 rounded-full border-[32px] border-white/5" />
-        <div className="mx-auto max-w-7xl px-4 pb-16 pt-7 sm:px-6 lg:px-8">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-slate-400/30 bg-white/10 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-slate-200">
-                <span className="h-2 w-2 rounded-full bg-sky-400 shadow-[0_0_8px_#38bdf8]" />
-                REGISTRO VISUAL • CAMPO E OFICINA
-              </div>
-              <h1 className="flex items-center gap-3 text-2xl font-bold tracking-tight sm:text-3xl">
-                <Camera className="h-7 w-7 text-sky-400" />
-                Registro Fotográfico por OS
-              </h1>
-              <p className="mt-1 text-sm text-slate-300">
-                Fotos e vídeos organizados por ordem de serviço.
-              </p>
-            </div>
+      <CabecalhoListagem
+        titulo="Registro Fotográfico por OS"
+        descricao="Fotos e vídeos organizados por ordem de serviço."
+        icone={<Camera className="h-7 w-7" />}
+        voltarHref={initialData.portal_home}
+        variante="slate"
+        largura="padrao"
+      />
 
-            <a
-              href={initialData.portal_home}
-              className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-white/15"
-            >
-              <ArrowLeft className="h-4 w-4" />
-              Voltar ao Portal
-            </a>
-          </div>
-        </div>
-      </header>
-
-      <main className="relative z-10 mx-auto -mt-10 max-w-7xl space-y-5 px-4 pb-12 sm:px-6 lg:px-8">
+      <main className="mx-auto mt-4 max-w-7xl space-y-5 px-4 pb-12 sm:mt-6 sm:px-6 lg:px-8">
         <section className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <input
             className="min-w-[260px] flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-700 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-500/20"

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   AlertTriangle,
-  ArrowLeft,
   Building2,
   CheckCircle2,
   Cpu,
@@ -9,6 +8,7 @@ import {
   Plus,
   Zap,
 } from 'lucide-react'
+import { CabecalhoListagem } from '../../components/CabecalhoListagem'
 import {
   NovaInstalacaoModal,
   NovoClienteModal,
@@ -178,52 +178,31 @@ export function MaquinasApp({ initialData }: Props) {
 
   return (
     <div className="min-h-screen bg-slate-100 text-slate-900">
-      {/* Cabeçalho Hero */}
-      <header className="relative overflow-hidden bg-gradient-to-br from-slate-900 via-slate-800 to-emerald-950 text-white">
-        <div className="pointer-events-none absolute -right-20 -top-20 h-72 w-72 rounded-full border-[32px] border-emerald-400/10" />
-        <div className="mx-auto max-w-7xl px-4 pb-16 pt-7 sm:px-6 lg:px-8">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-emerald-400/30 bg-emerald-500/15 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-emerald-300">
-                <span className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]" />
-                Catálogo de Ativos • React
-              </div>
-              <h1 className="flex items-center gap-3 text-2xl font-bold tracking-tight sm:text-3xl">
-                <Cpu className="h-7 w-7 text-emerald-400" />
-                Cadastro de Máquinas
-              </h1>
-              <p className="mt-1 text-sm text-slate-300">
-                Acesse o prontuário técnico completo de geradores, estatores, geometria, periféricos e usinas vinculadas.
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setFormNovo(FORM_VAZIO)
-                  setErrosNovo({})
-                  setModalNovoAberto(true)
-                }}
-                className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-500"
-              >
-                <Plus className="h-4 w-4" />
-                Nova Máquina
-              </button>
-              <a
-                href={initialData.urls.portal_home}
-                className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-white/15"
-              >
-                <ArrowLeft className="h-4 w-4" />
-                Voltar ao Portal
-              </a>
-            </div>
-          </div>
-        </div>
-      </header>
+      <CabecalhoListagem
+        titulo="Cadastro de Máquinas"
+        descricao="Acesse o prontuário técnico completo de geradores, estatores, geometria, periféricos e usinas vinculadas."
+        icone={<Cpu className="h-7 w-7" />}
+        voltarHref={initialData.urls.portal_home}
+        variante="emerald"
+        largura="padrao"
+        acoes={
+          <button
+            type="button"
+            onClick={() => {
+              setFormNovo(FORM_VAZIO)
+              setErrosNovo({})
+              setModalNovoAberto(true)
+            }}
+            className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/90 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900"
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            Nova Máquina
+          </button>
+        }
+      />
 
       {/* Conteúdo Principal */}
-      <main className="relative z-10 mx-auto -mt-10 max-w-7xl px-4 pb-12 sm:px-6 lg:px-8">
+      <main className="mx-auto mt-4 max-w-7xl px-4 pb-12 sm:mt-6 sm:px-6 lg:px-8">
         {/* KPIs Dinâmicos */}
         <section className="mb-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
           <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm">

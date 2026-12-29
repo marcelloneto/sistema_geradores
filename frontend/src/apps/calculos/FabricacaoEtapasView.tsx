@@ -73,7 +73,7 @@ const ETAPAS_FABRICACAO_CALCULO: EtapaFabricacaoCalculo[] = [
     numero: 7,
     id: 'isolacao_barras',
     titulo: 'Isolação das barras',
-    idsCalculo: ['iso_principal'],
+    idsCalculo: ['iso_principal', 'iso_principal_cabeceira'],
   },
   {
     numero: 8,
@@ -328,6 +328,36 @@ export function FabricacaoEtapasView({
 
                 {temConteudo ? (
                   <div className="space-y-4 p-4">
+                    {etapa.id === 'isolacao_barras' && calculos?.impregnacao && (
+                      <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/50 px-3.5 py-2.5 text-xs text-slate-700">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-bold text-indigo-950">
+                            Processo de impregnação:{' '}
+                            {calculos.impregnacao.processo_efetivo_label || 'Pendente de definição'}
+                          </span>
+                          {calculos.impregnacao.tensao_formatada && (
+                            <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-600 ring-1 ring-slate-200">
+                              Tensão: {calculos.impregnacao.tensao_formatada}
+                            </span>
+                          )}
+                          {calculos.impregnacao.compactacao_texto && (
+                            <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold text-indigo-800 ring-1 ring-indigo-200">
+                              Compactação: {calculos.impregnacao.compactacao_texto}
+                            </span>
+                          )}
+                        </div>
+                        {calculos.impregnacao.roteiro?.roteiro && (
+                          <p className="mt-1 text-[11px] text-slate-600">
+                            {calculos.impregnacao.roteiro.roteiro}
+                          </p>
+                        )}
+                        {!calculos.impregnacao.roteiro && calculos.impregnacao.pendencia && (
+                          <p className="mt-1 text-[11px] font-medium text-amber-800">
+                            {calculos.impregnacao.pendencia}
+                          </p>
+                        )}
+                      </div>
+                    )}
                     {cards.length > 0 && (
                       <div className="grid grid-cols-1 gap-4 2xl:grid-cols-2">
                         {cards.map((card) => (

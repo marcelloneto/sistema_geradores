@@ -26,6 +26,8 @@ from materiais.models import (
     Termorretratil,
     TransmissaoMovimentacao,
     TuboPerfil,
+    eh_fita_isolante_elegivel,
+    rotulo_tipo_fita_isolante,
 )
 
 CAMPOS_BASE_IGNORAR = {
@@ -75,6 +77,9 @@ def gerar_resumo_tecnico(material_base) -> str:
 
     if isinstance(obj, Isolacao):
         partes = [obj.get_categoria_display()]
+        rotulo_fita = rotulo_tipo_fita_isolante(obj)
+        if rotulo_fita:
+            partes.append(rotulo_fita)
         if obj.finalidades_texto:
             partes.append(obj.finalidades_texto)
         elif obj.aplicacao:
@@ -95,6 +100,9 @@ def gerar_resumo_tecnico(material_base) -> str:
 
     if isinstance(obj, Fita):
         partes = [obj.get_categoria_display()]
+        rotulo_fita = rotulo_tipo_fita_isolante(obj)
+        if rotulo_fita:
+            partes.append(rotulo_fita)
         if obj.finalidades_texto:
             partes.append(obj.finalidades_texto)
         if obj.substrato:
@@ -254,6 +262,25 @@ def obter_campos_tecnicos_exibicao(material_obj) -> list[dict]:
     if isinstance(obj, Isolacao):
         if obj.categoria != Isolacao.Categoria.PAPEL_FILME:
             campos_ocultar.add("metros_por_kg")
+        if not eh_fita_isolante_elegivel(obj):
+            if obj.tipo_fita_isolante:
+                valores_override["tipo_fita_isolante"] = (
+                    f"Não aplicável (valor legado: {obj.get_tipo_fita_isolante_display()})"
+                )
+            else:
+                valores_override["tipo_fita_isolante"] = "Não aplicável"
+        elif not obj.tipo_fita_isolante:
+            valores_override["tipo_fita_isolante"] = "Não classificada"
+    elif isinstance(obj, Fita):
+        if not eh_fita_isolante_elegivel(obj):
+            if obj.tipo_fita_isolante:
+                valores_override["tipo_fita_isolante"] = (
+                    f"Não aplicável (valor legado: {obj.get_tipo_fita_isolante_display()})"
+                )
+            else:
+                valores_override["tipo_fita_isolante"] = "Não aplicável"
+        elif not obj.tipo_fita_isolante:
+            valores_override["tipo_fita_isolante"] = "Não classificada"
     elif isinstance(obj, Condutor):
         if obj.forma == Condutor.Forma.REDONDO:
             campos_ocultar = {

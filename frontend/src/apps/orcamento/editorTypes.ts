@@ -30,6 +30,8 @@ export interface SelecaoLegadaMaterial {
   codigo: string;
   nome: string;
   finalidades: string[];
+  inativo?: boolean;
+  motivo?: string;
 }
 
 export interface SalvarOrcamentoResponse {
@@ -84,6 +86,21 @@ export interface OpcaoMaterial {
   label: string;
   preco_fmt: string;
   unidade: string;
+  tipo_material?: string;
+  tipo_display?: string;
+  categoria_codigo?: string;
+  categoria_label?: string;
+  ativo?: boolean;
+  resumo_curto?: string;
+  referencia?: string;
+  forma?: string;
+  adesivado?: boolean | null;
+  tipo_fita_isolante?: string;
+  tipo_fita_isolante_label?: string;
+  medidas?: Record<string, string | null>;
+  propriedades?: Record<string, string>;
+  familia_id?: number | null;
+  familia_nome?: string;
 }
 
 export interface ItemManualConfig {
@@ -126,6 +143,8 @@ export interface OrcamentoFormState {
     unidade_fabril: string;
     tag_equipamento: string;
     maquina: string;
+    tensao_nominal_v: string;
+    processo_impregnacao: string;
     tipo_acionamento: string;
     quantidade_barras: string;
     tipo_bobina: string;
@@ -206,17 +225,19 @@ export interface OrcamentoEditorInitialData {
     presets: PresetEscopo[];
   };
   clientes: { id: number; nome: string }[];
-  maquinas: { id: number; numero_serie: string; cliente_id: number | null; cliente__nome: string | null }[];
+  maquinas: { id: number; numero_serie: string; cliente_id: number | null; cliente__nome: string | null; tensao_v?: string }[];
   usinas: { id: number; nome: string }[];
   tipos_planta: { value: string; label: string }[];
   tipos_acionamento: { value: string; label: string }[];
   tipos_bobina: { value: string; label: string }[];
   tipos_bobinado: { value: string; label: string }[];
+  processos_impregnacao?: { value: string; label: string }[];
   status_choices: { value: string; label: string }[];
   materiais: Record<string, OpcaoMaterial[]>;
   urls: {
     lista: string;
     materiais: string;
+    api_selecao_material?: string;
     importar_maquina: string;
     simular: string;
     salvar: string;
@@ -242,6 +263,8 @@ export interface LinhaFinanceira {
   subtotal_rec_fmt: string;
   sem_preco: boolean;
   contabilizado: boolean;
+  pendente_tecnico?: boolean;
+  situacao_tecnica?: string;
   grupo_processo?: "fabricacao" | "ferramentas" | "bobinagem";
   etapa_fabricacao?: number | null;
   etapa_nome?: string | null;
@@ -262,6 +285,14 @@ export interface SimulacaoOrcamentoResult {
   tipo: string;
   mensagem: string;
   quantidade_barras_considerada: number;
+  impregnacao?: {
+    tensao_volts?: number | null;
+    tensao_formatada?: string;
+    processo_efetivo?: string;
+    processo_efetivo_label?: string;
+    compactacao_texto?: string;
+    motivo_pendencia?: string;
+  } | null;
   variacoes_bobinas?: {
     ordem: number;
     nome: string;
@@ -291,6 +322,8 @@ export interface SimulacaoOrcamentoResult {
     total_itens: number;
     qtd_precificados: number;
     qtd_sem_preco: number;
+    qtd_pendentes_tecnicos?: number;
+    subtotal_parcial?: boolean;
     tem_sem_preco: boolean;
     total_calculado_fmt: string;
     total_recomendado_fmt: string;

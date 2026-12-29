@@ -3,6 +3,8 @@ from __future__ import annotations
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
+from django.db import models
+
 from cadastros.models import FerramentasFabricacao, FixacaoCuraIsolacao, MateriaisBobinagemRoebel
 
 
@@ -13,7 +15,7 @@ ETAPAS_FABRICACAO = (
     {"id": "cura_condutores", "titulo": "Cura dos condutores", "campos": ("consolidacao_condutores", "protecao_forma_sem_adesivo"), "ferramentas": ("cura_cond_pote_plastico_qtd", "cura_cond_barra_roscada_qtd", "cura_cond_porca_qtd", "cura_cond_formas_qtd", "cura_cond_observacoes")},
     {"id": "acabamento_condutores", "titulo": "Acabamento dos condutores p\u00f3s-cura", "campos": (), "ferramentas": ("acab_cond_gabarito_qtd", "acab_cond_lixas_qtd_manual")},
     {"id": "conferencia_cura_condutores", "titulo": "Confer\u00eancia dos dimensionais ap\u00f3s a cura dos condutores", "campos": (), "ferramentas": ("conf_cura_cond_gabarito_qtd",)},
-    {"id": "isolacao_barras", "titulo": "Isola\u00e7\u00e3o das barras", "campos": ("isolacao_principal",)},
+    {"id": "isolacao_barras", "titulo": "Isola\u00e7\u00e3o das barras", "campos": ("isolacao_principal", "isolacao_principal_cabeceira", "resina_impregnacao")},
     {"id": "conferencia_pre_cura", "titulo": "Confer\u00eancia dos dimensionais antes da cura", "campos": ()},
     {"id": "preparacao_cura", "titulo": "Prepara\u00e7\u00e3o para cura", "campos": ()},
     {"id": "cura_isolacao", "titulo": "Cura da isola\u00e7\u00e3o", "campos": ("isolacao_antiaderente",), "fixacoes": True},
@@ -29,6 +31,29 @@ CAMPOS_FABRICACAO_MATERIAIS = tuple(dict.fromkeys(
     [campo for etapa in ETAPAS_FABRICACAO for campo in etapa.get("campos", ())]
     + ["fita_acabamento"]
 ))
+CAMPOS_COPIA_MATERIAIS_POR_ETAPA = {
+    etapa["id"]: {
+        nome for nome in etapa["campos"]
+        if nome not in {"condutor_topo", "isolacao_panqueca"}
+        and (
+            isinstance(MateriaisBobinagemRoebel._meta.get_field(nome), models.ForeignKey)
+            or nome in {"protecao_condutiva_tipo", "protecao_semicondutiva_tipo"}
+        )
+    }
+    for etapa in ETAPAS_FABRICACAO
+}
+PREFIXO_COPIA_ETAPA = "fabricacao:"
+
+
+def campos_copiados_fabricacao(fundo):
+    preferencias = fundo.copiar_topo_campos or {}
+    return {
+        nome for etapa, campos in CAMPOS_COPIA_MATERIAIS_POR_ETAPA.items()
+        if preferencias.get(PREFIXO_COPIA_ETAPA + etapa) is True
+        for nome in campos
+    }
+
+
 CAMPOS_FERRAMENTAS_POR_ETAPA = {
     etapa["id"]: etapa.get("ferramentas", ()) for etapa in ETAPAS_FABRICACAO if etapa.get("ferramentas")
 }
@@ -171,15 +196,27 @@ def salvar_fixacoes_cura(ferramentas: FerramentasFabricacao, dados: list[dict[st
     ])
 
 
-def salvar_secao_fabricacao(maquina, fields_data: dict[str, Any], posicao: str | None):
+def _copiar_materiais_fabricacao(topo, fundo, campos):
+    from .comuns import _copiar_campos_bobinagem
+
+    if campos:
+        _copiar_campos_bobinagem(topo, fundo, apenas_campos=campos, usar_materiais_legados=True)
+
+
+def salvar_secao_fabricacao(
+    maquina,
+    fields_data: dict[str, Any],
+    posicao: str | None,
+    *,
+    compactar_opcoes: bool = False,
+):
     from django import forms
     from django.forms import modelform_factory
     from cadastros.models import DadosEstator
-    from materiais.services.finalidades_service import MAPA_FINALIDADES_CAMPO_TECNICO
+    from materiais.models import Material
+    from materiais.services.selecao_service import validar_material_para_campo
     from ..forms import MateriaisBobinagemRoebelForm
     from .comuns import _obter_ou_criar_bobinagem
-    from .bobinagem import calcular_bobinagem_dinamico
-    from .serializacao import _serializar_aba
 
     estator, _ = DadosEstator.objects.get_or_create(maquina=maquina)
     posicao = posicao or ("unica" if estator.tipo_bobina == "multiespiras" else "topo")
@@ -188,12 +225,67 @@ def salvar_secao_fabricacao(maquina, fields_data: dict[str, Any], posicao: str |
         alvos = ["unica"]
 
     dados = dict(fields_data)
+    eh_roebel = estator.tipo_bobina == "barra_roebel"
+    if eh_roebel:
+        type(maquina).objects.select_for_update().get(pk=maquina.pk)
+
+    alteracao_copia = dados.pop("copiar_etapa_topo", None)
+    if "copiar_etapa_topo" in fields_data:
+        etapa = alteracao_copia.get("etapa") if isinstance(alteracao_copia, dict) else None
+        ativo = alteracao_copia.get("ativo") if isinstance(alteracao_copia, dict) else None
+        if (
+            not eh_roebel or posicao != "fundo" or dados or not isinstance(etapa, str)
+            or not CAMPOS_COPIA_MATERIAIS_POR_ETAPA.get(etapa) or type(ativo) is not bool
+        ):
+            return False, {"error": "Selecione uma etapa de materiais da Barra de Fundo."}
+
+        fundo = _obter_ou_criar_bobinagem(maquina, "fundo")
+        fundo.copiar_topo_campos = {**(fundo.copiar_topo_campos or {}), PREFIXO_COPIA_ETAPA + etapa: ativo}
+        fundo.save(update_fields=["copiar_topo_campos"])
+        if ativo:
+            topo = _obter_ou_criar_bobinagem(maquina, "topo")
+            _copiar_materiais_fabricacao(topo, fundo, CAMPOS_COPIA_MATERIAIS_POR_ETAPA[etapa])
+        return _resposta_fabricacao(maquina, compactar_opcoes=compactar_opcoes)
+
     fixacoes_raw = dados.pop("fixacoes_cura_isolacao", None)
+    processo_enviado = "processo_impregnacao" in dados
+    processo_raw = dados.pop("processo_impregnacao", None)
+    outra_pos_iso_enviado = "outra_posicao_isolacao_principal" in dados
+    outra_pos_iso_raw = dados.pop("outra_posicao_isolacao_principal", None)
+
     erros: dict[str, list[str]] = {}
     fixacoes_preparadas = None
     if fixacoes_raw is not None:
         fixacoes_preparadas, erros_fixacoes = validar_fixacoes_cura(fixacoes_raw)
         erros.update(erros_fixacoes)
+
+    from cadastros.services.processo_impregnacao import (
+        obter_tipo_fita_exigido,
+        resolver_politica_impregnacao,
+        validar_compatibilidade_fita_processo,
+        validar_processo_para_tensao,
+    )
+
+    novo_processo_gravar: str | None = None
+    if processo_enviado:
+        val_proc, erro_proc = validar_processo_para_tensao(
+            processo_raw,
+            getattr(maquina, "tensao_v", None),
+            permitir_vazio=True,
+        )
+        if erro_proc:
+            erros["processo_impregnacao"] = [erro_proc]
+        else:
+            novo_processo_gravar = val_proc
+
+    politica_efetiva = resolver_politica_impregnacao(
+        getattr(maquina, "tensao_v", None),
+        processo_salvo=(novo_processo_gravar if novo_processo_gravar is not None else (estator.processo_impregnacao or "")),
+    )
+    processo_efetivo = politica_efetiva.get("processo_efetivo") or ""
+    tipo_fita_exigido = obter_tipo_fita_exigido(processo_efetivo)
+    if not politica_efetiva["usa_resina_impregnacao"]:
+        dados.pop("resina_impregnacao", None)
 
     ferramentas, _ = FerramentasFabricacao.objects.get_or_create(maquina=maquina)
     tool_names = [
@@ -216,24 +308,143 @@ def salvar_secao_fabricacao(maquina, fields_data: dict[str, Any], posicao: str |
         instancia = _obter_ou_criar_bobinagem(maquina, alvo)
         form = MateriaisBobinagemRoebelForm(data=dados, instance=instancia)
         valores = {}
+        copiados = campos_copiados_fabricacao(instancia) if eh_roebel and alvo == "fundo" else set()
         for nome in dados:
-            if nome not in form.fields:
+            if nome not in form.fields or nome in copiados:
                 continue
+            field_form = form.fields[nome]
             try:
-                valor = form.fields[nome].clean(dados[nome])
-                if nome in MAPA_FINALIDADES_CAMPO_TECNICO and valor is not None:
-                    from materiais.services.finalidades_service import material_compativel_com_campo
-                    if not material_compativel_com_campo(valor, nome, posicao=instancia.posicao):
-                        raise forms.ValidationError("Material incompat\u00edvel com a finalidade do campo.")
-                    if nome == "protecao_forma_sem_adesivo" and getattr(valor, "adesivado", False):
-                        raise forms.ValidationError("Selecione um material sem adesivo.")
-                valores[nome] = valor
+                if (
+                    isinstance(field_form, forms.ModelChoiceField)
+                    and field_form.queryset is not None
+                    and issubclass(field_form.queryset.model, Material)
+                ):
+                    atual_id = getattr(instancia, f"{nome}_id", None)
+                    tipo_fita_param = (
+                        tipo_fita_exigido
+                        if (nome == "isolacao_principal" and tipo_fita_exigido)
+                        else None
+                    )
+                    obj_valido, erro_mat = validar_material_para_campo(
+                        dados[nome],
+                        nome,
+                        atual_id=atual_id,
+                        rotulo_campo=str(field_form.label or nome),
+                        model_cls=field_form.queryset.model,
+                        tipo_fita_isolante=tipo_fita_param,
+                        processo=processo_efetivo,
+                        familia_construtiva=estator.tipo_bobina or "",
+                    )
+                    if erro_mat:
+                        raise forms.ValidationError(erro_mat)
+                    valores[nome] = obj_valido
+                else:
+                    valores[nome] = field_form.clean(dados[nome])
             except forms.ValidationError as erro:
                 erros[nome] = list(erro.messages)
         valores_materiais_por_alvo[alvo] = (instancia, valores)
 
+    # Validação cruzada da isolação principal ao alterar processo de impregnação (posição ativa + outra posição Roebel)
+    outra_posicao_update: tuple[MateriaisBobinagemRoebel, Any] | None = None
+    if processo_enviado and not erros.get("processo_impregnacao") and tipo_fita_exigido:
+        if eh_roebel:
+            topo_inst = (
+                valores_materiais_por_alvo["topo"][0]
+                if "topo" in valores_materiais_por_alvo
+                else _obter_ou_criar_bobinagem(maquina, "topo")
+            )
+            fundo_inst = (
+                valores_materiais_por_alvo["fundo"][0]
+                if "fundo" in valores_materiais_por_alvo
+                else _obter_ou_criar_bobinagem(maquina, "fundo")
+            )
+            fundo_copia_iso = "isolacao_principal" in campos_copiados_fabricacao(fundo_inst)
+
+            pos_ativa = alvos[0]
+            pos_outra = "fundo" if pos_ativa == "topo" else "topo"
+            inst_outra = fundo_inst if pos_outra == "fundo" else topo_inst
+            rotulo_outra = "Barra de Fundo" if pos_outra == "fundo" else "Barra de Topo"
+
+            # 1) Se a outra posição recebeu correção explícita no modal, valida já
+            if outra_pos_iso_enviado:
+                obj_outra, erro_outra = validar_material_para_campo(
+                    outra_pos_iso_raw,
+                    "isolacao_principal",
+                    atual_id=inst_outra.isolacao_principal_id,
+                    rotulo_campo=f"Isolação principal ({rotulo_outra})",
+                    tipo_fita_isolante=tipo_fita_exigido,
+                    processo=processo_efetivo,
+                    familia_construtiva=estator.tipo_bobina or "",
+                )
+                if erro_outra:
+                    erros["outra_posicao_isolacao_principal"] = [erro_outra]
+                else:
+                    outra_posicao_update = (inst_outra, obj_outra)
+
+            # 2) Determina a fita efetiva de cada posição após a operação
+            iso_topo_efetiva = (
+                valores_materiais_por_alvo["topo"][1]["isolacao_principal"]
+                if ("topo" in valores_materiais_por_alvo and "isolacao_principal" in valores_materiais_por_alvo["topo"][1])
+                else (
+                    outra_posicao_update[1]
+                    if (outra_posicao_update is not None and pos_outra == "topo")
+                    else topo_inst.isolacao_principal
+                )
+            )
+            if fundo_copia_iso:
+                iso_fundo_efetiva = iso_topo_efetiva
+            else:
+                iso_fundo_efetiva = (
+                    valores_materiais_por_alvo["fundo"][1]["isolacao_principal"]
+                    if ("fundo" in valores_materiais_por_alvo and "isolacao_principal" in valores_materiais_por_alvo["fundo"][1])
+                    else (
+                        outra_posicao_update[1]
+                        if (outra_posicao_update is not None and pos_outra == "fundo")
+                        else fundo_inst.isolacao_principal
+                    )
+                )
+
+            # 3) Valida posição ativa (caso não tenha enviado isolacao_principal e a salva seja incompatível)
+            iso_ativa_efetiva = iso_topo_efetiva if pos_ativa == "topo" else iso_fundo_efetiva
+            if pos_ativa == "fundo" and fundo_copia_iso:
+                if iso_topo_efetiva is not None and "outra_posicao_isolacao_principal" not in erros:
+                    ok_t, err_t = validar_compatibilidade_fita_processo(iso_topo_efetiva, processo_efetivo)
+                    if not ok_t:
+                        erros["outra_posicao_isolacao_principal"] = [
+                            f"Barra de Topo (origem da cópia do Fundo): {err_t}"
+                        ]
+            else:
+                if iso_ativa_efetiva is not None and "isolacao_principal" not in erros:
+                    ok_a, err_a = validar_compatibilidade_fita_processo(iso_ativa_efetiva, processo_efetivo)
+                    if not ok_a:
+                        erros["isolacao_principal"] = [err_a]
+
+                # 4) Valida a outra posição (se independente — quando Fundo copia do Topo e estamos no Topo, já copia junto!)
+                if not (pos_ativa == "topo" and fundo_copia_iso):
+                    iso_outra_efetiva = iso_fundo_efetiva if pos_outra == "fundo" else iso_topo_efetiva
+                    if iso_outra_efetiva is not None and "outra_posicao_isolacao_principal" not in erros:
+                        ok_o, err_o = validar_compatibilidade_fita_processo(iso_outra_efetiva, processo_efetivo)
+                        if not ok_o:
+                            erros["outra_posicao_isolacao_principal"] = [f"{rotulo_outra}: {err_o}"]
+        else:
+            # Multiespiras / Cavalete (posição única)
+            inst_unica, vals_unica = valores_materiais_por_alvo[alvos[0]]
+            iso_efetiva = (
+                vals_unica["isolacao_principal"]
+                if "isolacao_principal" in vals_unica
+                else inst_unica.isolacao_principal
+            )
+            if iso_efetiva is not None and "isolacao_principal" not in erros:
+                ok_u, err_u = validar_compatibilidade_fita_processo(iso_efetiva, processo_efetivo)
+                if not ok_u:
+                    erros["isolacao_principal"] = [err_u]
+
     if erros:
         return False, {"errors": erros, "error": next(iter(erros.values()))[0]}
+
+    if novo_processo_gravar is not None and estator.processo_impregnacao != novo_processo_gravar:
+        estator.processo_impregnacao = novo_processo_gravar
+        estator.save(update_fields=["processo_impregnacao"])
 
     for nome, valor in valores_ferramentas.items():
         setattr(ferramentas, nome, valor)
@@ -245,13 +456,53 @@ def salvar_secao_fabricacao(maquina, fields_data: dict[str, Any], posicao: str |
     for instancia, valores in valores_materiais_por_alvo.values():
         for nome, valor in valores.items():
             setattr(instancia, nome, valor)
+        if eh_roebel and instancia.posicao == "topo" and "condutor" in valores:
+            instancia.condutor_topo_id = None
+        if eh_roebel and "cadarco_fibra_vidro" in valores:
+            instancia.fita_acabamento_id = None
         if valores:
             instancia.save()
 
-    tabs = [_serializar_aba(maquina, "fabricacao"), _serializar_aba(maquina, "bobinagem")]
-    return True, {
+    if outra_posicao_update is not None:
+        inst_outra_upd, obj_outra_upd = outra_posicao_update
+        inst_outra_upd.isolacao_principal = obj_outra_upd
+        inst_outra_upd.save(update_fields=["isolacao_principal"])
+        if eh_roebel and inst_outra_upd.posicao == "topo":
+            fundo_inst_cp = _obter_ou_criar_bobinagem(maquina, "fundo")
+            if "isolacao_principal" in campos_copiados_fabricacao(fundo_inst_cp):
+                _copiar_materiais_fabricacao(inst_outra_upd, fundo_inst_cp, {"isolacao_principal"})
+
+    if eh_roebel and "topo" in valores_materiais_por_alvo:
+        topo, valores_topo = valores_materiais_por_alvo["topo"]
+        if valores_topo:
+            fundo = _obter_ou_criar_bobinagem(maquina, "fundo")
+            _copiar_materiais_fabricacao(topo, fundo, campos_copiados_fabricacao(fundo) & valores_topo.keys())
+
+    return _resposta_fabricacao(maquina, compactar_opcoes=compactar_opcoes)
+
+
+def _resposta_fabricacao(maquina, *, compactar_opcoes: bool = False):
+    from .bobinagem import calcular_bobinagem_dinamico
+    from .serializacao import (
+        _ContextoSerializacaoMateriais,
+        _serializar_aba,
+        compactar_opcoes_payload_prontuario,
+    )
+
+    cache_ctx = _ContextoSerializacaoMateriais()
+    tabs = [
+        _serializar_aba(maquina, "fabricacao", cache_ctx=cache_ctx),
+        _serializar_aba(maquina, "bobinagem", cache_ctx=cache_ctx),
+    ]
+    payload = {
         "tab": tabs[0],
         "tabs_atualizadas": tabs,
         "bobinagem_calculos": calcular_bobinagem_dinamico(maquina),
         "mensagem": "Dados de fabrica\u00e7\u00e3o e ferramentas salvos.",
     }
+    if compactar_opcoes:
+        payload = compactar_opcoes_payload_prontuario(
+            payload,
+            catalogo_base=cache_ctx.obter_catalogo_base_por_chave(),
+        )
+    return True, payload

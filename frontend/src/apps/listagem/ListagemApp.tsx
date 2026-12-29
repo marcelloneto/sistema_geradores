@@ -1,9 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ArrowDown,
-  ArrowLeft,
-  ArrowUp,
-  ArrowUpDown,
   Building2,
   CheckCircle2,
   ChevronDown,
@@ -20,6 +16,9 @@ import {
   Zap,
   AlertTriangle,
 } from 'lucide-react'
+import { CabecalhoListagem } from '../../components/CabecalhoListagem'
+import { ColunaOrdenavel } from '../../components/ColunaOrdenavel'
+import { useOrdenacaoTabela } from '../../utils/useOrdenacaoTabela'
 import type { ListagemInitialData, OrdemServicoItem } from './types'
 
 type SortField =
@@ -31,7 +30,6 @@ type SortField =
   | 'numero_polos'
   | 'rotacao_rpm'
 
-type SortDirection = 'asc' | 'desc'
 type ViewMode = 'table' | 'cards'
 
 interface ToastMessage {
@@ -96,8 +94,10 @@ export function ListagemApp({ initialData }: Props) {
   const [busca, setBusca] = useState('')
   const [clienteFiltro, setClienteFiltro] = useState('')
   const [tipoFiltro, setTipoFiltro] = useState('')
-  const [sortField, setSortField] = useState<SortField>('numero')
-  const [sortDir, setSortDir] = useState<SortDirection>('asc')
+  const { sortField, sortDir, handleSort } = useOrdenacaoTabela<SortField>({
+    campoInicial: 'numero',
+    direcaoInicial: 'asc',
+  })
   const [viewMode, setViewMode] = useState<ViewMode>('table')
   const [ordemParaExcluir, setOrdemParaExcluir] = useState<OrdemServicoItem | null>(null)
   const [excluindo, setExcluindo] = useState(false)
@@ -286,30 +286,10 @@ export function ListagemApp({ initialData }: Props) {
 
   const temFiltroAtivo = Boolean(busca.trim() || clienteFiltro || tipoFiltro)
 
-  function handleSort(field: SortField) {
-    if (sortField === field) {
-      setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'))
-    } else {
-      setSortField(field)
-      setSortDir('asc')
-    }
-  }
-
   function limparFiltros() {
     setBusca('')
     setClienteFiltro('')
     setTipoFiltro('')
-  }
-
-  function renderSortIcon(field: SortField) {
-    if (sortField !== field) {
-      return <ArrowUpDown className="h-3.5 w-3.5 text-slate-400" />
-    }
-    return sortDir === 'asc' ? (
-      <ArrowUp className="h-3.5 w-3.5 text-blue-600" />
-    ) : (
-      <ArrowDown className="h-3.5 w-3.5 text-blue-600" />
-    )
   }
 
   async function confirmarExclusao() {
@@ -351,47 +331,26 @@ export function ListagemApp({ initialData }: Props) {
 
   return (
     <div className="min-h-screen bg-slate-100 text-slate-900">
-      {/* Cabeçalho estilo Hero (alinhado ao Portal) */}
-      <header className="relative overflow-hidden bg-gradient-to-br from-slate-900 via-slate-800 to-blue-950 text-white">
-        <div className="pointer-events-none absolute -right-20 -top-20 h-72 w-72 rounded-full border-[32px] border-blue-400/10" />
-        <div className="mx-auto max-w-7xl px-4 pb-16 pt-7 sm:px-6 lg:px-8">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-sky-400/30 bg-sky-500/15 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-sky-300">
-                <span className="h-2 w-2 rounded-full bg-sky-400 shadow-[0_0_8px_#38bdf8]" />
-                Acervo &amp; Projetos • React
-              </div>
-              <h1 className="flex items-center gap-3 text-2xl font-bold tracking-tight sm:text-3xl">
-                <FolderOpen className="h-7 w-7 text-sky-400" />
-                Projetos / Ordens de Serviço
-              </h1>
-              <p className="mt-1 text-sm text-slate-300">
-                Pesquise, filtre, ordene e acesse rapidamente o histórico de ordens de serviço e geradores.
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5">
-              <a
-                href={initialData.urls.nova_os}
-                className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-500"
-              >
-                <Plus className="h-4 w-4" />
-                Nova OS
-              </a>
-              <a
-                href={initialData.urls.portal_home}
-                className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-white/15"
-              >
-                <ArrowLeft className="h-4 w-4" />
-                Voltar ao Portal
-              </a>
-            </div>
-          </div>
-        </div>
-      </header>
+      <CabecalhoListagem
+        titulo="Projetos / Ordens de Serviço"
+        descricao="Pesquise, filtre, ordene e acesse rapidamente o histórico de ordens de serviço e geradores."
+        icone={<FolderOpen className="h-7 w-7" />}
+        voltarHref={initialData.urls.portal_home}
+        variante="blue"
+        largura="padrao"
+        acoes={
+          <a
+            href={initialData.urls.nova_os}
+            className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/90 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900"
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            Nova OS
+          </a>
+        }
+      />
 
       {/* Conteúdo Principal */}
-      <main className="relative z-10 mx-auto -mt-10 max-w-7xl px-4 pb-12 sm:px-6 lg:px-8">
+      <main className="mx-auto mt-4 max-w-7xl px-4 pb-12 sm:mt-6 sm:px-6 lg:px-8">
         {/* Faixa de KPIs dinâmicos */}
         <section className="mb-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
           <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm">
@@ -608,70 +567,54 @@ export function ListagemApp({ initialData }: Props) {
               <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
                 <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
                   <tr>
-                    <th className="px-4 py-3.5">
-                      <button
-                        type="button"
-                        onClick={() => handleSort('numero')}
-                        className="inline-flex items-center gap-1.5 hover:text-slate-900"
-                      >
-                        OS {renderSortIcon('numero')}
-                      </button>
+                    <ColunaOrdenavel
+                      rotulo="OS"
+                      direcao={sortField === 'numero' ? sortDir : null}
+                      onOrdenar={() => handleSort('numero')}
+                      variante="blue"
+                    />
+                    <ColunaOrdenavel
+                      rotulo="Máquina / Nº Série"
+                      direcao={sortField === 'maquina_serie' ? sortDir : null}
+                      onOrdenar={() => handleSort('maquina_serie')}
+                      variante="blue"
+                    />
+                    <ColunaOrdenavel
+                      rotulo="Cliente"
+                      direcao={sortField === 'cliente' ? sortDir : null}
+                      onOrdenar={() => handleSort('cliente')}
+                      variante="blue"
+                    />
+                    <ColunaOrdenavel
+                      rotulo="Tipo de Serviço"
+                      direcao={sortField === 'tipo_servico' ? sortDir : null}
+                      onOrdenar={() => handleSort('tipo_servico')}
+                      variante="blue"
+                    />
+                    <ColunaOrdenavel
+                      rotulo="Potência [kVA]"
+                      direcao={sortField === 'potencia_kva' ? sortDir : null}
+                      onOrdenar={() => handleSort('potencia_kva')}
+                      alinhamento="right"
+                      variante="blue"
+                    />
+                    <ColunaOrdenavel
+                      rotulo="Polos"
+                      direcao={sortField === 'numero_polos' ? sortDir : null}
+                      onOrdenar={() => handleSort('numero_polos')}
+                      alinhamento="right"
+                      variante="blue"
+                    />
+                    <ColunaOrdenavel
+                      rotulo="Rotação [rpm]"
+                      direcao={sortField === 'rotacao_rpm' ? sortDir : null}
+                      onOrdenar={() => handleSort('rotacao_rpm')}
+                      alinhamento="right"
+                      variante="blue"
+                    />
+                    <th scope="col" className="px-4 py-3.5 text-right">
+                      Ações
                     </th>
-                    <th className="px-4 py-3.5">
-                      <button
-                        type="button"
-                        onClick={() => handleSort('maquina_serie')}
-                        className="inline-flex items-center gap-1.5 hover:text-slate-900"
-                      >
-                        Máquina / Nº Série {renderSortIcon('maquina_serie')}
-                      </button>
-                    </th>
-                    <th className="px-4 py-3.5">
-                      <button
-                        type="button"
-                        onClick={() => handleSort('cliente')}
-                        className="inline-flex items-center gap-1.5 hover:text-slate-900"
-                      >
-                        Cliente {renderSortIcon('cliente')}
-                      </button>
-                    </th>
-                    <th className="px-4 py-3.5">
-                      <button
-                        type="button"
-                        onClick={() => handleSort('tipo_servico')}
-                        className="inline-flex items-center gap-1.5 hover:text-slate-900"
-                      >
-                        Tipo de Serviço {renderSortIcon('tipo_servico')}
-                      </button>
-                    </th>
-                    <th className="px-4 py-3.5 text-right">
-                      <button
-                        type="button"
-                        onClick={() => handleSort('potencia_kva')}
-                        className="inline-flex items-center justify-end gap-1.5 hover:text-slate-900"
-                      >
-                        Potência [kVA] {renderSortIcon('potencia_kva')}
-                      </button>
-                    </th>
-                    <th className="px-4 py-3.5 text-right">
-                      <button
-                        type="button"
-                        onClick={() => handleSort('numero_polos')}
-                        className="inline-flex items-center justify-end gap-1.5 hover:text-slate-900"
-                      >
-                        Polos {renderSortIcon('numero_polos')}
-                      </button>
-                    </th>
-                    <th className="px-4 py-3.5 text-right">
-                      <button
-                        type="button"
-                        onClick={() => handleSort('rotacao_rpm')}
-                        className="inline-flex items-center justify-end gap-1.5 hover:text-slate-900"
-                      >
-                        Rotação [rpm] {renderSortIcon('rotacao_rpm')}
-                      </button>
-                    </th>
-                    <th className="px-4 py-3.5 text-right">Ações</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 bg-white">

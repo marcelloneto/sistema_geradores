@@ -1,0 +1,19 @@
+{% include "portal/projetos/busca.html" with rotulo="Buscar ordem de serviço" placeholder="Número, nome, cliente ou usina" %}
+{% if ordens %}
+  <section class="projetos-painel" aria-label="Ordens de serviço">
+    <ul class="projetos-lista">
+      {% for item in ordens %}
+        <li class="projetos-registro">
+          <div>
+            <p class="projetos-contexto">OS {{ item.numero }}</p>
+            <a class="projetos-titulo-registro" href="{% url 'portal:projetos:secao' item.pk 'visao-geral' %}">{{ item.nome|default:item.numero }}</a>
+            <p class="projetos-contexto">{{ item.cliente.nome }}</p>
+          </div>
+        </li>
+      {% endfor %}
+    </ul>
+    {% include "portal/projetos/paginacao.html" with pagina=ordens %}
+  </section>
+{% else %}
+  <div class="projetos-painel projetos-estado"><p>{% if termo %}Nenhuma OS corresponde à busca.{% else %}Ainda não há ordens de serviço cadastradas.{% endif %}</p></div>
+{% endif %}

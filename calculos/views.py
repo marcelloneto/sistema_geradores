@@ -3,16 +3,25 @@ import re
 from decimal import Decimal
 
 from django.db.models import Model
-from django.http import HttpResponse, HttpResponseBadRequest, JsonResponse
+from django.http import Http404, HttpResponse, HttpResponseBadRequest, JsonResponse
 from django.middleware.csrf import get_token
 from django.shortcuts import render
 from django.urls import reverse
 from django.views.decorators.csrf import ensure_csrf_cookie
-from django.views.decorators.http import require_GET
+from django.views.decorators.http import require_GET, require_http_methods
 
 from calculos.services.calculos_service import CalculosMaquinaService
 from calculos.services.lista_materiais_excel import gerar_lista_materiais_excel
-from materiais.models import Condutor
+from calculos.services.escopo_projeto import url_calculos
+from calculos.services.simulacao_sessao import CAMPOS_SIMULACAO
+from portal.projetos.contexto import url_com_consulta, url_prontuario
+from portal.projetos.layout import preparar_layout
+from materiais.models import Condutor, Material
+from materiais.services.parametros_tecnicos_service import (
+    filtrar_campos_elegiveis_edicao_rapida,
+    usuario_pode_completar_parametros,
+)
+from materiais.services.selecao_service import serializar_opcao_selecao
 from cadastros.models import FerramentasFabricacao
 
 
@@ -23,7 +32,11 @@ def _para_json(obj):
     if isinstance(obj, Decimal):
         return float(obj)
     if isinstance(obj, dict):
-        return {str(k): _para_json(v) for k, v in obj.items()}
+        return {
+            str(k): _para_json(v)
+            for k, v in obj.items()
+            if str(k) != "cadastro_material"
+        }
     if isinstance(obj, (list, tuple, set)):
         return [_para_json(v) for v in obj]
     if isinstance(obj, Condutor):
@@ -58,9 +71,66 @@ def _para_json(obj):
     return str(obj)
 
 
-def _montar_payload_calculos(request, secao: str) -> dict:
-    service = CalculosMaquinaService(request, secao)
-    service.processar_post()
+def _projetar_pendencias_edicao_material(pendencias: list, user) -> list[dict]:
+    """Projeta pendências de Cálculos anexando `edicao_material` apenas quando autorizado e elegível."""
+    if not isinstance(pendencias, list):
+        return []
+
+    pode_editar = usuario_pode_completar_parametros(user)
+    materiais_por_id: dict[int, Material] = {}
+
+    if pode_editar:
+        ids_materiais = {
+            ref["material_id"]
+            for p in pendencias
+            if isinstance(p, dict)
+            for ref in [p.get("cadastro_material")]
+            if isinstance(ref, dict) and isinstance(ref.get("material_id"), int)
+        }
+        if ids_materiais:
+            materiais_por_id = {
+                mat.pk: mat.instancia_especifica
+                for mat in Material.objects.filter(pk__in=ids_materiais).select_related(
+                    "condutor",
+                    "isolacao",
+                    "fita",
+                    "termorretratil",
+                )
+            }
+
+    projetadas: list[dict] = []
+    for p in pendencias:
+        if not isinstance(p, dict):
+            continue
+        item = {
+            str(k): _para_json(v)
+            for k, v in p.items()
+            if str(k) != "cadastro_material"
+        }
+        if pode_editar:
+            ref = p.get("cadastro_material")
+            if isinstance(ref, dict):
+                mat_id = ref.get("material_id")
+                campos_ref = ref.get("campos")
+                mat = materiais_por_id.get(mat_id) if isinstance(mat_id, int) else None
+                if mat is not None and isinstance(campos_ref, (list, tuple)):
+                    campos_elegiveis = filtrar_campos_elegiveis_edicao_rapida(mat, campos_ref)
+                    if campos_elegiveis:
+                        item["edicao_material"] = {
+                            "material_id": mat.pk,
+                            "nome": mat.nome,
+                            "codigo": mat.codigo_material or "",
+                            "url": reverse(
+                                "materiais:api_completar_parametros",
+                                kwargs={"pk": mat.pk},
+                            ),
+                            "campos": campos_elegiveis,
+                        }
+        projetadas.append(item)
+    return projetadas
+
+
+def _montar_payload_calculos(request, service: CalculosMaquinaService) -> dict:
     ctx = service.contexto_base()
 
     ordem_sel = ctx["ordem_selecionada"]
@@ -79,7 +149,21 @@ def _montar_payload_calculos(request, secao: str) -> dict:
     ]
 
     def _opcoes(qs):
-        return [{"id": item.id, "nome": item.nome} for item in qs]
+        return [serializar_opcao_selecao(item) for item in qs]
+
+    def _opcoes_com_atuais(lista_serializada, chaves_override):
+        ids_existentes = {item["id"] for item in lista_serializada}
+        extras = []
+        for chave in chaves_override:
+            obj = overrides.get(chave)
+            if obj is not None and getattr(obj, "id", None) not in ids_existentes:
+                ids_existentes.add(obj.id)
+                item_ser = serializar_opcao_selecao(obj)
+                if not getattr(obj, "ativo", True):
+                    item_ser["selecao_atual_inativa"] = True
+                    item_ser["label"] = f"{item_ser['label']} (Inativo — seleção atual)"
+                extras.append(item_ser)
+        return extras + lista_serializada if extras else lista_serializada
 
     def _ov_id(chave):
         obj = overrides.get(chave)
@@ -135,8 +219,47 @@ def _montar_payload_calculos(request, secao: str) -> dict:
                     materiais_referencia[campo_ref] = getattr(obj_ref, "nome", str(obj_ref))
                     break
 
+    calculos_json = _para_json(ctx["calculos"])
+    if (
+        isinstance(calculos_json, dict)
+        and isinstance(ctx.get("calculos"), dict)
+        and isinstance(ctx["calculos"].get("pendencias"), list)
+    ):
+        calculos_json["pendencias"] = _projetar_pendencias_edicao_material(
+            ctx["calculos"]["pendencias"],
+            request.user,
+        )
+
+    isolacoes_ser = _opcoes(ctx["opcoes_isolacao_principal"])
+    isolacoes_sem_adesivo_ser = _opcoes(ctx["opcoes_armalon_sem_adesivo"])
+    fitas_ser = _opcoes(ctx["opcoes_fita_condutiva"])
+    condutores_ser = _opcoes_com_atuais(_opcoes(ctx["opcoes_condutor"]), ("condutor_fundo", "condutor_topo"))
+    quimicos_ser = _opcoes_com_atuais(
+        _opcoes(ctx["opcoes_vernizes"]),
+        ("verniz_condutivo", "consolidacao_condutores", "resina_cy", "resina_f", "tinta_acabamento", "massa_condutiva"),
+    )
+    termoretrateis_ser = _opcoes_com_atuais(_opcoes(ctx["opcoes_termoretratil"]), ("termoretratil",))
+    soldas_ser = _opcoes_com_atuais(_opcoes(ctx["opcoes_solda"]), ("silfoscoper",))
+    isolacoes_com_atuais = _opcoes_com_atuais(
+        isolacoes_ser,
+        ("iso_principal", "iso_condutores", "iso_panqueca", "iso_espiras", "armalon_adesivado"),
+    )
+    isolacoes_sem_adesivo_com_atuais = _opcoes_com_atuais(
+        isolacoes_sem_adesivo_ser,
+        ("protecao_forma_sem_adesivo",),
+    )
+    fitas_com_atuais = _opcoes_com_atuais(
+        fitas_ser,
+        ("fita_condutiva", "fita_semicondutiva", "fita_fibra_vidro"),
+    )
+
+    urls_escopo = {}
+    if service.em_projeto and maquina:
+        urls_escopo = {"projeto_os": ordem_sel.pk, "maquina": maquina.pk}
+
     return {
-        "secao_inicial": secao,
+        "em_projeto": service.em_projeto,
+        "secao_inicial": service.secao,
         "ordens": ordens_list,
         "ordem_selecionada": (
             {
@@ -152,18 +275,23 @@ def _montar_payload_calculos(request, secao: str) -> dict:
             {
                 "id": maquina.id,
                 "numero_serie": maquina.numero_serie,
-                "prontuario_url": reverse("maquinas:home", args=[maquina.id]),
+                "prontuario_url": (
+                    url_prontuario(ordem_sel, maquina) if service.em_projeto
+                    else reverse("maquinas:home", args=[maquina.id])
+                ),
             }
             if maquina
             else None
         ),
-        "calculos": _para_json(ctx["calculos"]),
+        "calculos": calculos_json,
+        "impregnacao": _para_json(ctx.get("impregnacao")),
         "lote": _para_json(ctx["calculos"].get("lote")) if isinstance(ctx.get("calculos"), dict) else None,
         "ferramentas_fabricacao": _para_json(ferramentas_resumo),
         "materiais_referencia": materiais_referencia,
         "simulacao": {
             "tem_simulacao_ativa": bool(ctx.get("tem_simulacao_ativa")),
             "barras_iguais_estator": bool(ctx.get("barras_iguais_estator", True)),
+            "processo_impregnacao": ctx.get("processo_impregnacao", ""),
             "condutor_fundo_id": _ov_id("condutor_fundo"),
             "condutor_topo_id": _ov_id("condutor_topo"),
             "iso_condutores_id": _ov_id("iso_condutores"),
@@ -222,23 +350,25 @@ def _montar_payload_calculos(request, secao: str) -> dict:
             ),
         },
         "opcoes": {
-            "condutores": _opcoes(ctx["opcoes_condutor"]),
-            "isolacoes_principal": _opcoes(ctx["opcoes_isolacao_principal"]),
-            "isolacoes_secundaria": _opcoes(ctx["opcoes_isolacao_secundaria"]),
-            "isolacoes_espiras": _opcoes(ctx["opcoes_isolacao_espiras"]),
-            "armalon_adesivado": _opcoes(ctx["opcoes_armalon_adesivado"]),
-            "armalon_sem_adesivo": _opcoes(ctx["opcoes_armalon_sem_adesivo"]),
-            "fitas_condutiva": _opcoes(ctx["opcoes_fita_condutiva"]),
-            "fitas_semicondutiva": _opcoes(ctx["opcoes_fita_semicondutiva"]),
-            "fitas_fibra_vidro": _opcoes(ctx["opcoes_fita_fibra_vidro"]),
-            "quimicos": _opcoes(ctx["opcoes_vernizes"]),
-            "termoretrateis": _opcoes(ctx["opcoes_termoretratil"]),
-            "soldas": _opcoes(ctx["opcoes_solda"]),
+            "condutores": condutores_ser,
+            "isolacoes_principal": isolacoes_com_atuais,
+            "isolacoes_secundaria": isolacoes_com_atuais,
+            "isolacoes_espiras": isolacoes_com_atuais,
+            "armalon_adesivado": isolacoes_com_atuais,
+            "armalon_sem_adesivo": isolacoes_sem_adesivo_com_atuais,
+            "fitas_condutiva": fitas_com_atuais,
+            "fitas_semicondutiva": fitas_com_atuais,
+            "fitas_fibra_vidro": fitas_com_atuais,
+            "quimicos": quimicos_ser,
+            "termoretrateis": termoretrateis_ser,
+            "soldas": soldas_ser,
         },
         "urls": {
             "portal_home": reverse("portal:home"),
-            "api_compilar": reverse("calculos:api_compilar"),
-            "exportar_materiais": reverse("calculos:exportar_materiais"),
+            "api_compilar": url_com_consulta("calculos:api_compilar", **urls_escopo),
+            "api_selecao_material": reverse("materiais:api_selecao"),
+            "exportar_materiais": url_com_consulta("calculos:exportar_materiais", **urls_escopo),
+            "exportar_resultados_pdf": url_com_consulta("calculos:exportar_resultados_pdf", **urls_escopo),
             "home": reverse("calculos:home"),
             "fabricacao": reverse("calculos:fabricacao"),
             "bobinagem": reverse("calculos:bobinagem"),
@@ -251,9 +381,41 @@ def _montar_payload_calculos(request, secao: str) -> dict:
 
 
 @ensure_csrf_cookie
-def _render_secao(request, secao: str):
-    initial_data = _montar_payload_calculos(request, secao)
+def _render_secao(request, secao: str, *, ordem_projeto=None):
+    service = CalculosMaquinaService(request, secao, ordem_projeto=ordem_projeto)
+    if not service.em_projeto:
+        service.processar_post()
+    if service.em_projeto:
+        ordem = service.ordem_selecionada
+        maquina = service.maquina
+        preparar_layout(
+            request, "calculos", ordem, maquina_id=maquina.pk if maquina else None,
+            maquinas=[
+                {
+                    "id": item.pk,
+                    "serie": item.numero_serie,
+                    "url": url_calculos(ordem, item, secao, janela=getattr(request, "janela_projeto", False)),
+                    "principal": item.pk == ordem.maquina_id,
+                }
+                for item in service.maquinas_projeto
+            ],
+        )
+        if not maquina:
+            mensagem = (
+                "Selecione uma máquina vinculada para consultar os cálculos."
+                if service.maquinas_projeto else "Esta OS ainda não possui máquinas vinculadas."
+            )
+            return render(request, "portal/projetos/pagina.html", {
+                "secao": "calculos", "titulo": "Cálculos", "ordem": ordem, "mensagem": mensagem,
+            })
+    initial_data = _montar_payload_calculos(request, service)
+    initial_data["em_janela"] = getattr(request, "janela_projeto", False)
     return render(request, "calculos/react_shell.html", {"initial_data": initial_data})
+
+
+@require_GET
+def calculos_do_projeto(request, ordem):
+    return _render_secao(request, request.GET.get("secao", "consolidado"), ordem_projeto=ordem)
 
 
 def home_calculos(request):
@@ -281,90 +443,56 @@ def pintura_view(request):
     return _render_secao(request, "pintura")
 
 
+@require_http_methods(["GET", "POST"])
 def api_compilar_calculos(request):
-    """Endpoint JSON para selecionar OS, aplicar simulações ou resetar parâmetros sem recarregar a página."""
+    """Carrega ou atualiza a simulação da máquina selecionada."""
     secao = request.GET.get("secao", "consolidado")
+    body = {}
+    if request.method == "POST" and request.content_type == "application/json":
+        try:
+            body = json.loads(request.body.decode("utf-8") or "{}")
+        except (ValueError, UnicodeDecodeError):
+            body = None
+        if not isinstance(body, dict):
+            return JsonResponse({"erro": "Envie um objeto JSON válido."}, status=400)
+        if body.get("os") is not None and "projeto_os" not in request.GET:
+            request.GET = request.GET.copy()
+            request.GET["os"] = str(body["os"])
+
+    try:
+        service = CalculosMaquinaService(request, secao)
+    except Http404 as erro:
+        return JsonResponse({"erro": str(erro) or "OS ou máquina indisponível."}, status=404)
 
     if request.method == "POST":
-        if request.content_type and "application/json" in request.content_type:
-            try:
-                body = json.loads(request.body.decode("utf-8") or "{}")
-            except (ValueError, UnicodeDecodeError):
-                body = {}
+        if service.em_projeto and body.get("os") not in (None, service.ordem_selecionada.numero):
+            return JsonResponse({"erro": "A OS informada não corresponde à OS da URL."}, status=400)
+        if service.em_projeto and not service.maquina:
+            return JsonResponse({"erro": "Selecione uma máquina vinculada à OS."}, status=400)
+        if body.get("reset"):
+            service.simulacao.salvar({})
+        elif body:
+            erros = service.validar_dados_simulacao(body)
+            if erros:
+                return JsonResponse({"erro": " ".join(erros.values()), "erros_campos": erros}, status=400)
 
-            os_num = body.get("os")
-            if os_num is not None:
-                # Atualiza a OS selecionada via querystring simulada na sessão do OrdemService
-                request.GET = request.GET.copy()
-                request.GET["os"] = str(os_num)
+            sim = service.simulacao.ler().copy()
+            for campo in CAMPOS_SIMULACAO:
+                if campo in body:
+                    sim[campo] = "" if body[campo] is None else str(body[campo])
+            if "lote" in body:
+                if body["lote"] is None:
+                    sim.pop("lote", None)
+                else:
+                    sim["lote"], _ = service.validar_lote(body["lote"])
+            service.simulacao.salvar(sim)
+        elif not service.em_projeto:
+            service.processar_post()
 
-            if body.get("reset"):
-                request.session["simulacao_calculos"] = {"os_numero": os_num}
-                request.session.modified = True
-            else:
-                # Valida IDs de isolação contra a finalidade da máquina antes de salvar na sessão
-                service_val = CalculosMaquinaService(request, secao)
-                erros = service_val.validar_dados_simulacao(body)
-                if erros:
-                    return JsonResponse(
-                        {"erro": " ".join(erros.values()), "erros_campos": erros},
-                        status=400,
-                    )
-
-                sim = request.session.setdefault("simulacao_calculos", {})
-                if os_num is not None and sim.get("os_numero") != os_num:
-                    sim = {"os_numero": os_num}
-                    request.session["simulacao_calculos"] = sim
-
-                for campo in (
-                    "condutor_fundo_id",
-                    "condutor_topo_id",
-                    "iso_condutores_id",
-                    "iso_panqueca_id",
-                    "iso_espiras_id",
-                    "iso_principal_id",
-                    "armalon_adesivado_id",
-                    "protecao_forma_sem_adesivo_id",
-                    "fita_condutiva_id",
-                    "fita_semicondutiva_id",
-                    "fita_fibra_vidro_id",
-                    "verniz_condutivo_id",
-                    "consolidacao_condutores_id",
-                    "resina_cy_id",
-                    "resina_f_id",
-                    "tinta_acabamento_id",
-                    "massa_condutiva_id",
-                    "termoretratil_id",
-                    "silfoscoper_id",
-                    "folga_ranhura_mm",
-                    "coeficiente_seguranca",
-                    "sobreposicao_iso_principal_pct",
-                    "sobreposicao_iso_panqueca_pct",
-                    "sobreposicao_semicondutiva_pct",
-                    "comprimento_semicondutiva_cabeceira_mm",
-                    "sobreposicao_fibra_vidro_pct",
-                ):
-                    if campo in body:
-                        val = body[campo]
-                        sim[campo] = "" if val is None else str(val)
-                if "lote" in body:
-                    if body["lote"] is None:
-                        sim.pop("lote", None)
-                    else:
-                        lote_validado, _ = service_val.validar_lote(body["lote"])
-                        sim["lote"] = lote_validado
-                request.session.modified = True
-
-            # Evita reprocessar request.POST vazio no service
-            request.method = "GET"
-
-    payload = _montar_payload_calculos(request, secao)
-    return JsonResponse(payload)
+    return JsonResponse(_montar_payload_calculos(request, service))
 
 
-@require_GET
-def exportar_lista_materiais(request):
-    """Gera uma planilha de materiais e quantidades da OS atual."""
+def _exportar_resultados(request, gerar, prefixo, extensao, tipo_conteudo):
     service = CalculosMaquinaService(request, "consolidado")
     contexto = service.contexto_base()
     ordem = contexto.get("ordem_selecionada")
@@ -383,20 +511,37 @@ def exportar_lista_materiais(request):
 
     try:
         ferramentas = FerramentasFabricacao.objects.filter(maquina=contexto["maquina"]).first()
-        conteudo = gerar_lista_materiais_excel(
+        conteudo = gerar(
             calculos,
             ordem.numero,
             getattr(ordem, "nome", "") or "",
             ferramentas=ferramentas,
+            maquina_serie=contexto["maquina"].numero_serie,
         )
     except ValueError as erro:
         return HttpResponseBadRequest(str(erro))
 
     numero_seguro = re.sub(r"[^A-Za-z0-9._-]+", "_", str(ordem.numero)).strip("._-") or "OS"
-    resposta = HttpResponse(
-        conteudo,
-        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    )
-    resposta["Content-Disposition"] = f'attachment; filename="Lista_Materiais_{numero_seguro}.xlsx"'
+    if service.em_projeto:
+        serie = contexto["maquina"].numero_serie
+        serie_segura = re.sub(r"[^A-Za-z0-9._-]+", "_", str(serie)).strip("._-")
+        numero_seguro = f"{numero_seguro}_{serie_segura or contexto['maquina'].pk}"
+    resposta = HttpResponse(conteudo, content_type=tipo_conteudo)
+    resposta["Content-Disposition"] = f'attachment; filename="{prefixo}_{numero_seguro}.{extensao}"'
     resposta["Cache-Control"] = "no-store"
     return resposta
+
+
+@require_GET
+def exportar_lista_materiais(request):
+    return _exportar_resultados(
+        request, gerar_lista_materiais_excel, "Lista_Materiais", "xlsx",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+
+
+@require_GET
+def exportar_resultados_pdf(request):
+    from calculos.services.relatorio_resultados_pdf import gerar_relatorio_resultados_pdf
+
+    return _exportar_resultados(request, gerar_relatorio_resultados_pdf, "Resultados_Calculos", "pdf", "application/pdf")

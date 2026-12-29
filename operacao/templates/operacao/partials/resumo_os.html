@@ -1,0 +1,178 @@
+{% with potencia_total=ordem_selecionada.potencia_total_kva %}
+<section class="erp-card resumo-os" aria-labelledby="titulo-resumo-os">
+    <div class="d-flex flex-wrap justify-content-between align-items-center border-bottom pb-3 mb-4">
+        <h2 id="titulo-resumo-os" class="h5 mb-0 fw-bold text-body">
+            <i class="bi bi-clipboard2-data text-primary me-2"></i>Resumo e Escopo da Ordem de Serviço
+        </h2>
+        <span class="text-muted small">
+            Cadastrada em {{ ordem_selecionada.data_registro|date:"d/m/Y H:i" }}
+        </span>
+    </div>
+
+    <div class="row g-3 mb-4">
+        <div class="col-sm-6 col-lg-3">
+            <div class="summary-field-box">
+                <span class="summary-field-label">Número da OS</span>
+                <span class="summary-field-value font-monospace text-primary">{{ ordem_selecionada.numero }}</span>
+            </div>
+        </div>
+        <div class="col-sm-6 col-lg-4">
+            <div class="summary-field-box">
+                <span class="summary-field-label">Nome da OS</span>
+                <span class="summary-field-value">{{ ordem_selecionada.nome|default:"—" }}</span>
+            </div>
+        </div>
+        <div class="col-sm-6 col-lg-3">
+            <div class="summary-field-box">
+                <span class="summary-field-label">Cliente Proprietário</span>
+                <span class="summary-field-value">{{ ordem_selecionada.cliente.nome }}</span>
+            </div>
+        </div>
+        <div class="col-sm-6 col-lg-2">
+            <div class="summary-field-box">
+                <span class="summary-field-label">Potência Total</span>
+                <span class="summary-field-value font-monospace">
+                    {% if potencia_total != None %}
+                        {{ potencia_total|floatformat:2 }} kVA
+                    {% else %}
+                        —
+                    {% endif %}
+                </span>
+            </div>
+        </div>
+        <div class="col-sm-6 col-lg-4">
+            <div class="summary-field-box">
+                <span class="summary-field-label">Tipo de Planta</span>
+                <span class="summary-field-value">{{ ordem_selecionada.get_tipo_planta_display|default:"Usina de Geração" }}</span>
+            </div>
+        </div>
+        <div class="col-sm-6 col-lg-4">
+            <div class="summary-field-box">
+                <span class="summary-field-label">TAG / Equipamento</span>
+                <span class="summary-field-value font-monospace">{{ ordem_selecionada.tag_equipamento|default:"—" }}</span>
+            </div>
+        </div>
+        <div class="col-sm-6 col-lg-4">
+            <div class="summary-field-box">
+                <span class="summary-field-label">Tipo de Acionamento</span>
+                <span class="summary-field-value">{{ ordem_selecionada.get_tipo_acionamento_display|default:"—" }}</span>
+            </div>
+        </div>
+        {% if ordem_selecionada.localizacao or na_visao_geral %}
+            <div class="col-12">
+                <div class="summary-field-box">
+                    <span class="summary-field-label">Localização / Observações</span>
+                    <span class="summary-field-value fw-normal">{{ ordem_selecionada.localizacao|default:"—" }}</span>
+                </div>
+            </div>
+        {% endif %}
+    </div>
+
+    <div class="row g-3">
+        <div class="col-md-6">
+            <div class="summary-field-box">
+                {% if ordem_selecionada.tipo_planta == 'usina' %}
+                    <span class="summary-field-label mb-2">
+                        <i class="bi bi-water text-primary me-1"></i>Usina(s) sob Escopo
+                    </span>
+                    <div class="d-flex flex-wrap gap-1.5" style="gap: 0.45rem;">
+                        {% for u in ordem_selecionada.usinas_escopo %}
+                            <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle px-2.5 py-2 fs-6 fw-semibold" style="font-size: 0.82rem !important;">
+                                <i class="bi bi-water me-1"></i>{{ u.nome }}{% if u.estado %} ({{ u.estado }}){% endif %}
+                            </span>
+                        {% empty %}
+                            <span class="text-muted small">Nenhuma usina vinculada</span>
+                        {% endfor %}
+                    </div>
+                {% else %}
+                    <span class="summary-field-label mb-2">
+                        <i class="bi bi-buildings text-warning me-1"></i>{% if ordem_selecionada.tipo_planta == 'planta_fabril' %}Unidade / Planta Fabril{% else %}Local / Instalação{% endif %}
+                    </span>
+                    <div class="d-flex flex-wrap gap-1.5" style="gap: 0.45rem;">
+                        {% if ordem_selecionada.unidade_fabril %}
+                            <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle px-2.5 py-2 fs-6 fw-semibold" style="font-size: 0.82rem !important;">
+                                <i class="bi bi-buildings me-1"></i>{{ ordem_selecionada.unidade_fabril }}
+                            </span>
+                        {% else %}
+                            <span class="text-muted small">Não informada</span>
+                        {% endif %}
+                    </div>
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="col-md-6">
+            <div class="summary-field-box">
+                <span class="summary-field-label mb-2">
+                    <i class="bi bi-cpu text-primary me-1"></i>Máquina(s) sob Escopo
+                </span>
+                <div class="d-flex flex-wrap" style="gap: 0.45rem;">
+                    {% if na_visao_geral %}
+                        {% for selecao in maquinas %}
+                            {% include "operacao/partials/maquina_resumo_os.html" with maq=selecao.objeto prontuario_url=selecao.url %}
+                        {% empty %}
+                            <span class="text-muted small">Nenhuma máquina vinculada</span>
+                        {% endfor %}
+                    {% else %}
+                        {% for maq in ordem_selecionada.maquinas_escopo %}
+                            {% url 'maquinas:home' maq.id as prontuario_url %}
+                            {% include "operacao/partials/maquina_resumo_os.html" with prontuario_url=prontuario_url %}
+                        {% empty %}
+                            <span class="text-muted small">Nenhuma máquina vinculada</span>
+                        {% endfor %}
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-6">
+            <div class="summary-field-box">
+                <span class="summary-field-label mb-2">
+                    <i class="bi bi-wrench-adjustable text-primary me-1"></i>Tipo(s) de Serviço
+                </span>
+                <div class="d-flex flex-wrap" style="gap: 0.4rem;">
+                    {% for srv in ordem_selecionada.tipos_servico_labels %}
+                        <span class="badge bg-primary-subtle text-primary-emphasis border border-primary-subtle px-2.5 py-1.5" style="font-size: 0.8rem;">
+                            {{ srv }}
+                        </span>
+                    {% empty %}
+                        <span class="text-muted small">Não definido</span>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-6">
+            <div class="summary-field-box">
+                <span class="summary-field-label mb-2">
+                    <i class="bi bi-gear-wide-connected text-primary me-1"></i>Componentes da Máquina sob Escopo
+                </span>
+                <div class="d-flex flex-wrap" style="gap: 0.4rem;">
+                    {% for comp in ordem_selecionada.componentes_labels %}
+                        <span class="badge bg-secondary-subtle text-secondary-emphasis border px-2.5 py-1.5" style="font-size: 0.78rem;">
+                            {{ comp }}
+                        </span>
+                    {% empty %}
+                        <span class="text-muted small">Nenhum componente selecionado</span>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="d-flex flex-wrap gap-2 justify-content-between align-items-center mt-4 pt-3 border-top">
+        <a href="{% if na_visao_geral %}{% url 'portal:projetos:ordens' %}{% else %}{% url 'listagem:home' %}{% endif %}" class="btn btn-outline-secondary btn-sm">
+            <i class="bi bi-arrow-left"></i> Voltar para Lista de OS
+        </a>
+        {% if na_visao_geral %}
+            <a href="{{ gerir_os_url }}" class="btn btn-primary btn-sm fw-semibold">
+                <i class="bi bi-pencil-square me-1"></i> Editar Dados e Escopo
+            </a>
+        {% else %}
+            <button type="button" class="btn btn-primary btn-sm fw-semibold btn-abrir-edicao-extra">
+                <i class="bi bi-pencil-square me-1"></i> Editar Dados e Escopo
+            </button>
+        {% endif %}
+    </div>
+</section>
+{% endwith %}

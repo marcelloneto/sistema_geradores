@@ -1,0 +1,59 @@
+<section aria-labelledby="dados-das-maquinas">
+  <h2 id="dados-das-maquinas" class="projetos-visao-subtitulo">Dados das máquinas vinculadas</h2>
+
+  {% for selecao in maquinas %}
+    {% with maquina=selecao.objeto %}
+      <article class="projetos-painel projetos-visao-painel">
+        <header class="projetos-visao-titulo">
+          <div>
+            <h3>{{ maquina.numero_serie }}</h3>
+            {% if maquina.pk == ordem.maquina_id %}<span class="projetos-contexto">Máquina principal</span>{% endif %}
+          </div>
+          <a class="projetos-link-secundario" href="{{ selecao.url }}"
+             aria-label="Abrir prontuário de {{ maquina.numero_serie }}">Abrir prontuário</a>
+        </header>
+        <div class="projetos-visao-corpo">
+          <h4>Identificação</h4>
+          <dl class="projetos-dados projetos-visao-dados">
+            <div><dt>Cliente</dt><dd>{{ maquina.cliente.nome|default:"—" }}</dd></div>
+            <div><dt>Tipo de planta</dt><dd>{{ maquina.get_tipo_planta_display|default:"—" }}</dd></div>
+            <div>
+              <dt>{% if maquina.tipo_planta == "usina" %}Usina / Unidade geradora{% else %}Unidade / Instalação{% endif %}</dt>
+              <dd>{{ maquina.local_instalacao|default:"—" }}{% if maquina.unidade_geradora %} · {{ maquina.unidade_geradora.nome }}{% endif %}</dd>
+            </div>
+            <div><dt>TAG / Equipamento</dt><dd>{{ maquina.tag_equipamento|default:"—" }}</dd></div>
+            <div><dt>Tipo de acionamento</dt><dd>{{ maquina.get_tipo_acionamento_display|default:"—" }}</dd></div>
+            <div><dt>Orientação construtiva</dt><dd>{{ maquina.get_tipo_display|default:"—" }}</dd></div>
+          </dl>
+          <h4>Dados nominais</h4>
+          <dl class="projetos-dados projetos-visao-dados">
+            <div>
+              <dt>Potência</dt>
+              <dd>
+                {% if maquina.potencia_kw != None %}{{ maquina.potencia_kw|floatformat:"-2g" }} kW{% endif %}
+                {% if maquina.potencia_kva != None %}
+                  {% if maquina.potencia_kw != None %} · {% endif %}{{ maquina.potencia_kva|floatformat:"-2g" }} kVA
+                {% elif maquina.potencia_kw == None %}
+                  —
+                {% endif %}
+              </dd>
+            </div>
+            {% include "portal/projetos/visao_geral/medida.html" with rotulo="Tensão" valor=maquina.tensao_v unidade="V" only %}
+            {% include "portal/projetos/visao_geral/medida.html" with rotulo="Corrente" valor=maquina.corrente_a unidade="A" only %}
+            {% include "portal/projetos/visao_geral/medida.html" with rotulo="Frequência" valor=maquina.frequencia_hz unidade="Hz" only %}
+            {% include "portal/projetos/visao_geral/medida.html" with rotulo="Rotação" valor=maquina.rotacao_rpm unidade="rpm" only %}
+            {% include "portal/projetos/visao_geral/medida.html" with rotulo="Nº de polos" valor=maquina.numero_polos only %}
+            {% include "portal/projetos/visao_geral/medida.html" with rotulo="Fator de potência" valor=maquina.fator_potencia only %}
+            {% if maquina.excitatriz or maquina.tensao_excitatriz_v != None or maquina.corrente_excitatriz_a != None %}
+              <div><dt>Excitatriz</dt><dd>{{ maquina.excitatriz|default:"—" }}</dd></div>
+              {% include "portal/projetos/visao_geral/medida.html" with rotulo="Tensão da excitatriz" valor=maquina.tensao_excitatriz_v unidade="V" only %}
+              {% include "portal/projetos/visao_geral/medida.html" with rotulo="Corrente da excitatriz" valor=maquina.corrente_excitatriz_a unidade="A" only %}
+            {% endif %}
+          </dl>
+        </div>
+      </article>
+    {% endwith %}
+  {% empty %}
+    <p class="projetos-painel projetos-visao-painel projetos-estado">Esta OS ainda não possui máquinas vinculadas.</p>
+  {% endfor %}
+</section>

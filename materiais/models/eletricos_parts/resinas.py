@@ -1,3 +1,4 @@
+from django.core.exceptions import ValidationError
 from django.db import models
 
 from ..base import ClasseTermica, Material, MultiFinalidadesMixin
@@ -227,6 +228,32 @@ class ComponenteMistura(models.Model):
         verbose_name = "Componente da Mistura"
         verbose_name_plural = "Componentes da Mistura"
         unique_together = ("sistema", "componente", "papel")
+
+    def clean(self):
+        super().clean()
+        if self.proporcao is None or self.proporcao <= 0:
+            raise ValidationError(
+                {"proporcao": "Informe uma proporção numérica maior que zero."}
+            )
+        if self.sistema_id and self.componente_id and self.sistema_id == self.componente_id:
+            raise ValidationError(
+                {"componente": "Um sistema não pode referenciar a si mesmo como componente da mistura."}
+            )
+        if self.sistema_id and self.componente_id:
+            visitados: set[int] = set()
+            fronteira: set[int] = {self.componente_id}
+            while fronteira:
+                proximos = set(
+                    ComponenteMistura.objects.filter(sistema_id__in=fronteira)
+                    .exclude(pk=self.pk)
+                    .values_list("componente_id", flat=True)
+                )
+                if self.sistema_id in proximos:
+                    raise ValidationError(
+                        {"componente": "Vínculo circular detectado na composição da mistura."}
+                    )
+                visitados |= fronteira
+                fronteira = proximos - visitados
 
     def __str__(self):
         return f"{self.sistema.nome} -> {self.get_papel_display()}: {self.componente.nome} ({self.proporcao})"

@@ -1,0 +1,48 @@
+<div data-fragmento-documental>
+  {% for ramo in ramos %}
+    <section class="projetos-doc-ramo">
+      <div class="projetos-doc-ramo-topo">
+        {% if ramos|length > 1 %}<strong>{{ ramo.acervo.titulo_documentos }}</strong>{% endif %}
+        {% if ramo.acervo.ordem_cadastros_id %}
+          <a href="{% url 'portal:projetos:secao' ramo.acervo.ordem_cadastros_id 'documentos' %}">Abrir documentos da OS</a>
+        {% else %}
+          <a href="{% url 'organizador:detalhe_os' ramo.acervo.pk %}">Abrir no Organizador</a>
+        {% endif %}
+      </div>
+      {% for conjunto in ramo.conjuntos %}
+        <details class="projetos-doc-no" data-nivel="{% if conjunto.eh_modelo_2 %}componente{% else %}conjunto{% endif %}">
+          <summary><span class="projetos-doc-codigo">{{ conjunto.acronimo_vv }}</span>
+            {% if conjunto.titulo_1 %}{{ conjunto.titulo_1 }}
+            {% elif conjunto.acronimo_vv == "01" or conjunto.acronimo_vv == "001" %}GERAL
+            {% elif conjunto.eh_modelo_2 %}Componente sem título
+            {% else %}Conjunto sem título{% endif %}
+          </summary>
+          <div class="projetos-doc-filhos">
+            {% if conjunto.eh_modelo_2 %}
+              {% for sub in conjunto.subconjuntos_consulta %}
+                {% include "portal/projetos/documentos/itens.html" with itens=sub.itens_consulta retorno=ramo.retorno %}
+              {% empty %}
+                <p class="projetos-doc-aviso">Nenhum item cadastrado neste componente.</p>
+              {% endfor %}
+            {% else %}
+              {% for sub in conjunto.subconjuntos_consulta %}
+                <details class="projetos-doc-no" data-nivel="subconjunto">
+                  <summary><span class="projetos-doc-codigo">{{ sub.acronimo_uu }}</span> {{ sub.titulo_2|default:"Subconjunto" }}</summary>
+                  <div class="projetos-doc-filhos">
+                    {% include "portal/projetos/documentos/itens.html" with itens=sub.itens_consulta retorno=ramo.retorno %}
+                  </div>
+                </details>
+              {% empty %}
+                <p class="projetos-doc-aviso">Nenhum subconjunto cadastrado neste conjunto.</p>
+              {% endfor %}
+            {% endif %}
+          </div>
+        </details>
+      {% empty %}
+        <p class="projetos-doc-aviso">Este acervo ainda não possui estrutura documental para exibir.</p>
+      {% endfor %}
+    </section>
+  {% empty %}
+    <p class="projetos-doc-aviso">Nenhum documento corresponde aos filtros neste projeto.</p>
+  {% endfor %}
+</div>

@@ -1,4 +1,4 @@
-﻿# App Listagem
+# App Listagem
 
 ## Escopo
 Tela React para consultar e navegar pelas Ordens de Serviço cadastradas em cadastros.OrdemServico. A view prepara os dados no servidor; busca, filtros, ordenação, KPIs e alternância de visualização são processados no navegador.
@@ -41,4 +41,9 @@ O app não é dono do cadastro nem da exclusão da OS: a exclusão é enviada ao
 - Consulta e campos de OS vêm de cadastros; abrir uma OS usa operacao:home, criar OS encaminha a Operação e prontuário usa maquinas:home.
 - O endpoint de exclusão é operacao:deletar_os; alterações no formato delete_url ou no método/CSRF devem acompanhar essa integração.
 - A tela recebe todos os itens no payload inicial e mantém filtros no cliente; não há API própria de busca/paginação neste app.
+
+## Cabeçalho e ordenação compartilhados
+- `ListagemApp.tsx` utiliza os componentes compartilhados `frontend/src/components/CabecalhoListagem.tsx` (variante `blue`, largura `padrao`, link **Voltar ao Portal** a partir de `initialData.urls.portal_home` e ação principal **Nova OS** como link), `frontend/src/components/ColunaOrdenavel.tsx` (com `aria-sort` apenas na coluna ativa) e `frontend/src/utils/useOrdenacaoTabela.ts`.
+- **Ordenação inicial:** número da OS crescente (`numero`, `asc`); demais colunas também iniciam em `asc` ao serem selecionadas.
+- **Responsabilidades mantidas na tela:** comparadores locais em pt-BR (com tratamento de nulos e ordenação numérica natural), busca, filtros por cliente/tipo, KPIs dinâmicos, alternância tabela/cards, dropdown de serviços e confirmação de exclusão.
 

@@ -1,7 +1,4 @@
 import {
-  ArrowDown,
-  ArrowUp,
-  ArrowUpDown,
   ChevronLeft,
   ChevronRight,
   Eye,
@@ -9,6 +6,7 @@ import {
   Pencil,
   Trash2,
 } from 'lucide-react'
+import { ColunaOrdenavel } from '../../../../components/ColunaOrdenavel'
 import type { SortDirection, SortField } from '../../hooks/catalogo/useMateriaisCatalogo'
 import type { MaterialItem } from '../../types'
 
@@ -59,17 +57,6 @@ export function TabelaMateriais({
   paginasVisiveis,
   onPaginaChange,
 }: TabelaMateriaisProps) {
-  function renderSortIcon(field: SortField) {
-    if (sortField !== field) {
-      return <ArrowUpDown className="h-3.5 w-3.5 text-slate-400" />
-    }
-    return sortDir === 'asc' ? (
-      <ArrowUp className="h-3.5 w-3.5 text-rose-600" />
-    ) : (
-      <ArrowDown className="h-3.5 w-3.5 text-rose-600" />
-    )
-  }
-
   return (
     <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
       {materiaisFiltradosTotal === 0 ? (
@@ -99,70 +86,63 @@ export function TabelaMateriais({
             <table className="w-full divide-y divide-slate-200 text-left text-sm">
               <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
                 <tr>
-                  <th className="w-9 px-3 py-3">
+                  <th scope="col" className="w-9 px-3 py-3">
                     <input
                       type="checkbox"
                       checked={todosVisiveisSelecionados}
                       onChange={onToggleSelecionarTodos}
                       className="h-4 w-4 rounded border-slate-300 accent-rose-600"
                       title="Selecionar todos desta página"
+                      aria-label="Selecionar todos os materiais desta página"
                     />
                   </th>
-                  <th className="px-2.5 py-3">
-                    <button
-                      type="button"
-                      onClick={() => onSort('codigo_material')}
-                      className="inline-flex items-center gap-1 hover:text-slate-900"
-                    >
-                      Código {renderSortIcon('codigo_material')}
-                    </button>
-                  </th>
-                  <th className="px-2.5 py-3">
-                    <button
-                      type="button"
-                      onClick={() => onSort('nome')}
-                      className="inline-flex items-center gap-1 hover:text-slate-900"
-                    >
-                      Material {renderSortIcon('nome')}
-                    </button>
-                  </th>
-                  <th className="px-2.5 py-3">
-                    <button
-                      type="button"
-                      onClick={() => onSort('tipo_display')}
-                      className="inline-flex items-center gap-1 hover:text-slate-900"
-                    >
-                      Tipo / Família {renderSortIcon('tipo_display')}
-                    </button>
-                  </th>
-                  <th className="px-2.5 py-3">
-                    <button
-                      type="button"
-                      onClick={() => onSort('fornecedor_nome')}
-                      className="inline-flex items-center gap-1 hover:text-slate-900"
-                    >
-                      Fornecedor {renderSortIcon('fornecedor_nome')}
-                    </button>
-                  </th>
-                  <th className="px-2.5 py-3 text-right">
-                    <button
-                      type="button"
-                      onClick={() => onSort('preco')}
-                      className="inline-flex items-center gap-1 hover:text-slate-900"
-                    >
-                      Preço {renderSortIcon('preco')}
-                    </button>
-                  </th>
-                  <th className="px-2.5 py-3">
-                    <button
-                      type="button"
-                      onClick={() => onSort('ativo')}
-                      className="inline-flex items-center gap-1 hover:text-slate-900"
-                    >
-                      Status {renderSortIcon('ativo')}
-                    </button>
-                  </th>
-                  <th className="sticky right-0 bg-slate-50 px-3 py-3 text-right shadow-[-6px_0_8px_-6px_rgba(15,23,42,0.12)]">
+                  <ColunaOrdenavel
+                    rotulo="Código"
+                    direcao={sortField === 'codigo_material' ? sortDir : null}
+                    onOrdenar={() => onSort('codigo_material')}
+                    variante="rose"
+                    compacta
+                  />
+                  <ColunaOrdenavel
+                    rotulo="Material"
+                    direcao={sortField === 'nome' ? sortDir : null}
+                    onOrdenar={() => onSort('nome')}
+                    variante="rose"
+                    compacta
+                  />
+                  <ColunaOrdenavel
+                    rotulo="Tipo / Família"
+                    direcao={sortField === 'tipo_display' ? sortDir : null}
+                    onOrdenar={() => onSort('tipo_display')}
+                    variante="rose"
+                    compacta
+                  />
+                  <ColunaOrdenavel
+                    rotulo="Fornecedor"
+                    direcao={sortField === 'fornecedor_nome' ? sortDir : null}
+                    onOrdenar={() => onSort('fornecedor_nome')}
+                    variante="rose"
+                    compacta
+                  />
+                  <ColunaOrdenavel
+                    rotulo="Preço"
+                    direcao={sortField === 'preco' ? sortDir : null}
+                    onOrdenar={() => onSort('preco')}
+                    alinhamento="right"
+                    variante="rose"
+                    compacta
+                  />
+                  <ColunaOrdenavel
+                    rotulo="Status"
+                    direcao={sortField === 'ativo' ? sortDir : null}
+                    onOrdenar={() => onSort('ativo')}
+                    variante="rose"
+                    compacta
+                  />
+                  <th
+                    scope="col"
+                    className="sticky right-0 bg-slate-50 px-3 py-3 text-right shadow-[-6px_0_8px_-6px_rgba(15,23,42,0.12)]"
+                  >
                     Ações
                   </th>
                 </tr>
@@ -212,6 +192,11 @@ export function TabelaMateriais({
                       <div className="truncate font-semibold text-slate-900" title={m.nome}>
                         {m.nome}
                       </div>
+                      {m.familia_nome && (
+                        <div className="mt-0.5 truncate text-[11px] font-medium text-rose-700" title={m.familia_nome}>
+                          Modelo: {m.familia_nome}
+                        </div>
+                      )}
                       {m.descricao && (
                         <div className="truncate text-xs text-slate-400" title={m.descricao}>
                           {m.descricao}

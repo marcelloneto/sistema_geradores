@@ -45,7 +45,7 @@ Prefixo global: /operacao/.
 - **operacao/templatetags/formatadores.py:** filtro decimal_input para preparar números em campos HTML.
 - **operacao/tests.py:** scaffold sem testes específicos no estado atual.
 - **operacao/templates/operacao/base.html:** layout Bootstrap, cabeçalho e controles gerais de edição.
-- **operacao/templates/operacao/home.html:** gestão/detalhe de OS selecionada; inclui modais de usina/máquina e script de escopo.
+- **operacao/templates/operacao/home.html:** gestão/detalhe de OS selecionada; inclui modais de usina/máquina e script de escopo. A Visão geral de Projetos reutiliza o resumo e seus estilos de `partials/resumo_os.html`, `partials/resumo_os_assets.html` e `static/operacao/css/resumo_os.css`. O link da Visão geral usa `editar=1` para abrir o formulário existente.
 - **operacao/templates/operacao/nova_os.html:** formulário dedicado para abrir uma OS; reutiliza os modais e o script de escopo.
 - **operacao/templates/operacao/componentes/input_decimal.html, input_numero.html e input_texto.html:** widgets HTML reutilizáveis para campos de entrada.
 - **operacao/templates/operacao/partials/modal_nova_usina.html** e **modal_nova_maquina.html:** formulários modais de cadastro rápido.

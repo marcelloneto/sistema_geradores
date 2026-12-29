@@ -1,0 +1,5 @@
+{% load static %}
+{% if request.navegacao_projeto %}
+  <link rel="stylesheet" href="{% static 'portal/projetos/projetos.css' %}?v=7">
+  <script src="{% static 'portal/projetos/navegacao.js' %}?v=4" defer></script>
+{% endif %}

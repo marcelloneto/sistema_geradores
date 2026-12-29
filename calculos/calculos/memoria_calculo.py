@@ -11,6 +11,7 @@ from __future__ import annotations
 from decimal import Decimal, InvalidOperation, ROUND_DOWN
 from typing import Any
 
+from calculos.calculos.isolacao_entre_colunas import EXCEDENTE_POR_EXTREMIDADE_MM
 from calculos.calculos.isolacao_transposicao import (
     LARGURA_TIRA_TRANSPOSICAO_MM,
     formatar_metros_transposicao,
@@ -658,16 +659,17 @@ def _rotulo_fonte_altura_entre_colunas(fonte: Any) -> str:
     return "altura interna do feixe na parte reta (geometria Roebel)"
 
 
-def _sub_comprimento_entre_colunas(comp_mm: Any, cotas: Any) -> str:
-    if isinstance(cotas, dict):
-        partes = []
-        for chave in ("L", "A", "B", "C", "D"):
-            val = _dec(cotas.get(chave))
-            if val is not None:
-                partes.append(f"{chave} {_fmt(val)}")
-        if partes:
-            return f"{' + '.join(partes)} = {_fmt(comp_mm)} mm"
-    return f"{_fmt(comp_mm)} mm (L + A + B + C + D)"
+def _passo_comprimento_entre_colunas(comp_mm: Any, cotas: Any, prefixo: str = "") -> dict[str, str]:
+    parte_reta_mm = _attr(cotas, "L")
+    excedente = _fmt(EXCEDENTE_POR_EXTREMIDADE_MM, 0)
+    substituicao = f"{_fmt(comp_mm)} mm"
+    if parte_reta_mm is not None:
+        substituicao = f"{_fmt(parte_reta_mm)} mm + {excedente} mm + {excedente} mm = {substituicao}"
+    return _passo(
+        f"{prefixo}Comprimento de cada tira",
+        f"Parte reta (L) + {excedente} mm em cada extremidade",
+        substituicao,
+    )
 
 
 def _memoria_iso_entre_colunas(lado: Any, res: dict) -> dict:
@@ -698,7 +700,7 @@ def _memoria_iso_entre_colunas(lado: Any, res: dict) -> dict:
     m_margem = _dec(_attr(res, "metros_total_margem")) or Decimal("0")
 
     obs_regra = (
-        "1 tira por barra ao longo do comprimento total (L + A + B + C + D), "
+        "1 tira por barra ao longo da parte reta, com excedente em cada extremidade, "
         "com perda transversal fixa de 5% apenas na largura de corte. "
         "Sem perda de 2 m por peça, sem arredondamento comercial por rolo e sempre em metros lineares."
     )
@@ -757,11 +759,7 @@ def _memoria_iso_entre_colunas(lado: Any, res: dict) -> dict:
             "Altura do feixe na parte reta × 1,05",
             f"{_fmt(altura_mm)} mm ({_rotulo_fonte_altura_entre_colunas(fonte_altura)}) × 1,05 = {_fmt(largura_corte)} mm",
         ),
-        _passo(
-            "Comprimento de cada tira (barra inteira com pontas)",
-            "Parte reta L + Cabeceira A + Cabeceira B + Ponta Inf. C + Ponta Sup. D",
-            _sub_comprimento_entre_colunas(comp_tira, cotas),
-        ),
+        _passo_comprimento_entre_colunas(comp_tira, cotas),
         _passo(
             "Rendimento transversal por comprimento (piso)",
             "piso(Largura útil do rolo ÷ Largura reservada para corte)",
@@ -897,11 +895,7 @@ def _memoria_consolidada_iso_entre_colunas(cons_col: dict) -> dict:
                 "Altura do feixe na parte reta × 1,05",
                 f"{_fmt(altura_mm)} mm ({_rotulo_fonte_altura_entre_colunas(fonte_altura)}) × 1,05 = {_fmt(largura_corte)} mm",
             ),
-            _passo(
-                f"{prefixo}Comprimento de cada tira (barra inteira com pontas)",
-                "Parte reta L + Cabeceira A + Cabeceira B + Ponta Inf. C + Ponta Sup. D",
-                _sub_comprimento_entre_colunas(comp_tira, cotas),
-            ),
+            _passo_comprimento_entre_colunas(comp_tira, cotas, prefixo),
             _passo(
                 f"{prefixo}Rendimento transversal por comprimento (piso)",
                 "piso(Largura útil do rolo ÷ Largura reservada para corte)",
@@ -1041,6 +1035,81 @@ def _memoria_iso_espiras(lado: Any, res: dict) -> dict:
     return {"titulo": "Cálculo da isolação entre espiras", "passos": passos, "observacao": observacao}
 
 
+def _passos_parede_isolacao_principal(res: dict, prefixo: str = "") -> tuple[list[dict[str, str]], str | None]:
+    """Monta os passos de processo, classificação da fita, compactação e camadas da isolação principal."""
+    parede = _dec(_attr(res, "parede_projeto_mm"))
+    esp_nom = _dec(_attr(res, "espessura_nominal_fita_mm"))
+    if parede is None or esp_nom is None:
+        return [], None
+
+    pref = f"{prefixo} — " if prefixo else ""
+    proc_label = _attr(res, "processo_impregnacao_label") or "Não definido"
+    por_fita = _attr(res, "trecho_isolacao") == "Cabeceiras"
+    fita_mat = _attr(res, "material")
+    fita_nome = _attr(fita_mat, "nome") or "Fita"
+    fita_tipo_label = _attr(res, "tipo_fita_isolante_label") or "Não classificada"
+    sobrep = _dec(_attr(res, "sobreposicao_pct")) or _dec(_attr(_attr(res, "base_calculo"), "sobreposicao_pct")) or Decimal("0")
+    esp_camada = _dec(_attr(res, "espessura_por_camada_mm"))
+    meta_nom = _dec(_attr(res, "meta_nominal_mm"))
+    camadas = int(_attr(res, "n_camadas") or _attr(_attr(res, "base_calculo"), "camadas") or 0)
+    esp_aplicada = _dec(_attr(res, "espessura_nominal_aplicada_mm"))
+    esp_final = _dec(_attr(res, "espessura_final_estimada_mm"))
+    excedente = _dec(_attr(res, "excedente_parede_mm"))
+    provisorio = bool(_attr(res, "provisorio"))
+    tem_compactacao = _attr(res, "fator_compactacao") is not None
+    comp_label = _attr(res, "compactacao_texto")
+    dados_fita = f"Fita: {fita_nome} ({fita_tipo_label}) | Compactação: {comp_label}"
+    passos: list[dict[str, str]] = [
+        _passo(
+            f"{pref}Fita das cabeceiras" if por_fita else f"{pref}Processo de impregnação e fita",
+            "Classificação da fita e fator de compactação" if por_fita else "Processo efetivo, classificação da fita e fator de compactação",
+            dados_fita if por_fita else f"Processo: {proc_label} | {dados_fita}",
+        ),
+        _passo(
+            f"{pref}Espessura nominal aplicada por camada",
+            "Espessura nominal da fita ÷ (1 − Sobreposição em fração)",
+            f"{_fmt(esp_nom, 3)} mm ÷ (1 − {_fmt(sobrep)}% ÷ 100) = {_fmt(esp_camada, 3)} mm/camada",
+        ),
+    ]
+
+    if tem_compactacao:
+        passos.append(_passo(
+            f"{pref}Meta nominal antes da compactação (65%)",
+            "Parede de projeto ÷ 0,65",
+            f"{_fmt(parede)} mm ÷ 0,65 = {_fmt(meta_nom)} mm",
+        ))
+    else:
+        passos.append(_passo(
+            f"{pref}Meta nominal de parede",
+            "Parede de projeto (provisório sem compactação)" if provisorio else "Parede de projeto (compactação: Não aplicável)",
+            f"{_fmt(parede)} mm",
+        ))
+
+    passos.append(_passo(
+        f"{pref}Camadas inteiras a aplicar",
+        "Arredondar para cima (Meta nominal ÷ Espessura nominal por camada)",
+        f"teto({_fmt(meta_nom)} mm ÷ {_fmt(esp_camada, 3)} mm) = {_fmt(camadas, 0)} camada(s)",
+    ))
+
+    if tem_compactacao:
+        passos.append(_passo(
+            f"{pref}Espessura nominal aplicada e estimativa final",
+            "Total nominal = Camadas × Espessura por camada; Final estimada = Total nominal × 0,65",
+            f"{_fmt(camadas, 0)} × {_fmt(esp_camada, 3)} mm = {_fmt(esp_aplicada)} mm nominais → "
+            f"× 0,65 = {_fmt(esp_final)} mm finais (excedente de +{_fmt(excedente)} mm sobre {_fmt(parede)} mm de projeto)",
+        ))
+    else:
+        passos.append(_passo(
+            f"{pref}Espessura nominal aplicada e estimativa final",
+            "Camadas × Espessura por camada (provisório)" if provisorio else "Camadas × Espessura por camada (compactação: Não aplicável)",
+            f"{_fmt(camadas, 0)} × {_fmt(esp_camada, 3)} mm = {_fmt(esp_final)} mm "
+            f"(excedente de +{_fmt(excedente)} mm sobre {_fmt(parede)} mm de projeto)",
+        ))
+
+    obs_prov = _attr(res, "aviso_provisorio") if provisorio else None
+    return passos, obs_prov
+
+
 def _memoria_fita(titulo: str, lado: Any, res: dict, is_multiespira: bool) -> dict:
     n_pecas, sing, plur = _pecas_lado(lado, is_multiespira)
     fator = _fator_lado(lado)
@@ -1061,7 +1130,9 @@ def _memoria_fita(titulo: str, lado: Any, res: dict, is_multiespira: bool) -> di
     )
     rolos_margem = _attr(res, "rolos_total_margem")
 
+    passos_parede, obs_parede = _passos_parede_isolacao_principal(res)
     passos_geom = [
+        *passos_parede,
         _passo(
             "Avanço efetivo por volta",
             "Largura da fita × (1 − Sobreposição ÷ 100)",
@@ -1096,7 +1167,7 @@ def _memoria_fita(titulo: str, lado: Any, res: dict, is_multiespira: bool) -> di
             kg_calc=_attr(res, "kg_total"),
             kg_margem=_attr(res, "kg_total_margem"),
         )
-        return {"titulo": f"Cálculo de {titulo.lower()}", "passos": passos, "observacao": None}
+        return {"titulo": f"Cálculo de {titulo.lower()}", "passos": passos, "observacao": obs_parede}
 
     if _attr(res, "politica_rolos") == POLITICA_ROLOS_PERDA_FIXA:
         passos, observacao = _passos_fita_politica_perda(
@@ -1108,7 +1179,8 @@ def _memoria_fita(titulo: str, lado: Any, res: dict, is_multiespira: bool) -> di
             fator=fator,
             comp_rolo=comp_rolo,
         )
-        return {"titulo": f"Cálculo de {titulo.lower()}", "passos": passos, "observacao": observacao}
+        obs_final = " ".join(p for p in (obs_parede, observacao) if p) or None
+        return {"titulo": f"Cálculo de {titulo.lower()}", "passos": passos, "observacao": obs_final}
 
     passos = [
         *passos_geom,
@@ -1132,7 +1204,8 @@ def _memoria_fita(titulo: str, lado: Any, res: dict, is_multiespira: bool) -> di
         ))
     else:
         observacao = "Comprimento do rolo (m) não cadastrado no material — quantidade de rolos não calculada."
-    return {"titulo": f"Cálculo de {titulo.lower()}", "passos": passos, "observacao": observacao}
+    obs_final = " ".join(p for p in (obs_parede, observacao) if p) or None
+    return {"titulo": f"Cálculo de {titulo.lower()}", "passos": passos, "observacao": obs_final}
 
 
 def _memoria_armalon(titulo: str, lado: Any, res: dict, is_multiespira: bool) -> dict:
@@ -1396,6 +1469,17 @@ def _memoria_consolidada_fita(
         sub = subgrupos[0]
         comp_rolo = _dec(sub.get("comprimento_rolo_m"))
         passos_base = []
+        obs_parede_cons = None
+        if not is_multiespira:
+            for rot_lado, _, res_lado in entradas:
+                if _attr(res_lado, "parede_projeto_mm") is not None:
+                    p_lado, o_lado = _passos_parede_isolacao_principal(res_lado, prefixo=rot_lado)
+                    passos_base.extend(p_lado)
+                    if o_lado and not obs_parede_cons:
+                        obs_parede_cons = o_lado
+        elif entradas and _attr(entradas[0][2], "parede_projeto_mm") is not None:
+            p_lado, obs_parede_cons = _passos_parede_isolacao_principal(entradas[0][2])
+            passos_base.extend(p_lado)
         if len(partes_q) > 1:
             passos_base.append(_passo(
                 f"Quantidade consolidada de {plur}",
@@ -1415,7 +1499,7 @@ def _memoria_consolidada_fita(
         return {
             "titulo": f"Consolidado — {titulo}",
             "passos": passos,
-            "observacao": observacao,
+            "observacao": " ".join(p for p in (obs_parede_cons, observacao) if p) or None,
         }
 
     # Múltiplos materiais ou comprimentos nominais distintos dentro da mesma finalidade
@@ -1537,7 +1621,12 @@ def anexar_memorias_calculo(
             ("iso_entre_colunas", "resultado_iso_entre_colunas", "Isolação entre colunas", lambda r: _memoria_iso_entre_colunas(lado, r)),
             ("iso_espiras", "resultado_iso_espiras", "Isolação entre espiras", lambda r: _memoria_iso_espiras(lado, r)),
             ("iso_panqueca", "resultado_iso_panqueca", "Isolação da panqueca", lambda r: _memoria_fita("Isolação da panqueca", lado, r, is_multiespira)),
-            ("iso_principal", "resultado_iso_principal", "Isolação principal", lambda r: _memoria_fita("Isolação principal", lado, r, is_multiespira)),
+            ("iso_principal", "resultado_iso_principal", "Isolação principal", lambda r: _memoria_fita(
+                "Isolação principal — Parte reta" if r.get("trecho_isolacao") else "Isolação principal", lado, r, is_multiespira,
+            )),
+            ("iso_principal_cabeceira", "resultado_iso_principal_cabeceira", "Isolação principal — Cabeceiras", lambda r: _memoria_fita(
+                "Isolação principal — Cabeceiras", lado, r, is_multiespira,
+            )),
             ("fita_condutiva", "resultado_fita_condutiva", "Fita condutiva", lambda r: _memoria_fita("Fita condutiva", lado, r, is_multiespira)),
             ("fita_semicondutiva", "resultado_fita_semicondutiva", "Fita semicondutiva", lambda r: _memoria_fita("Fita semicondutiva", lado, r, is_multiespira)),
             ("fita_fibra_vidro", "resultado_fita_fibra_vidro", "Cadarço de fibra de vidro / Fita de acabamento", lambda r: _memoria_fita("Cadarço de fibra de vidro / Fita de acabamento", lado, r, is_multiespira)),
@@ -1588,6 +1677,7 @@ def anexar_memorias_calculo(
             "iso_espiras",
             "iso_panqueca",
             "iso_principal",
+            "iso_principal_cabeceira",
             "fita_condutiva",
             "fita_semicondutiva",
             "fita_fibra_vidro",

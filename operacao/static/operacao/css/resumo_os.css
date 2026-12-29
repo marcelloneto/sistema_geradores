@@ -1,0 +1,42 @@
+.erp-card { background: #fff; border-radius: 12px; padding: 24px; box-shadow: 0 4px 20px rgba(0,0,0,0.04); border: 1px solid #e9ecef; }
+
+.summary-field-box {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 0.7rem;
+    padding: 0.75rem 0.95rem;
+    height: 100%;
+}
+.summary-field-label {
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #64748b;
+    display: block;
+    margin-bottom: 0.2rem;
+}
+.summary-field-value {
+    font-size: 0.96rem;
+    font-weight: 700;
+    color: #0f172a;
+    display: block;
+}
+
+.resumo-os .badge { white-space: normal; text-align: left; overflow-wrap: anywhere; }
+.resumo-os-maquina { background: var(--bs-body-bg); color: var(--bs-body-color); }
+
+html.dark .resumo-os {
+    --bs-body-color: #edf4ff;
+    --bs-body-color-rgb: 237, 244, 255;
+    --bs-body-bg: #162337;
+    --bs-border-color: #32445c;
+    --bs-secondary-color: #b1c1d8;
+    background: var(--bs-body-bg);
+    color: var(--bs-body-color);
+    border-color: var(--bs-border-color);
+}
+html.dark .resumo-os .summary-field-box { background: #0f1928; border-color: var(--bs-border-color); }
+html.dark .resumo-os .summary-field-label { color: var(--bs-secondary-color); }
+html.dark .resumo-os .summary-field-value { color: var(--bs-body-color); }
+html.dark .resumo-os .summary-field-value.text-primary { color: #9ec9ff !important; }

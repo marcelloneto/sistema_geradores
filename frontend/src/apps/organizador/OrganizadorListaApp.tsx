@@ -1,10 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
-  ArrowDown,
-  ArrowLeft,
-  ArrowUp,
-  ArrowUpDown,
   ExternalLink,
   FileText,
   FolderKanban,
@@ -15,11 +11,20 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
+import { CabecalhoListagem } from '../../components/CabecalhoListagem'
+import { ColunaOrdenavel } from '../../components/ColunaOrdenavel'
 import type { OrganizadorListaInitialData } from './types'
 import { correspondeBusca, type ModoBusca } from '../../utils/busca'
+import {
+  useOrdenacaoTabela,
+  type DirecaoOrdenacao,
+} from '../../utils/useOrdenacaoTabela'
 
 type SortField = 'numero_os' | 'descricao' | 'criado_por' | 'criado_em_iso' | 'total_documentos'
-type SortDirection = 'asc' | 'desc'
+
+const DIRECAO_PADRAO_ORGANIZADOR: Partial<Record<SortField, DirecaoOrdenacao>> = {
+  criado_em_iso: 'desc',
+}
 
 const intFmt = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 })
 
@@ -30,8 +35,11 @@ interface Props {
 export function OrganizadorListaApp({ initialData }: Props) {
   const [busca, setBusca] = useState('')
   const [modoBusca, setModoBusca] = useState<ModoBusca>('palavras')
-  const [sortField, setSortField] = useState<SortField>('criado_em_iso')
-  const [sortDir, setSortDir] = useState<SortDirection>('desc')
+  const { sortField, sortDir, handleSort } = useOrdenacaoTabela<SortField>({
+    campoInicial: 'criado_em_iso',
+    direcaoInicial: 'desc',
+    direcaoPadraoPorCampo: DIRECAO_PADRAO_ORGANIZADOR,
+  })
   const searchRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -103,66 +111,27 @@ export function OrganizadorListaApp({ initialData }: Props) {
     }
   }, [ordensFiltradas])
 
-  function handleSort(field: SortField) {
-    if (sortField === field) {
-      setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'))
-    } else {
-      setSortField(field)
-      setSortDir(field === 'criado_em_iso' ? 'desc' : 'asc')
-    }
-  }
-
-  function renderSortIcon(field: SortField) {
-    if (sortField !== field) return <ArrowUpDown className="h-3.5 w-3.5 text-slate-400" />
-    return sortDir === 'asc' ? (
-      <ArrowUp className="h-3.5 w-3.5 text-slate-800" />
-    ) : (
-      <ArrowDown className="h-3.5 w-3.5 text-slate-800" />
-    )
-  }
-
   return (
     <div className="min-h-screen bg-slate-100 text-slate-900">
-      {/* Hero */}
-      <header className="relative overflow-hidden bg-gradient-to-br from-slate-900 via-slate-800 to-slate-700 text-white">
-        <div className="pointer-events-none absolute -right-20 -top-20 h-72 w-72 rounded-full border-[32px] border-white/5" />
-        <div className="mx-auto max-w-7xl px-4 pb-16 pt-7 sm:px-6 lg:px-8">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-slate-400/30 bg-white/10 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-slate-200">
-                <span className="h-2 w-2 rounded-full bg-sky-400 shadow-[0_0_8px_#38bdf8]" />
-                GED &amp; Documentação Técnica • React
-              </div>
-              <h1 className="flex items-center gap-3 text-2xl font-bold tracking-tight sm:text-3xl">
-                <FolderKanban className="h-7 w-7 text-sky-400" />
-                Gestão de Documentos (OS)
-              </h1>
-              <p className="mt-1 text-sm text-slate-300">
-                Controle hierárquico de Conjuntos, Subconjuntos, Itens, Desenhos CAD, PDFs, revisões e prazos.
-              </p>
-            </div>
+      <CabecalhoListagem
+        titulo="Gestão de Documentos (OS)"
+        descricao="Controle hierárquico de Conjuntos, Subconjuntos, Itens, Desenhos CAD, PDFs, revisões e prazos."
+        icone={<FolderKanban className="h-7 w-7" />}
+        voltarHref={initialData.urls.portal_home}
+        variante="slate"
+        largura="padrao"
+        acoes={
+          <a
+            href={initialData.urls.nova_os}
+            className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/90 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900"
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            Criar Nova OS
+          </a>
+        }
+      />
 
-            <div className="flex flex-wrap items-center gap-2.5">
-              <a
-                href={initialData.urls.nova_os}
-                className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-500"
-              >
-                <Plus className="h-4 w-4" />
-                Criar Nova OS
-              </a>
-              <a
-                href={initialData.urls.portal_home}
-                className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-white/15"
-              >
-                <ArrowLeft className="h-4 w-4" />
-                Voltar ao Portal
-              </a>
-            </div>
-          </div>
-        </div>
-      </header>
-
-      <main className="relative z-10 mx-auto -mt-10 max-w-7xl px-4 pb-12 sm:px-6 lg:px-8">
+      <main className="mx-auto mt-4 max-w-7xl px-4 pb-12 sm:mt-6 sm:px-6 lg:px-8">
         {/* KPIs */}
         <section className="mb-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -276,52 +245,40 @@ export function OrganizadorListaApp({ initialData }: Props) {
               <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
                 <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
                   <tr>
-                    <th className="px-4 py-3.5">
-                      <button
-                        type="button"
-                        onClick={() => handleSort('numero_os')}
-                        className="inline-flex items-center gap-1 hover:text-slate-900"
-                      >
-                        Número da OS {renderSortIcon('numero_os')}
-                      </button>
+                    <ColunaOrdenavel
+                      rotulo="Número da OS"
+                      direcao={sortField === 'numero_os' ? sortDir : null}
+                      onOrdenar={() => handleSort('numero_os')}
+                      variante="slate"
+                    />
+                    <ColunaOrdenavel
+                      rotulo="Descrição / Cliente"
+                      direcao={sortField === 'descricao' ? sortDir : null}
+                      onOrdenar={() => handleSort('descricao')}
+                      variante="slate"
+                    />
+                    <ColunaOrdenavel
+                      rotulo="Criado por"
+                      direcao={sortField === 'criado_por' ? sortDir : null}
+                      onOrdenar={() => handleSort('criado_por')}
+                      variante="slate"
+                    />
+                    <ColunaOrdenavel
+                      rotulo="Data de Criação"
+                      direcao={sortField === 'criado_em_iso' ? sortDir : null}
+                      onOrdenar={() => handleSort('criado_em_iso')}
+                      variante="slate"
+                    />
+                    <ColunaOrdenavel
+                      rotulo="Estrutura"
+                      direcao={sortField === 'total_documentos' ? sortDir : null}
+                      onOrdenar={() => handleSort('total_documentos')}
+                      alinhamento="center"
+                      variante="slate"
+                    />
+                    <th scope="col" className="px-4 py-3.5 text-right">
+                      Ações
                     </th>
-                    <th className="px-4 py-3.5">
-                      <button
-                        type="button"
-                        onClick={() => handleSort('descricao')}
-                        className="inline-flex items-center gap-1 hover:text-slate-900"
-                      >
-                        Descrição / Cliente {renderSortIcon('descricao')}
-                      </button>
-                    </th>
-                    <th className="px-4 py-3.5">
-                      <button
-                        type="button"
-                        onClick={() => handleSort('criado_por')}
-                        className="inline-flex items-center gap-1 hover:text-slate-900"
-                      >
-                        Criado por {renderSortIcon('criado_por')}
-                      </button>
-                    </th>
-                    <th className="px-4 py-3.5">
-                      <button
-                        type="button"
-                        onClick={() => handleSort('criado_em_iso')}
-                        className="inline-flex items-center gap-1 hover:text-slate-900"
-                      >
-                        Data de Criação {renderSortIcon('criado_em_iso')}
-                      </button>
-                    </th>
-                    <th className="px-4 py-3.5 text-center">
-                      <button
-                        type="button"
-                        onClick={() => handleSort('total_documentos')}
-                        className="inline-flex items-center gap-1 hover:text-slate-900"
-                      >
-                        Estrutura {renderSortIcon('total_documentos')}
-                      </button>
-                    </th>
-                    <th className="px-4 py-3.5 text-right">Ações</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 bg-white">

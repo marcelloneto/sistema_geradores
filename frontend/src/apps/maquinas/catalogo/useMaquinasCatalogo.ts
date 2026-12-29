@@ -1,4 +1,8 @@
 import { useMemo, useState } from 'react'
+import {
+  useOrdenacaoTabela,
+  type DirecaoOrdenacao,
+} from '../../../utils/useOrdenacaoTabela'
 import type { MaquinaItem } from '../types'
 
 export type SortField =
@@ -10,7 +14,7 @@ export type SortField =
   | 'rotacao_rpm'
   | 'total_os'
 
-export type SortDirection = 'asc' | 'desc'
+export type SortDirection = DirecaoOrdenacao
 export type ViewMode = 'table' | 'cards'
 
 export interface ToastMessage {
@@ -38,8 +42,10 @@ export function useMaquinasCatalogo(maquinasIniciais: MaquinaItem[]) {
   const [clienteFiltro, setClienteFiltro] = useState('')
   const [tipoPlantaFiltro, setTipoPlantaFiltro] = useState('')
   const [tipoFiltro, setTipoFiltro] = useState('')
-  const [sortField, setSortField] = useState<SortField>('numero_serie')
-  const [sortDir, setSortDir] = useState<SortDirection>('asc')
+  const { sortField, sortDir, handleSort } = useOrdenacaoTabela<SortField>({
+    campoInicial: 'numero_serie',
+    direcaoInicial: 'asc',
+  })
   const [viewMode, setViewMode] = useState<ViewMode>('table')
 
   const clientesComContagem = useMemo(() => {
@@ -141,15 +147,6 @@ export function useMaquinasCatalogo(maquinasIniciais: MaquinaItem[]) {
   const temFiltroAtivo = Boolean(
     busca.trim() || clienteFiltro || tipoPlantaFiltro || tipoFiltro
   )
-
-  function handleSort(field: SortField) {
-    if (sortField === field) {
-      setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'))
-    } else {
-      setSortField(field)
-      setSortDir('asc')
-    }
-  }
 
   function limparFiltros() {
     setBusca('')

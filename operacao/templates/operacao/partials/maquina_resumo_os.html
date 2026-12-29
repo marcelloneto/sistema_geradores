@@ -1,0 +1,5 @@
+<a href="{{ prontuario_url }}" {% if not na_visao_geral %}target="_blank" rel="noopener noreferrer"{% endif %} class="badge resumo-os-maquina border px-2.5 py-2 text-decoration-none shadow-xs" style="font-size: 0.82rem;">
+    <i class="bi bi-cpu me-1 text-primary"></i><span class="font-monospace fw-bold">{{ maq.numero_serie }}</span>
+    {% if maq.usina %} • {{ maq.usina.nome }}{% endif %}
+    {% if maq.potencia_kva %} • {{ maq.potencia_kva|floatformat:0 }} kVA{% endif %}
+</a>

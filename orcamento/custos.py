@@ -7,8 +7,12 @@ from calculos.calculos.isolacao_transposicao import (
     rotulo_rolo_exibicao,
 )
 from calculos.calculos.massa_isolacao import obter_metros_por_kg_isolacao
-from calculos.calculos.quimicos import explodir_componentes_quimico
-from materiais.models import Material
+from calculos.calculos.quimicos import (
+    explodir_componentes_quimico,
+    explodir_componentes_quimico_detalhado,
+)
+from materiais.models import Material, ResinaVerniz
+from materiais.services.aptidoes_tecnicas import verificar_parametros_consumo_revestimento
 
 
 def _dec(val, default: str = "0") -> Decimal:
@@ -358,10 +362,38 @@ def _montar_linhas_sistema_quimico(
     detalhe: str = "",
 ) -> list[dict]:
     inst = getattr(material, "instancia_especifica", material)
-    componentes = explodir_componentes_quimico(inst, kg_calc, kg_rec)
+    det = explodir_componentes_quimico_detalhado(inst, kg_calc, kg_rec)
+    if det.get("componentes_pendentes"):
+        preco, un_simbolo = _obter_preco_e_unidade(inst)
+        sem_preco = preco is None
+        return [{
+            "etapa": etapa,
+            "codigo": getattr(inst, "codigo_material", "") or "—",
+            "ncm": getattr(inst, "ncm", "") or "",
+            "nome": getattr(inst, "nome", str(inst)),
+            "fornecedor": getattr(getattr(inst, "fornecedor", None), "nome", "") or "—",
+            "detalhe": det.get("motivo_pendencia") or "Composição pendente de revisão técnica.",
+            "qtd_calc_fmt": f"{fmt_num_br(kg_calc)} kg",
+            "qtd_rec_fmt": f"{fmt_num_br(kg_rec)} kg",
+            "preco_unitario": preco,
+            "unidade_preco": un_simbolo,
+            "preco_unitario_fmt": f"{fmt_moeda_br(preco)} / {un_simbolo}" if (not sem_preco and un_simbolo) else (fmt_moeda_br(preco) if not sem_preco else "—"),
+            "subtotal_calc": None,
+            "subtotal_rec": None,
+            "subtotal_calc_fmt": "—",
+            "subtotal_rec_fmt": "—",
+            "sem_preco": sem_preco,
+            "contabilizado": False,
+            "pendente_tecnico": True,
+            "situacao_tecnica": "provisorio",
+        }]
+
+    componentes = det.get("componentes") or []
     if not componentes:
         return [_montar_linha_peso(etapa, inst, kg_calc, kg_rec, detalhe)]
 
+    # Quando há decomposição válida por componentes, precifica apenas os componentes
+    # (nunca soma o pacote completo + componentes em duplicidade).
     ids = {item.get("material_id") for item in componentes if item.get("material_id")}
     materiais = {}
     if ids:
@@ -392,6 +424,20 @@ def _montar_linhas_sistema_quimico(
             )
         )
     return linhas
+
+
+def _converter_linha_em_pendente_tecnico(linha: dict, motivo: str) -> dict:
+    copia = dict(linha)
+    copia["subtotal_calc"] = None
+    copia["subtotal_rec"] = None
+    copia["subtotal_calc_fmt"] = "—"
+    copia["subtotal_rec_fmt"] = "—"
+    copia["contabilizado"] = False
+    copia["pendente_tecnico"] = True
+    copia["situacao_tecnica"] = "provisorio"
+    if motivo:
+        copia["detalhe"] = motivo
+    return copia
 
 
 def calcular_valores_orcamento(orcamento, calculos: dict | None = None) -> dict:
@@ -508,10 +554,21 @@ def calcular_valores_orcamento(orcamento, calculos: dict | None = None) -> dict:
                     )
                 )
 
-        # 2. Isolação Principal (Prepreg / Mica)
+        # 2. Isolação Principal (Prepreg / Mica seca)
         if _item_no_escopo("isolacao_principal") and mat.isolacao_principal:
             campos_ja_tratados.add("isolacao_principal")
-            if base and getattr(base, "resultado_iso_principal", {}).get("calculavel"):
+            res_iso_p = getattr(base, "resultado_iso_principal", {}) if base else {}
+            if res_iso_p.get("calculavel"):
+                partes_detalhe = []
+                proc_lbl = cons.get("iso_principal_processo_label") or res_iso_p.get("processo_impregnacao_label")
+                if proc_lbl:
+                    partes_detalhe.append(str(proc_lbl))
+                n_cam_iso = res_iso_p.get("n_camadas") or res_iso_p.get("camadas")
+                if n_cam_iso:
+                    partes_detalhe.append(f"{n_cam_iso} cam.")
+                if cons.get("iso_principal_provisorio") or res_iso_p.get("provisorio"):
+                    partes_detalhe.append("Provisório")
+                partes_detalhe.append(f"Sobrep. {fmt_num_br(mat.sobreposicao_iso_principal, 0)}%")
                 itens_quantificados.append(
                     _tag_item(
                         _montar_linha_fita_ou_manta(
@@ -519,7 +576,7 @@ def calcular_valores_orcamento(orcamento, calculos: dict | None = None) -> dict:
                             mat.isolacao_principal,
                             _dec(cons.get("iso_principal_metros_total")),
                             _dec(cons.get("iso_principal_metros_margem")),
-                            f"Sobrep. {fmt_num_br(mat.sobreposicao_iso_principal, 0)}%",
+                            " • ".join(partes_detalhe),
                         ),
                         "isolacao_principal",
                     )
@@ -708,77 +765,131 @@ def calcular_valores_orcamento(orcamento, calculos: dict | None = None) -> dict:
                     )
                 )
 
+        def _adicionar_linhas_quimico(
+            etapa: str,
+            item_id: str,
+            material_obj,
+            kg_calc: Decimal,
+            kg_rec: Decimal,
+            resultado_tec: dict | None = None,
+            verificar_revestimento: bool = False,
+        ) -> None:
+            res_dict = resultado_tec if isinstance(resultado_tec, dict) else {}
+            motivo_bloqueio = ""
+            if res_dict.get("provisorio") or res_dict.get("componentes_pendentes"):
+                motivo_bloqueio = (
+                    res_dict.get("motivo_tecnico")
+                    or "Quantitativo provisório ou composição pendente — custo não fechado."
+                )
+            elif verificar_revestimento and isinstance(material_obj, ResinaVerniz):
+                chk_rev = verificar_parametros_consumo_revestimento(material_obj)
+                if not chk_rev.get("valido_para_compra"):
+                    motivo_bloqueio = chk_rev.get("motivo") or "Parâmetros de compra/conversão do revestimento pendentes."
+
+            linhas_q = _montar_linhas_sistema_quimico(etapa, material_obj, kg_calc, kg_rec)
+            for linha_q in linhas_q:
+                if linha_q.get("pendente_tecnico") or motivo_bloqueio:
+                    itens_complementares.append(
+                        _tag_item(
+                            _converter_linha_em_pendente_tecnico(linha_q, motivo_bloqueio or linha_q.get("detalhe", "")),
+                            item_id,
+                        )
+                    )
+                else:
+                    itens_quantificados.append(_tag_item(linha_q, item_id))
+
         # 7. Verniz Condutivo
         if _item_no_escopo("verniz_condutivo") and mat.verniz_condutivo:
             campos_ja_tratados.add("verniz_condutivo")
-            if base and getattr(base, "resultado_verniz_condutivo", {}).get("calculavel"):
-                for l in _montar_linhas_sistema_quimico(
+            res_verniz = getattr(base, "resultado_verniz_condutivo", {}) if base else {}
+            if res_verniz.get("calculavel"):
+                _adicionar_linhas_quimico(
                     "Verniz Condutivo",
+                    "verniz_condutivo",
                     mat.verniz_condutivo,
                     _dec(cons.get("verniz_condutivo_kg_total")),
                     _dec(cons.get("verniz_condutivo_kg_margem")),
-                ):
-                    itens_quantificados.append(_tag_item(l, "verniz_condutivo"))
+                    resultado_tec=res_verniz,
+                    verificar_revestimento=True,
+                )
 
         # 8. Consolidação de Condutores
         if _item_no_escopo("consolidacao_condutores") and mat.consolidacao_condutores:
             campos_ja_tratados.add("consolidacao_condutores")
-            if base and getattr(base, "resultado_resina_consolidacao", {}).get("calculavel"):
-                for l in _montar_linhas_sistema_quimico(
+            res_cons = getattr(base, "resultado_resina_consolidacao", {}) if base else {}
+            if res_cons.get("calculavel"):
+                _adicionar_linhas_quimico(
                     "Consolidação de Condutores",
+                    "consolidacao_condutores",
                     mat.consolidacao_condutores,
                     _dec(cons.get("resina_consolidacao_kg_total")),
                     _dec(cons.get("resina_consolidacao_kg_margem")),
-                ):
-                    itens_quantificados.append(_tag_item(l, "consolidacao_condutores"))
+                    resultado_tec=res_cons,
+                )
 
         # 9. Resina de Impregnação
-        if _item_no_escopo("resina_impregnacao") and mat.resina_impregnacao:
+        processo_impregnacao_ativo = str(
+            ((calculos or {}).get("impregnacao") or {}).get("processo_efetivo") or ""
+        )
+        if processo_impregnacao_ativo == "resin_rich":
+            # Resin Rich omite resina de impregnação separada sem apagar o registro salvo nem tocar consolidação
             campos_ja_tratados.add("resina_impregnacao")
-            if base and getattr(base, "resultado_resina_cy", {}).get("calculavel"):
-                for l in _montar_linhas_sistema_quimico(
+        elif _item_no_escopo("resina_impregnacao") and mat.resina_impregnacao:
+            res_cy = getattr(base, "resultado_resina_cy", {}) if base else {}
+            if res_cy.get("calculavel") and not res_cy.get("omitido_por_processo"):
+                campos_ja_tratados.add("resina_impregnacao")
+                _adicionar_linhas_quimico(
                     "Resina de Impregnação",
+                    "resina_impregnacao",
                     mat.resina_impregnacao,
                     _dec(cons.get("resina_cy_kg_total")),
                     _dec(cons.get("resina_cy_kg_margem")),
-                ):
-                    itens_quantificados.append(_tag_item(l, "resina_impregnacao"))
+                    resultado_tec=res_cy,
+                )
+            elif not res_cy.get("quantidade_pendente"):
+                campos_ja_tratados.add("resina_impregnacao")
 
         # 10. Resina / Tinta de Acabamento
         if _item_no_escopo("resina_acabamento") and mat.resina_acabamento:
             campos_ja_tratados.add("resina_acabamento")
-            if base and getattr(base, "resultado_resina_f", {}).get("calculavel"):
-                for l in _montar_linhas_sistema_quimico(
+            res_f = getattr(base, "resultado_resina_f", {}) if base else {}
+            if res_f.get("calculavel"):
+                _adicionar_linhas_quimico(
                     "Resina de acabamento",
+                    "resina_acabamento",
                     mat.resina_acabamento,
                     _dec(cons.get("resina_f_kg_total")),
                     _dec(cons.get("resina_f_kg_margem")),
-                ):
-                    itens_quantificados.append(_tag_item(l, "resina_acabamento"))
+                    resultado_tec=res_f,
+                )
 
         # Tinta de acabamento (calculo separado da resina de acabamento).
         if _item_no_escopo("tinta_acabamento") and mat.tinta_acabamento:
             campos_ja_tratados.add("tinta_acabamento")
-            if base and getattr(base, "resultado_tinta", {}).get("calculavel"):
-                for linha in _montar_linhas_sistema_quimico(
+            res_tinta = getattr(base, "resultado_tinta", {}) if base else {}
+            if res_tinta.get("calculavel"):
+                _adicionar_linhas_quimico(
                     "Tinta",
+                    "tinta_acabamento",
                     mat.tinta_acabamento,
                     _dec(cons.get("tinta_kg_total")),
                     _dec(cons.get("tinta_kg_margem")),
-                ):
-                    itens_quantificados.append(_tag_item(linha, "tinta_acabamento"))
+                    resultado_tec=res_tinta,
+                )
 
         # 11. Massa Condutiva
         if _item_no_escopo("massa_condutiva") and mat.massa_condutiva:
             campos_ja_tratados.add("massa_condutiva")
-            if base and getattr(base, "resultado_massa_condutiva", {}).get("calculavel"):
-                for l in _montar_linhas_sistema_quimico(
+            res_massa = getattr(base, "resultado_massa_condutiva", {}) if base else {}
+            if res_massa.get("calculavel"):
+                _adicionar_linhas_quimico(
                     "Massa Condutiva",
+                    "massa_condutiva",
                     mat.massa_condutiva,
                     _dec(cons.get("massa_condutiva_total_kg")),
                     _dec(cons.get("massa_condutiva_total_margem")),
-                ):
-                    itens_quantificados.append(_tag_item(l, "massa_condutiva"))
+                    resultado_tec=res_massa,
+                )
 
         # 12. Vareta de Solda / Brasagem
         if _item_no_escopo("material_solda") and mat.material_solda:
@@ -869,6 +980,12 @@ def calcular_valores_orcamento(orcamento, calculos: dict | None = None) -> dict:
         ("sensor", "Sensor de Temperatura"),
     ]
     if mat:
+        # Mesmo se o status do compilador não for "ok", Resin Rich não gera linha de resina de impregnação
+        if str(((calculos or {}).get("impregnacao") or {}).get("processo_efetivo") or "") == "resin_rich":
+            campos_ja_tratados.add("resina_impregnacao")
+        elif getattr(orcamento, "processo_impregnacao", "") == "resin_rich":
+            campos_ja_tratados.add("resina_impregnacao")
+
         itens_manuais = getattr(mat, "itens_manuais", None) or {}
         coef_seg = _dec(getattr(mat, "coeficiente_seguranca_bobinas", None), "1")
         if coef_seg < Decimal("1"):
@@ -1178,6 +1295,7 @@ def calcular_valores_orcamento(orcamento, calculos: dict | None = None) -> dict:
 
     qtd_sem_preco = sum(1 for i in todos_itens if i["sem_preco"])
     qtd_precificados = sum(1 for i in todos_itens if not i["sem_preco"])
+    qtd_pendentes_tecnicos = sum(1 for i in todos_itens if i.get("pendente_tecnico"))
 
     return {
         "itens_quantificados": itens_quantificados,
@@ -1189,6 +1307,8 @@ def calcular_valores_orcamento(orcamento, calculos: dict | None = None) -> dict:
         "total_itens": len(todos_itens),
         "qtd_precificados": qtd_precificados,
         "qtd_sem_preco": qtd_sem_preco,
+        "qtd_pendentes_tecnicos": qtd_pendentes_tecnicos,
+        "subtotal_parcial": qtd_pendentes_tecnicos > 0,
         "tem_sem_preco": qtd_sem_preco > 0,
         "total_calculado": total_calc,
         "total_calculado_fmt": fmt_moeda_br(total_calc) if itens_quantificados else "—",

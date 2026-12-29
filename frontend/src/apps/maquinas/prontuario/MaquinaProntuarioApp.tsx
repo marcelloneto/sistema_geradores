@@ -1,3 +1,4 @@
+import { useAvisoSaida } from '../../../utils/useAvisoSaida'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, CheckCircle2, Loader2, Save } from 'lucide-react'
 import { BobinagemView } from './components/BobinagemView'
@@ -12,6 +13,7 @@ import {
   getCookie,
   isMultiespirasBobinado,
   normalizeDecimalValue,
+  mostrarCampoResinaImpregnacao,
   splitSectionFields,
   type ToastMessage,
 } from './helpers'
@@ -19,6 +21,7 @@ import type {
   BobinaVariacao,
   BobinagemCalculos,
   CableGroupKey,
+  FieldOption,
   FixacaoCura,
   PerifericoCable,
   PerifericoShim,
@@ -33,6 +36,9 @@ interface Props {
 
 export function MaquinaProntuarioApp({ initialData }: Props) {
   const [tabs, setTabs] = useState<ProntuarioTab[]>(initialData.tabs)
+  const [catalogoMateriais, setCatalogoMateriais] = useState<Record<string, FieldOption[]>>(
+    initialData.catalogo_materiais || {}
+  )
   const [activeTabId, setActiveTabId] = useState<string>(initialData.active_tab || 'dados_gerais')
   const [bobinagemCalculos, setBobinagemCalculos] = useState<BobinagemCalculos>(
     initialData.bobinagem_calculos
@@ -98,6 +104,11 @@ export function MaquinaProntuarioApp({ initialData }: Props) {
   const estadoAtualModal = JSON.stringify([
     modalValues, modalCables, modalShims, modalFixacoes, modalVariacoesBobina, modalBarrasIguais,
   ])
+  const temEdicaoPendente = bobinagemDirty || Boolean(
+    editingSection && estadoAtualModal !== estadoInicialModalRef.current
+  ) || salvandoModal || salvandoBobinagem
+  useAvisoSaida(temEdicaoPendente)
+
   const fecharModalSecao = useCallback(() => {
     if (salvandoModal) return
     if (estadoAtualModal !== estadoInicialModalRef.current &&
@@ -137,7 +148,7 @@ export function MaquinaProntuarioApp({ initialData }: Props) {
   function trocarAba(tab: ProntuarioTab) {
     setActiveTabId(tab.id)
     if (tab.url && window.location.pathname !== tab.url) {
-      window.history.replaceState({}, '', tab.url)
+      window.history.replaceState({}, '', tab.url + window.location.search)
     }
   }
 
@@ -167,10 +178,14 @@ export function MaquinaProntuarioApp({ initialData }: Props) {
 
   function atualizarTabsNoEstado(
     updatedTabs: ProntuarioTab[],
-    updatedCalc?: BobinagemCalculos
+    updatedCalc?: BobinagemCalculos,
+    updatedCatalogo?: Record<string, FieldOption[]>
   ) {
     const byId = new Map(updatedTabs.map((t) => [t.id, t]))
     setTabs((prev) => prev.map((t) => byId.get(t.id) || t))
+    if (updatedCatalogo && Object.keys(updatedCatalogo).length > 0) {
+      setCatalogoMateriais((prev) => ({ ...prev, ...updatedCatalogo }))
+    }
     if (updatedCalc) {
       setBobinagemCalculos(updatedCalc)
     }
@@ -206,7 +221,7 @@ export function MaquinaProntuarioApp({ initialData }: Props) {
         setToast({ type: 'error', text: data.error || 'Erro ao atualizar opção de barras.' })
         return
       }
-      atualizarTabsNoEstado(data.tabs_atualizadas || [data.tab], data.bobinagem_calculos)
+      atualizarTabsNoEstado(data.tabs_atualizadas || [data.tab], data.bobinagem_calculos, data.catalogo_materiais)
       setToast({
         type: 'success',
         text: novoValor
@@ -257,6 +272,11 @@ export function MaquinaProntuarioApp({ initialData }: Props) {
         : []),
     ].filter((field) => {
       if (dynamicHiddenFields.has(field.name)) return false
+      if (
+        editingSection.section.id === 'isolacao_barras' &&
+        field.name === 'resina_impregnacao' &&
+        !mostrarCampoResinaImpregnacao(editingSection.section, String(modalValues.processo_impregnacao ?? ''))
+      ) return false
       if (editingSection.section.id === "bobinado" && modalValues.tipo_bobina === "multiespiras" &&
           modalValues.tipo_bobinado === "cavalete" && ["possui_varios_tamanhos_bobina", "passo", "numero_bobinas"].includes(field.name)) return false
       if (usarVariacoesPassos && field.name === "passo") return false
@@ -291,6 +311,13 @@ export function MaquinaProntuarioApp({ initialData }: Props) {
     if (editingSection.tabId === 'fabricacao' && editingSection.section.id === 'fixacoes_cura_isolacao') {
       payloadFields.fixacoes_cura_isolacao = modalFixacoes
     }
+    if (
+      editingSection.tabId === 'fabricacao' &&
+      editingSection.section.id === 'isolacao_barras' &&
+      'outra_posicao_isolacao_principal' in modalValues
+    ) {
+      payloadFields.outra_posicao_isolacao_principal = modalValues.outra_posicao_isolacao_principal ?? ''
+    }
     if (usarVariacoesPassos) {
       payloadFields.variacoes_bobina = modalVariacoesBobina.map(({ id, passo, quantidade }) => ({
         id, passo, quantidade,
@@ -323,13 +350,36 @@ export function MaquinaProntuarioApp({ initialData }: Props) {
         setToast({ type: "error", text: "Resposta inv\u00e1lida do servidor ao salvar a se\u00e7\u00e3o." })
         return
       }
-      atualizarTabsNoEstado(data.tabs_atualizadas || [data.tab], data.bobinagem_calculos)
+      atualizarTabsNoEstado(data.tabs_atualizadas || [data.tab], data.bobinagem_calculos, data.catalogo_materiais)
       setEditingSection(null)
       setToast({ type: 'success', text: data.mensagem || 'Seção atualizada com sucesso.' })
     } catch {
       setToast({ type: 'error', text: 'Erro de comunicação ao salvar a seção.' })
     } finally {
       setSalvandoModal(false)
+    }
+  }
+
+  async function salvarCopiaMateriaisFabricacao(etapa: string, ativo: boolean) {
+    try {
+      const resp = await fetch(initialData.urls.api_salvar_secao, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          tab_id: 'fabricacao', posicao: 'fundo',
+          fields: { copiar_etapa_topo: { etapa, ativo } },
+        }),
+      })
+      const data = await resp.json()
+      if (!resp.ok) {
+        setToast({ type: 'error', text: data.error || 'Não foi possível salvar a cópia dos materiais.' })
+        return
+      }
+      atualizarTabsNoEstado(data.tabs_atualizadas, data.bobinagem_calculos, data.catalogo_materiais)
+      setToast({ type: 'success', text: ativo ? 'Materiais copiados do Topo.' : 'Edição dos materiais de Fundo liberada.' })
+    } catch {
+      setToast({ type: 'error', text: 'Erro de comunicação ao salvar a cópia dos materiais.' })
     }
   }
 
@@ -432,10 +482,12 @@ export function MaquinaProntuarioApp({ initialData }: Props) {
       })
       const data = await resp.json()
       if (!resp.ok) {
-        setToast({ type: 'error', text: data.error || 'Erro ao salvar materiais de bobinagem.' })
+        const erroSobressalentes = data.errors?.sobressalente_barras?.[0] ||
+          data.errors?.sobressalente_barras_fundo?.[0] || data.errors?.sobressalente_barras_topo?.[0]
+        setToast({ type: 'error', text: erroSobressalentes ? `Sobressalentes: ${erroSobressalentes}` : (data.error || 'Erro ao salvar materiais de bobinagem.') })
         return
       }
-      atualizarTabsNoEstado(data.tabs_atualizadas || [data.tab], data.bobinagem_calculos)
+      atualizarTabsNoEstado(data.tabs_atualizadas || [data.tab], data.bobinagem_calculos, data.catalogo_materiais)
       setToast({ type: 'success', text: 'Materiais de bobinagem salvos com sucesso.' })
     } catch {
       setToast({ type: 'error', text: 'Erro de comunicação ao salvar bobinagem.' })
@@ -502,6 +554,7 @@ export function MaquinaProntuarioApp({ initialData }: Props) {
             activeTab={activeTab}
             posicao={fabricacaoPosAtiva}
             onPosicaoChange={setFabricacaoPosAtiva}
+            onCopiarMateriais={salvarCopiaMateriaisFabricacao}
             onAlternarBarrasIguais={alternarBarrasIguaisDireto}
             onEditarSecao={abrirModalSecao}
           />
@@ -513,6 +566,7 @@ export function MaquinaProntuarioApp({ initialData }: Props) {
             bobinagemByPos={bobinagemByPos}
             copiarTopoMap={copiarTopoMap}
             bobinagemCalculos={bobinagemCalculos}
+            catalogoMateriais={catalogoMateriais}
             onSelecionarPosicao={(pos) => {
               setBobPosAtiva(pos)
               dispararRecalculoBobinagem(pos, bobinagemByPos[pos] || {})
@@ -531,6 +585,7 @@ export function MaquinaProntuarioApp({ initialData }: Props) {
 
       <EditarSecaoModal
         editingSection={editingSection}
+        catalogoMateriais={catalogoMateriais}
         modalValues={modalValues}
         setModalValues={setModalValues}
         modalBarrasIguais={modalBarrasIguais}

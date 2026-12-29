@@ -44,6 +44,10 @@ A implementação está integrada: o app consta em INSTALLED_APPS, as URLs estã
   - **Salvar no arquivo** (somente rotação) gera temporários exclusivos (`.edit-<id>-<token>.tmp` e `.edit-thumb-<id>-<token>.tmp`) no mesmo sistema de arquivos, copia o original anterior para `<cliente>/backups/backup-<OS>-<data>/Fotos/EdicaoImagem/<serviço>/foto-<id>-<nome_arquivo>` e substitui original e miniatura via `os.replace`.
   - Em interrupção abrupta do processo durante uma substituição: localize o backup em `.../Fotos/EdicaoImagem/<serviço>/foto-<id>-...`, compare o SHA-256 do arquivo ativo em disco com `FotoOS.hash_sha256` no banco antes de agir (para não sobrescrever uma edição posterior válida); se o banco ainda apontar para o hash antigo, copie o backup de volta para `FotoOS.caminho_arquivo`, remova eventuais `.edit-*` órfãos e remova a miniatura desatualizada em `.thumbs/` para regeneração automática no próximo acesso.
 
+## Navegação pela Central de Projetos
+
+A rota global de Fotos reaproveita a lista de galerias. A API de lista aceita `contexto=projetos` para devolver links que abrem a galeria dentro da Central. `fotos/views/paginas.py` fornece o retorno contextual a Todos os projetos. Permissões, upload e downloads continuam pelos endpoints originais.
+
 ## Rotas
 
 As rotas desta app estão montadas no URLconf principal sob /fotos/ e usam o namespace fotos.
@@ -58,7 +62,7 @@ As rotas desta app estão montadas no URLconf principal sob /fotos/ e usam o nam
 - `frontend/src/apps/fotos/types.ts`: contratos de resposta.
 - `services/fotosApi.ts`: cliente HTTP, CSRF, `ErroApiFotos` (status + código), `listarFotos` com `page`, `page_size` e `AbortSignal`, exclusão unitária `excluirFoto(fotoId, osId)`, `obterPreviaEdicaoImagem` (Blob + headers `X-Foto-*`), `salvarEdicaoImagem`, upload com progresso e download ZIP.
 - `hooks/useFotosLista.ts`, `hooks/useFotosOs.ts` e `hooks/useLightboxPaginado.ts`: carregamento de lista (com debounce e `AbortController`), galeria da OS e sessão de navegação paginada do Lightbox (índice global, navegação relativa `navegarDelta`, cache por página com chave `response.page`, proteção contra respostas antigas sobrescreverem edições recentes, cobertura explícita da prévia parcial, deduplicação de GETs, prefetch nas bordas de página e invalidação/atualização segura após edição ou exclusão).
-- `FotosListaApp.tsx`: listagem de OS com cabeçalho em gradiente e botão Voltar ao Portal, pesquisa/filtro, totais, miniaturas e cards seguindo o padrão visual da lista do Organizador.
+- `FotosListaApp.tsx`: listagem de OS usando o cabeçalho compartilhado `frontend/src/components/CabecalhoListagem.tsx` (variante `slate`, largura `padrao` / `max-w-7xl`, link **Voltar ao Portal** via `initialData.portal_home`, sem ações no cabeçalho), preservando busca, filtro "Apenas OSs com mídias", cards de miniaturas, ordenação e paginação fornecidas pela API.
 - `FotosOsApp.tsx`: coordena criação de serviços, upload, abertura direta do Lightbox pelas miniaturas dos cards (iniciando na prévia parcial com `ordem: 'recentes'`, navegação via `navegarDelta`, exclusão via `fotosApi.excluirFoto` e confirmação/recarga ao criar nova foto editada) e ações da galeria; `components/OsFotosHeader.tsx` renderiza o cabeçalho da OS, permissões, ZIP e menu rascunho de Relatório PDF.
 - `components/ServicoGaleriaCard.tsx`: resumo, miniaturas clicáveis direto para o Lightbox, dropzone com feedback visual e menu do serviço fechando ao clicar fora/`Esc`.
 - `components/NovoServicoModal.tsx`: criação/edição com sugestões de nomes.

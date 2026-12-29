@@ -4,8 +4,74 @@ from django.db import models
 from ..base import ClasseTermica, Material, MultiFinalidadesMixin
 
 
+class TipoFitaIsolante(models.TextChoices):
+    PREPREG = "prepreg", "Prepreg"
+    MICA_SECA = "mica_seca", "Fita de mica seca"
+
+
+ROTULO_FITA_NAO_CLASSIFICADA = "Não classificada"
+ROTULO_FITA_NAO_APLICAVEL = "Não aplicável"
+
+
+def eh_fita_isolante_elegivel(material) -> bool:
+    """
+    Identifica se o material é uma fita de mica destinada à isolação principal
+    (parte reta ou cabeceira). Fora desse escopo, `tipo_fita_isolante` é Não aplicável.
+    """
+    inst = getattr(material, "instancia_especifica", material)
+    if isinstance(inst, Isolacao):
+        if inst.categoria != Isolacao.Categoria.FITA_MICA:
+            return False
+        fins = list(getattr(inst, "finalidades", None) or [])
+        if fins:
+            return any(
+                f in (Isolacao.Aplicacao.PRINCIPAL, Isolacao.Aplicacao.CABECEIRA)
+                for f in fins
+            )
+        return (getattr(inst, "aplicacao", "") or "") in (
+            Isolacao.Aplicacao.PRINCIPAL,
+            Isolacao.Aplicacao.CABECEIRA,
+        )
+    if isinstance(inst, Fita):
+        if inst.categoria != Fita.Categoria.FITA_MICA:
+            return False
+        if (getattr(inst, "substrato", "") or "") == Fita.SubstratoFita.AUTOFUSAO:
+            return False
+        fins = list(getattr(inst, "finalidades", None) or [])
+        if fins:
+            return any(
+                f in (Fita.Finalidade.PREPREG, Fita.Finalidade.VPI, Fita.Finalidade.CABECEIRA)
+                for f in fins
+            )
+        return (getattr(inst, "finalidade", "") or "") in (
+            Fita.Finalidade.PREPREG,
+            Fita.Finalidade.VPI,
+            Fita.Finalidade.CABECEIRA,
+        )
+    return False
+
+
+def rotulo_tipo_fita_isolante(material) -> str:
+    """
+    Retorna o rótulo da classificação da fita:
+    - Fita de mica para isolação principal com valor -> Prepreg / Fita de mica seca.
+    - Fita de mica para isolação principal sem valor -> Não classificada.
+    - Demais fitas / materiais fora da isolação principal de mica -> Não aplicável.
+    """
+    inst = getattr(material, "instancia_especifica", material)
+    if not eh_fita_isolante_elegivel(inst):
+        return ROTULO_FITA_NAO_APLICAVEL
+    valor = getattr(inst, "tipo_fita_isolante", "") or ""
+    if valor:
+        if hasattr(inst, "get_tipo_fita_isolante_display"):
+            return inst.get_tipo_fita_isolante_display()
+        return dict(TipoFitaIsolante.choices).get(valor, valor)
+    return ROTULO_FITA_NAO_CLASSIFICADA
+
+
 class Isolacao(MultiFinalidadesMixin, Material):
     TIPO_FIXO = Material.TipoMaterial.ISOLACAO
+    TipoFitaIsolante = TipoFitaIsolante
 
     class Categoria(models.TextChoices):
         FITA_MICA = "fita_mica", "Fita / Rolo de Mica"
@@ -56,6 +122,15 @@ class Isolacao(MultiFinalidadesMixin, Material):
         choices=Categoria.choices,
         default=Categoria.FITA_MICA,
         db_index=True,
+    )
+    tipo_fita_isolante = models.CharField(
+        "Tipo de fita isolante",
+        max_length=20,
+        choices=TipoFitaIsolante.choices,
+        blank=True,
+        default="",
+        db_index=True,
+        help_text="Classificação da fita para isolação principal (Prepreg ou Fita de mica seca). Deixe vazio quando não se aplicar.",
     )
     aplicacao = models.CharField(
         "Aplicação principal",
@@ -153,12 +228,30 @@ class Isolacao(MultiFinalidadesMixin, Material):
             )
         if self.finalidades:
             self.aplicacao = self.finalidades[0]
+        if self.tipo_fita_isolante and not eh_fita_isolante_elegivel(self):
+            raise ValidationError(
+                {
+                    "tipo_fita_isolante": (
+                        "A classificação Prepreg / Fita de mica seca aplica-se exclusivamente a "
+                        "fitas de mica destinadas à isolação principal. Deixe este campo vazio."
+                    )
+                }
+            )
 
     def save(self, *args, **kwargs):
         if self.categoria != self.Categoria.PAPEL_FILME:
             self.metros_por_kg = None
         if self.finalidades:
             self.aplicacao = self.finalidades[0]
+        if self.tipo_fita_isolante and not eh_fita_isolante_elegivel(self):
+            raise ValidationError(
+                {
+                    "tipo_fita_isolante": (
+                        "A classificação Prepreg / Fita de mica seca aplica-se exclusivamente a "
+                        "fitas de mica destinadas à isolação principal. Deixe este campo vazio."
+                    )
+                }
+            )
         elif not self.aplicacao:
             self.aplicacao = self.Aplicacao.PRINCIPAL
         super().save(*args, **kwargs)
@@ -170,6 +263,7 @@ class Isolacao(MultiFinalidadesMixin, Material):
 
 class Fita(MultiFinalidadesMixin, Material):
     TIPO_FIXO = Material.TipoMaterial.FITA
+    TipoFitaIsolante = TipoFitaIsolante
 
     class Categoria(models.TextChoices):
         FITA_ISOLANTE = "fita_isolante", "Fita Isolante / Elétrica"
@@ -222,6 +316,15 @@ class Fita(MultiFinalidadesMixin, Material):
         choices=Categoria.choices,
         default=Categoria.FITA_ISOLANTE,
         db_index=True,
+    )
+    tipo_fita_isolante = models.CharField(
+        "Tipo de fita isolante",
+        max_length=20,
+        choices=TipoFitaIsolante.choices,
+        blank=True,
+        default="",
+        db_index=True,
+        help_text="Classificação da fita isolante (Prepreg ou Fita de mica seca). Deixe vazio quando não se aplicar.",
     )
     finalidade = models.CharField(
         "Finalidade / Propriedade",
@@ -304,10 +407,28 @@ class Fita(MultiFinalidadesMixin, Material):
             self.adesivada = False
         if self.finalidades:
             self.finalidade = self.finalidades[0]
+        if self.tipo_fita_isolante and not eh_fita_isolante_elegivel(self):
+            raise ValidationError(
+                {
+                    "tipo_fita_isolante": (
+                        "A classificação Prepreg / Fita de mica seca aplica-se exclusivamente a "
+                        "fitas de mica destinadas à isolação principal. Deixe este campo vazio."
+                    )
+                }
+            )
 
     def save(self, *args, **kwargs):
         if self.finalidades:
             self.finalidade = self.finalidades[0]
+        if self.tipo_fita_isolante and not eh_fita_isolante_elegivel(self):
+            raise ValidationError(
+                {
+                    "tipo_fita_isolante": (
+                        "A classificação Prepreg / Fita de mica seca aplica-se exclusivamente a "
+                        "fitas de mica destinadas à isolação principal. Deixe este campo vazio."
+                    )
+                }
+            )
         super().save(*args, **kwargs)
 
     class Meta:

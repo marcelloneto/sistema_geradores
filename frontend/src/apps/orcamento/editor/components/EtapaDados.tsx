@@ -5,6 +5,7 @@ import type {
   FixacaoCuraOrcamento,
   FerramentasFabricacaoState,
   OpcaoMaterial,
+  OrcamentoEditorInitialData,
   OrcamentoFormState,
   SelecaoLegadaMaterial,
 } from "../../editorTypes";
@@ -33,6 +34,7 @@ interface EtapaDadosProps {
   onChangeFerramenta: (campo: string, valor: string) => void;
   onChangeFixacoes: (fixacoes: FixacaoCuraOrcamento[]) => void;
   catalogoMateriais: Record<string, OpcaoMaterial[]>;
+  apiSelecaoUrl?: string;
   carregandoMateriais: boolean;
   erroMateriais: string;
   onRecarregarMateriais: () => void;
@@ -41,6 +43,9 @@ interface EtapaDadosProps {
   onToggleVariacoes: (ativo: boolean) => void;
   quantidadeBobinas: string;
   tipoBobinado: string;
+  dadosGerais: OrcamentoFormState["dados_gerais"];
+  maquinas: OrcamentoEditorInitialData["maquinas"];
+  onChangeDadoGeral: (campo: keyof OrcamentoFormState["dados_gerais"], valor: string) => void;
   onCopiarFundoParaTopo: () => void;
   onChangeMaterial: (campo: string, valor: string) => void;
   onChangeParametro: (campo: keyof OrcamentoFormState["parametros"], valor: string) => void;
@@ -69,6 +74,7 @@ export function EtapaDados({
   onChangeFerramenta,
   onChangeFixacoes,
   catalogoMateriais,
+  apiSelecaoUrl,
   carregandoMateriais,
   erroMateriais,
   onRecarregarMateriais,
@@ -77,6 +83,9 @@ export function EtapaDados({
   onToggleVariacoes,
   quantidadeBobinas,
   tipoBobinado,
+  dadosGerais,
+  maquinas,
+  onChangeDadoGeral,
   onCopiarFundoParaTopo,
   onChangeMaterial,
   onChangeParametro,
@@ -151,6 +160,7 @@ export function EtapaDados({
               requisitosAtivos={requisitosAtivos}
               temCondutorNoEscopo={temCondutorNoEscopo}
               opcoesCondutores={catalogoMateriais.condutores || []}
+              apiSelecaoUrl={apiSelecaoUrl}
               onChangeGeometria={onChangeGeometria}
               onChangeVariacoes={onChangeVariacoes}
               onToggleVariacoes={onToggleVariacoes}
@@ -174,6 +184,11 @@ export function EtapaDados({
               quantidadePecas={quantidadePecas}
               isMultiespira={isMultiespira}
               catalogoMateriais={catalogoMateriais}
+              geometria={geometria}
+              dadosGerais={dadosGerais}
+              maquinas={maquinas}
+              apiSelecaoUrl={apiSelecaoUrl}
+              onChangeDadoGeral={onChangeDadoGeral}
               onChangeMaterial={onChangeMaterial}
               onChangeParametro={onChangeParametro}
               onChangeItemManual={onChangeItemManual}

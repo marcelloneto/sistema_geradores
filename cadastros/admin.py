@@ -709,11 +709,10 @@ class DadosConstrutivosBobinaAdmin(ImportExportModelAdmin):
 
 
 from django.core.exceptions import ValidationError
-from materiais.services.finalidades_service import (
-    MAPA_FINALIDADES_CAMPO_TECNICO,
-    descrever_incompatibilidade,
-    ids_compativeis_para_campo,
-    material_compativel_com_campo,
+from materiais.services.selecao_service import (
+    obter_contexto_por_campo,
+    queryset_elegivel_contexto,
+    validar_material_para_campo,
 )
 
 
@@ -787,10 +786,34 @@ class MateriaisBobinagemRoebelResource(resources.ModelResource):
 
     def before_save_instance(self, instance, *args, **kwargs):
         erros = {}
-        for campo in MAPA_FINALIDADES_CAMPO_TECNICO:
-            obj = getattr(instance, campo, None)
-            if obj is not None and not material_compativel_com_campo(obj, campo):
-                erros[campo] = descrever_incompatibilidade(obj, campo)
+        existente = (
+            MateriaisBobinagemRoebel.objects.filter(pk=instance.pk).first()
+            if getattr(instance, "pk", None)
+            else None
+        )
+        campos_material = [
+            (field.name, field.related_model)
+            for field in MateriaisBobinagemRoebel._meta.concrete_fields
+            if field.is_relation and issubclass(field.related_model, Material)
+        ]
+        for campo, model_cls in campos_material:
+            obj_id = getattr(instance, f"{campo}_id", None)
+            if not obj_id:
+                continue
+            atual_id = getattr(existente, f"{campo}_id", None) if existente is not None else None
+            _, erro = validar_material_para_campo(
+                obj_id,
+                campo,
+                atual_id=atual_id,
+                rotulo_campo=campo,
+                model_cls=model_cls if model_cls is not Material else None,
+            )
+            if erro:
+                erros[campo] = erro
+            elif model_cls is Material:
+                obj = getattr(instance, campo, None)
+                if obj is not None and not obj.ativo and obj_id != atual_id:
+                    erros[campo] = f"{campo}: o material '{obj.nome}' está inativo e não pode ser usado como nova seleção."
         if erros:
             raise ValidationError(erros)
 
@@ -812,6 +835,34 @@ class MateriaisBobinagemRoebelAdmin(ImportExportModelAdmin):
         "maquina__numero_serie",
     )
 
+    autocomplete_fields = (
+        "maquina",
+        "condutor",
+        "isolacao_panqueca",
+        "isolacao_condutores",
+        "isolacao_entre_colunas",
+        "isolacao_principal",
+        "protecao_forma_sem_adesivo",
+        "isolacao_antiaderente",
+        "consolidacao_condutores",
+        "massa_enchimento",
+        "verniz_condutivo",
+        "fita_condutiva",
+        "verniz_semicondutivo",
+        "fita_semicondutiva",
+        "fita_sacrificio",
+        "cadarco_fibra_vidro",
+        "fita_acabamento",
+        "pavio_central",
+        "aros_amarracao",
+        "calcos_radiais",
+        "calcos_tangenciais",
+        "conexoes",
+        "barramentos_ligacao",
+        "cunhagem",
+        "sensor",
+    )
+
     def get_form(self, request, obj=None, **kwargs):
         request._materiais_bobinagem_obj = obj
         try:
@@ -822,53 +873,28 @@ class MateriaisBobinagemRoebelAdmin(ImportExportModelAdmin):
 
     def formfield_for_foreignkey(self, db_field, request, **kwargs):
         obj_atual = getattr(request, "_materiais_bobinagem_obj", None)
-        aviso_legado = ""
+        atual_id = (
+            getattr(obj_atual, f"{db_field.name}_id", None)
+            if obj_atual is not None and obj_atual.pk
+            else None
+        )
 
-        if db_field.name in MAPA_FINALIDADES_CAMPO_TECNICO:
-            ativos_qs = db_field.related_model.objects.filter(ativo=True).order_by(
-                "codigo_material", "nome"
-            )
-            ids_validos = ids_compativeis_para_campo(ativos_qs, db_field.name)
-            if obj_atual is not None and obj_atual.pk:
-                atual_id = getattr(obj_atual, f"{db_field.name}_id", None)
-                if atual_id:
-                    atual_obj = db_field.related_model.objects.filter(pk=atual_id).first()
-                    if atual_obj is not None:
-                        if material_compativel_com_campo(atual_obj, db_field.name):
-                            if atual_id not in ids_validos:
-                                ids_validos.append(atual_id)
-                        else:
-                            aviso_legado = (
-                                f"Seleção legada incompatível salva atualmente: "
-                                f"{descrever_incompatibilidade(atual_obj, db_field.name)}"
-                            )
-            kwargs["queryset"] = db_field.related_model.objects.filter(
-                pk__in=ids_validos
-            ).order_by("codigo_material", "nome")
-        elif db_field.name in MateriaisBobinagemRoebelResource.MODELS_POR_CAMPO:
-            atual_id = (
-                getattr(obj_atual, f"{db_field.name}_id", None)
-                if obj_atual is not None and obj_atual.pk
-                else None
-            )
-            if atual_id:
+        if issubclass(db_field.related_model, Material):
+            contexto = obter_contexto_por_campo(db_field.name, model_cls=db_field.related_model)
+            if contexto:
+                kwargs["queryset"] = queryset_elegivel_contexto(
+                    contexto,
+                    incluir_atual_id=atual_id,
+                )
+            else:
                 from django.db.models import Q
 
-                filtro = Q(ativo=True) | Q(pk=atual_id)
-            else:
-                filtro = {"ativo": True}
-            kwargs["queryset"] = (
-                db_field.related_model.objects.filter(filtro)
-                if not isinstance(filtro, dict)
-                else db_field.related_model.objects.filter(**filtro)
-            ).order_by("codigo_material", "nome")
+                filtro = Q(ativo=True) | Q(pk=atual_id) if atual_id else Q(ativo=True)
+                kwargs["queryset"] = db_field.related_model.objects.filter(filtro).order_by(
+                    "codigo_material", "nome"
+                )
 
-        formfield = super().formfield_for_foreignkey(db_field, request, **kwargs)
-        if aviso_legado and formfield is not None:
-            formfield.help_text = (
-                f"{formfield.help_text} — {aviso_legado}" if formfield.help_text else aviso_legado
-            )
-        return formfield
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
 
     fieldsets = (
         ("Máquina", {
@@ -879,7 +905,10 @@ class MateriaisBobinagemRoebelAdmin(ImportExportModelAdmin):
                 "condutor",
                 "isolacao_panqueca",
                 "isolacao_condutores",
+                "isolacao_entre_colunas",
                 "isolacao_principal",
+                "protecao_forma_sem_adesivo",
+                "isolacao_antiaderente",
             )
         }),
         ("Consolidação e enchimento", {

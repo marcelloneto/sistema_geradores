@@ -1,0 +1,23 @@
+<header class="projetos-cabecalho d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <div>
+    <h1 class="h3 mb-0 fw-bold">
+      <span class="text-primary font-monospace">{{ ordem.numero }}</span>{% if ordem.nome %} — {{ ordem.nome }}{% endif %}
+    </h1>
+    <div class="projetos-contexto mt-1">
+      <i class="bi bi-building me-1" aria-hidden="true"></i><strong>{{ ordem.cliente.nome }}</strong>
+      {% if ordem.localizacao %}
+        <span class="mx-1" aria-hidden="true">•</span><i class="bi bi-geo-alt me-1" aria-hidden="true"></i>{{ ordem.localizacao }}
+      {% endif %}
+    </div>
+  </div>
+  {% if ferramentas_projeto %}
+    <div class="d-flex flex-wrap gap-2" aria-label="Ferramentas da OS" role="group">
+      {% for ferramenta in ferramentas_projeto %}
+        <a class="btn btn-primary btn-sm fw-semibold" href="{{ ferramenta.url }}" target="_blank"
+           rel="noopener noreferrer" data-projetos-abrir-janela aria-label="Abrir {{ ferramenta.titulo }} em janela">
+          <i class="bi {% if ferramenta.titulo == 'Cálculos' %}bi-calculator{% else %}bi-box{% endif %} me-1" aria-hidden="true"></i>{{ ferramenta.titulo }}
+        </a>
+      {% endfor %}
+    </div>
+  {% endif %}
+</header>
